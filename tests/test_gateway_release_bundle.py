@@ -356,6 +356,19 @@ class BundleWorkflowBindingExecutionTests(unittest.TestCase):
         with self.assertRaisesRegex(TaskError, "provenance source_sha"):
             _verify_release_bundle_provenance(files, request.params, REPO, VERSION, "6")
 
+    def test_provenance_rejects_wrong_workflow_run_id_and_release_tag(self):
+        request = make_bound_request()
+        bad_run = dict(PROVENANCE_DOCUMENT, workflowRunId="999")
+        files = {"provenance.json": json.dumps(bad_run).encode(),
+                 "release-manifest.json": MANIFEST_BYTES}
+        with self.assertRaisesRegex(TaskError, "provenance workflow_run_id"):
+            _verify_release_bundle_provenance(files, request.params, REPO, VERSION, "6")
+        bad_tag = dict(PROVENANCE_DOCUMENT, releaseTag="v1.2.3-code.7")
+        files = {"provenance.json": json.dumps(bad_tag).encode(),
+                 "release-manifest.json": MANIFEST_BYTES}
+        with self.assertRaisesRegex(TaskError, "provenance release_tag"):
+            _verify_release_bundle_provenance(files, request.params, REPO, VERSION, "6")
+
     def test_manifest_rejects_wrong_repository_and_version_code(self):
         request = make_bound_request()
         bad = dict(MANIFEST_DOCUMENT)
@@ -364,6 +377,21 @@ class BundleWorkflowBindingExecutionTests(unittest.TestCase):
         files = {"provenance.json": PROVENANCE_BYTES,
                  "release-manifest.json": json.dumps(bad).encode()}
         with self.assertRaisesRegex(TaskError, "manifest repository"):
+            _verify_release_bundle_provenance(files, request.params, REPO, VERSION, "6")
+
+    def test_manifest_rejects_wrong_version_and_version_code(self):
+        request = make_bound_request()
+        bad = dict(MANIFEST_DOCUMENT)
+        bad["productVersion"] = "9.9.9"
+        files = {"provenance.json": PROVENANCE_BYTES,
+                 "release-manifest.json": json.dumps(bad).encode()}
+        with self.assertRaisesRegex(TaskError, "manifest version does not match"):
+            _verify_release_bundle_provenance(files, request.params, REPO, VERSION, "6")
+        bad = dict(MANIFEST_DOCUMENT)
+        bad["compatibility"] = {"appVersionCode": 7}
+        files = {"provenance.json": PROVENANCE_BYTES,
+                 "release-manifest.json": json.dumps(bad).encode()}
+        with self.assertRaisesRegex(TaskError, "manifest versionCode"):
             _verify_release_bundle_provenance(files, request.params, REPO, VERSION, "6")
 
     def test_malformed_provenance_json_is_rejected(self):
