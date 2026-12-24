@@ -7,10 +7,10 @@ from gateway.issue_lifecycle import close_reason_for_failure, close_reason_for_r
 
 
 class IssueLifecyclePolicyTests(unittest.TestCase):
-    def test_unconfirmed_mutation_failure_is_published_and_quarantined_without_closing(self):
+    def test_unconfirmed_mutation_failure_is_published_for_queue_finalization_without_open_task(self):
         workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/gateway-inbox-apply.yml").read_text(encoding="utf-8")
         self.assertIn('result_status = "RESULT_UNCONFIRMED" if result_unconfirmed else "failed"', workflow)
-        self.assertIn('gateway-reconciliation-required', workflow)
+        self.assertNotIn('gateway-reconciliation-required', workflow)
         self.assertIn('"retry_authorized":False', workflow)
         self.assertIn('gateway-failure-unconfirmed.flag', workflow)
         self.assertIn('has_unconfirmed_mutation_evidence', workflow)
