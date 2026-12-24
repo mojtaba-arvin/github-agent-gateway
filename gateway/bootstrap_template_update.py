@@ -8,7 +8,11 @@ import time
 from pathlib import Path
 from typing import Any
 
-from .api_contract import BOOTSTRAP_SOURCE_REPOSITORY, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS
+from .api_contract import (
+    BOOTSTRAP_SOURCE_REPOSITORY,
+    BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS,
+    BOOTSTRAP_TEMPLATE_UPDATE_THREE_VALUE_SOURCE_COMMITS,
+)
 from .bootstrap_adoption import (
     BootstrapAdapterError,
     _adapter_error,
@@ -351,12 +355,16 @@ def _result(operation: str, status: str, data: dict[str, Any]) -> dict[str, Any]
 
 
 def _call_with_template_update_source_compat(callback: Any, *args: Any, **kwargs: Any) -> Any:
-    """Adapt Bootstrap's three-value source contract to Template Update's two-value consumer.
+    """Preserve the source-revision-specific Template Update tuple contract.
 
-    Initial adoption consumes all three values. The pinned Template Update consumer
-    intentionally uses only the Gateway identity and capability bases, but older
-    approved Bootstrap revisions still destructure exactly two values.
+    Current approved consumers destructure all three values. Older approved
+    consumers destructure only the Gateway identity and capability bases, so
+    only those historical revisions receive the two-value compatibility view.
     """
+    source_commit = kwargs.get("source_commit")
+    if source_commit in BOOTSTRAP_TEMPLATE_UPDATE_THREE_VALUE_SOURCE_COMMITS:
+        return callback(*args, **kwargs)
+
     import adoption
 
     loader = getattr(adoption, "load_gateway_source_contract", None)

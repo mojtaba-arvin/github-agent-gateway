@@ -10,7 +10,11 @@ import unittest
 from unittest.mock import Mock, patch
 from types import SimpleNamespace
 
-from gateway.api_contract import BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS
+from gateway.api_contract import (
+    BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
+    BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS,
+    BOOTSTRAP_TEMPLATE_UPDATE_THREE_VALUE_SOURCE_COMMITS,
+)
 from gateway.bootstrap_template_update import execute, _call_with_template_update_source_compat
 from gateway.result_rendering import render_result_json, render_result_summary
 from gateway.task import TaskError
@@ -24,7 +28,7 @@ CHILD_TOKEN = "separate-read-only-child-token"
 
 
 class BootstrapTemplateUpdateAdapterTests(unittest.TestCase):
-    def test_three_value_bootstrap_source_contract_is_adapted_and_restored(self):
+    def test_three_value_contract_is_preserved_for_current_source_and_restored(self):
         adoption = types.ModuleType("adoption")
         source = {"repository": "mojtaba-arvin/github-agent-gateway"}
         capabilities = {"base": b"capabilities"}
@@ -33,7 +37,24 @@ class BootstrapTemplateUpdateAdapterTests(unittest.TestCase):
         adoption.load_gateway_source_contract = original
         with patch.dict("sys.modules", {"adoption": adoption}):
             result = _call_with_template_update_source_compat(
-                lambda: adoption.load_gateway_source_contract("root", "a" * 40)
+                lambda **kwargs: adoption.load_gateway_source_contract("root", kwargs["source_commit"]),
+                source_commit=BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
+            )
+        self.assertIn(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_THREE_VALUE_SOURCE_COMMITS)
+        self.assertEqual(result, (source, capabilities, routing))
+        self.assertIs(adoption.load_gateway_source_contract, original)
+
+    def test_historical_two_value_consumer_gets_compatibility_view(self):
+        adoption = types.ModuleType("adoption")
+        source = {"repository": "mojtaba-arvin/github-agent-gateway"}
+        capabilities = {"base": b"capabilities"}
+        routing = {"base": b"routing"}
+        original = lambda *_args, **_kwargs: (source, capabilities, routing)
+        adoption.load_gateway_source_contract = original
+        with patch.dict("sys.modules", {"adoption": adoption}):
+            result = _call_with_template_update_source_compat(
+                lambda **kwargs: adoption.load_gateway_source_contract("root", kwargs["source_commit"]),
+                source_commit="4aef0587d5adb5b06a1f2405c0f9f803ea65346d",
             )
         self.assertEqual(result, (source, capabilities))
         self.assertIs(adoption.load_gateway_source_contract, original)
@@ -46,7 +67,8 @@ class BootstrapTemplateUpdateAdapterTests(unittest.TestCase):
         adoption.load_gateway_source_contract = original
         with patch.dict("sys.modules", {"adoption": adoption}):
             result = _call_with_template_update_source_compat(
-                lambda: adoption.load_gateway_source_contract("root", "a" * 40)
+                lambda **kwargs: adoption.load_gateway_source_contract("root", kwargs["source_commit"]),
+                source_commit="8d41897a096cb8377b26150914ca40a962114134",
             )
         self.assertEqual(result, (source, capabilities))
         self.assertIs(adoption.load_gateway_source_contract, original)
