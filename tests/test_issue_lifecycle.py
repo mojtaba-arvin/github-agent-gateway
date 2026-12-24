@@ -304,6 +304,30 @@ class IssueLifecyclePolicyTests(unittest.TestCase):
         self.assertIsNone(close_reason_for_result("error", contradictory_write))
         self.assertIsNone(close_reason_for_result("error", None))
 
+    def test_non_retryable_initial_adoption_preview_exception_with_no_writes_is_terminal(self):
+        result = {
+            "capability_id": "GH-021",
+            "operation": "bootstrap.adoption",
+            "status": "error",
+            "data": {
+                "adoption_status": "PREVIEW_FAILED",
+                "stage": "bootstrap_preview",
+                "retryable": False,
+                "no_writes": True,
+                "writes_performed": False,
+            },
+        }
+        self.assertEqual(close_reason_for_result("error", result), "completed")
+        for mutation in (
+            {"data": {**result["data"], "retryable": True}},
+            {"data": {**result["data"], "no_writes": False}},
+            {"data": {**result["data"], "writes_performed": True}},
+            {"data": {**result["data"], "stage": "bootstrap_apply"}},
+            {"operation": "rest.refs.delete"},
+        ):
+            with self.subTest(mutation=mutation):
+                self.assertIsNone(close_reason_for_result("error", {**result, **mutation}))
+
     def test_gh021_preview_errors_without_proven_no_write_remain_open(self):
         base = {
             "capability_id": "GH-021",
