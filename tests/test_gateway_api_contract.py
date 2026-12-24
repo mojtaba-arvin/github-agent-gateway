@@ -29,8 +29,9 @@ class GatewayRequestContractTests(unittest.TestCase):
         self.assertEqual(BOOTSTRAP_THIRD_RELEASE_SOURCE_COMMIT, "9c9ee1d4e5d7c2e9502c37b5c2a2d93808f3cc4e")
         self.assertEqual(BOOTSTRAP_LEGACY_SOURCE_COMMIT, "5a970416f0ad503f5f91aca231ab87ec5e30e6cb")
         self.assertEqual(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, "4aef0587d5adb5b06a1f2405c0f9f803ea65346d")
-        self.assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "92b040156a49e87f9dce5b8cb03bfb64d4ae9659")
+        self.assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "7851d6633de8749b8567cd02bcc12e2fa36025fd")
         self.assertIn("f15d9003f51495a3998a972b7306a77f71852492", BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS)
+        self.assertIn("92b040156a49e87f9dce5b8cb03bfb64d4ae9659", BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS)
         self.assertIn("1eefd7daca9214dc1599807ba7b4048c9aa5fc3c", BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS)
         self.assertIn("1b409e11345615b2a363d42bc8df2fd6697b01ea", BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS)
         self.assertIn("55603992cf3fcc220fe5971596797dc6523fb47f", BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS)
@@ -128,7 +129,7 @@ class GatewayRequestContractTests(unittest.TestCase):
         row = next(line for line in summary.splitlines() if line.startswith("| GH-021 |"))
         self.assertEqual(
             BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
-            "92b040156a49e87f9dce5b8cb03bfb64d4ae9659",
+            "7851d6633de8749b8567cd02bcc12e2fa36025fd",
         )
         self.assertIn(
             "6dba46f05c1137346650f5a624454d1c5b3a14c7",
