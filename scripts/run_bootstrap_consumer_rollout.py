@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Any
@@ -63,19 +65,37 @@ def _api_request(token: str, method: str, path: str, payload: dict[str, Any] | N
         },
         method=method,
     )
-    try:
-        with urllib.request.urlopen(request, timeout=25) as response:
-            raw = response.read(1_000_001)
-            if len(raw) > 1_000_000:
-                raise RolloutError("GITHUB_API_RESPONSE_TOO_LARGE")
-            value = json.loads(raw.decode("utf-8"))
-            if not isinstance(value, dict):
-                raise RolloutError("GITHUB_API_RESPONSE_INVALID")
-            return value
-    except urllib.error.HTTPError as error:
-        raise RolloutError(f"GITHUB_API_HTTP_{error.code}") from error
-    except (urllib.error.URLError, TimeoutError, OSError, UnicodeError, json.JSONDecodeError) as error:
-        raise RolloutError("GITHUB_API_REQUEST_FAILED") from error
+    # Retry only idempotent reads. Apply/GraphQL mutations are reconciled by
+    # their deterministic request identity and are never blindly replayed here.
+    attempts = 3 if method == "GET" else 1
+    for attempt in range(attempts):
+        try:
+            with urllib.request.urlopen(request, timeout=25) as response:
+                raw = response.read(1_000_001)
+                if len(raw) > 1_000_000:
+                    raise RolloutError("GITHUB_API_RESPONSE_TOO_LARGE")
+                value = json.loads(raw.decode("utf-8"))
+                if not isinstance(value, dict):
+                    raise RolloutError("GITHUB_API_RESPONSE_INVALID")
+                return value
+        except urllib.error.HTTPError as error:
+            if method == "GET" and error.code in {429, 500, 502, 503, 504} and attempt + 1 < attempts:
+                retry_after = error.headers.get("Retry-After", "")
+                try:
+                    delay = min(5, max(1, int(retry_after)))
+                except (TypeError, ValueError):
+                    delay = attempt + 1
+                time.sleep(delay)
+                continue
+            raise RolloutError(f"GITHUB_API_HTTP_{error.code}") from error
+        except (urllib.error.URLError, TimeoutError, OSError) as error:
+            if method == "GET" and attempt + 1 < attempts:
+                time.sleep(attempt + 1)
+                continue
+            raise RolloutError("GITHUB_API_REQUEST_FAILED") from error
+        except (UnicodeError, json.JSONDecodeError) as error:
+            raise RolloutError("GITHUB_API_RESPONSE_INVALID") from error
+    raise RolloutError("GITHUB_API_RETRY_EXHAUSTED")
 
 
 def mint_target_token(app_id: int, private_key: str, installation_id: int,
@@ -163,6 +183,200 @@ def _apply_result_disposition(applied: dict[str, Any]) -> str:
     return "failed"
 
 
+
+def _tracking_issue_number(applied: dict[str, Any]) -> int | None:
+    result = applied.get("apply_result")
+    if not isinstance(result, dict):
+        return None
+    number = result.get("issue_number") or result.get("tracking_issue_number")
+    return number if type(number) is int and number > 0 else None
+
+
+def _reconcile_applied_pull_request(
+    repository: str,
+    applied: dict[str, Any],
+    *,
+    target_token: str,
+    source_commit: str,
+) -> dict[str, Any]:
+    """Read back the exact Apply PR and reconcile native auto-merge and tracking Issue."""
+    data = applied.get("data")
+    if applied.get("status") != "ok" or not isinstance(data, dict):
+        return {"outcome": "deferred", "reason": "APPLY_RESULT_NOT_VERIFIED"}
+    number = data.get("pull_request_number")
+    head_sha = data.get("head_sha")
+    issue_number = _tracking_issue_number(data)
+    if type(number) is not int or number <= 0 or not isinstance(head_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", head_sha):
+        return {"outcome": "deferred", "reason": "PR_BINDING_UNAVAILABLE"}
+    owner, name = repository.split("/", 1)
+    encoded = urllib.parse.quote
+    pull = _api_request(target_token, "GET", f"/repos/{encoded(owner)}/{encoded(name)}/pulls/{number}")
+    head, base = pull.get("head") or {}, pull.get("base") or {}
+    head_repo, base_repo = head.get("repo") or {}, base.get("repo") or {}
+    if (
+        pull.get("number") != number
+        or (head_repo.get("full_name") or "").casefold() != repository.casefold()
+        or (base_repo.get("full_name") or "").casefold() != repository.casefold()
+        or head.get("sha") != head_sha
+        or not isinstance(head.get("ref"), str)
+        or not isinstance(base.get("ref"), str)
+    ):
+        return {"outcome": "deferred", "reason": "PR_IDENTITY_OR_HEAD_MISMATCH"}
+    body = pull.get("body") or ""
+    if issue_number is None:
+        match = re.search(r"(?i)\bcloses\s+#([1-9][0-9]*)\b", body)
+        issue_number = int(match.group(1)) if match else None
+    if issue_number is None or not re.search(rf"(?i)\bcloses\s+#{issue_number}\b", body):
+        return {"outcome": "deferred", "reason": "TRACKING_ISSUE_BINDING_MISSING"}
+    issue = _api_request(target_token, "GET", f"/repos/{encoded(owner)}/{encoded(name)}/issues/{issue_number}")
+    issue_body = issue.get("body") or ""
+    if (
+        issue.get("number") != issue_number
+        or "Machine correlation marker:" not in issue_body
+        or f"template-update-source:{source_commit}" not in issue_body
+    ):
+        return {"outcome": "deferred", "reason": "TRACKING_ISSUE_IDENTITY_MISMATCH"}
+    if pull.get("merged") is True or pull.get("merged_at"):
+        if issue.get("state") == "open":
+            _api_request(target_token, "PATCH", f"/repos/{encoded(owner)}/{encoded(name)}/issues/{issue_number}", {
+                "state": "closed", "state_reason": "completed",
+            })
+            issue = _api_request(target_token, "GET", f"/repos/{encoded(owner)}/{encoded(name)}/issues/{issue_number}")
+        if issue.get("state") != "closed":
+            return {"outcome": "deferred", "reason": "MERGED_PR_TRACKING_ISSUE_CLOSE_UNVERIFIED"}
+        return {"outcome": "merged", "tracking_issue_closed": True, "pull_request_number": number, "head_branch": head["ref"], "head_sha": head["sha"], "base_branch": base["ref"], "merge_commit_sha": pull.get("merge_commit_sha")}
+    if pull.get("state") != "open":
+        return {"outcome": "closed_unmerged", "tracking_issue_closed": False, "pull_request_number": number}
+    if pull.get("draft") is True:
+        return {"outcome": "deferred", "reason": "DRAFT_PR"}
+    labels = {
+        str(item.get("name", "")).casefold()
+        for item in (pull.get("labels") or []) if isinstance(item, dict)
+    }
+    opt_out = {"no-auto-merge", "bootstrap:no-auto-merge", "automerge-disabled", "do-not-automerge"}
+    if labels & opt_out or re.search(r"(?im)^\s*Bootstrap-Auto-Merge:\s*(?:disabled|off|false|no)\s*$", body):
+        return {"outcome": "deferred", "reason": "AUTO_MERGE_EXPLICITLY_DISABLED"}
+    repo_info = _api_request(target_token, "GET", f"/repos/{encoded(owner)}/{encoded(name)}")
+    if repo_info.get("allow_auto_merge") is not True:
+        return {"outcome": "deferred", "reason": "REPOSITORY_AUTO_MERGE_POLICY_DISABLED"}
+    if pull.get("mergeable") is not True or pull.get("mergeable_state") == "dirty":
+        return {"outcome": "deferred", "reason": "PR_MERGEABILITY_UNVERIFIED_OR_CONFLICTED"}
+    node_id = pull.get("node_id")
+    if not isinstance(node_id, str) or not node_id:
+        return {"outcome": "deferred", "reason": "PR_NODE_ID_UNAVAILABLE"}
+    query = "query($id:ID!){node(id:$id){... on PullRequest{autoMergeRequest{enabledAt mergeMethod}}}}"
+    current = _api_request(target_token, "POST", "/graphql", {"query": query, "variables": {"id": node_id}})
+    node = ((current.get("data") or {}).get("node") or {})
+    auto_request = node.get("autoMergeRequest")
+    if not auto_request:
+        if repo_info.get("allow_squash_merge") is True:
+            method = "SQUASH"
+        elif repo_info.get("allow_merge_commit") is True:
+            method = "MERGE"
+        elif repo_info.get("allow_rebase_merge") is True:
+            method = "REBASE"
+        else:
+            return {"outcome": "deferred", "reason": "NO_ALLOWED_MERGE_METHOD"}
+        mutation = (
+            "mutation($id:ID!,$method:PullRequestMergeMethod!){"
+            "enablePullRequestAutoMerge(input:{pullRequestId:$id,mergeMethod:$method}){"
+            "pullRequest{autoMergeRequest{enabledAt mergeMethod}}}}"
+        )
+        enabled = _api_request(target_token, "POST", "/graphql", {
+            "query": mutation, "variables": {"id": node_id, "method": method},
+        })
+        if enabled.get("errors"):
+            return {"outcome": "deferred", "reason": "AUTO_MERGE_ENABLE_REJECTED"}
+        node = (((enabled.get("data") or {}).get("enablePullRequestAutoMerge") or {}).get("pullRequest") or {})
+        auto_request = node.get("autoMergeRequest")
+    if not isinstance(auto_request, dict) or not auto_request.get("enabledAt"):
+        return {"outcome": "deferred", "reason": "AUTO_MERGE_READBACK_UNVERIFIED"}
+    return {"outcome": "auto_merge_enabled", "pull_request_number": number}
+
+
+
+def _request_gateway_branch_cleanup(
+    consumer: dict[str, Any],
+    lifecycle: dict[str, Any],
+    *,
+    target_token: str,
+    gateway_token: str,
+) -> str:
+    """Ask Gateway to retire a merged public consumer branch; never delete it here."""
+    if consumer.get("visibility") != "public":
+        return "private_target_cleanup_not_disclosed"
+    repository = consumer.get("repository")
+    repository_id = consumer.get("repository_id")
+    pull_number = lifecycle.get("pull_request_number")
+    branch = lifecycle.get("head_branch")
+    head_sha = lifecycle.get("head_sha")
+    base_branch = lifecycle.get("base_branch")
+    merge_sha = lifecycle.get("merge_commit_sha")
+    if (
+        not isinstance(repository, str) or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository)
+        or type(repository_id) is not int or type(pull_number) is not int
+        or not isinstance(branch, str) or not branch
+        or not isinstance(head_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", head_sha)
+        or not isinstance(base_branch, str) or not base_branch
+        or not isinstance(merge_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", merge_sha)
+    ):
+        return "cleanup_binding_unavailable"
+    owner, name = repository.split("/", 1)
+    encoded = urllib.parse.quote
+    try:
+        branch_ref = _api_request(
+            target_token, "GET",
+            f"/repos/{encoded(owner)}/{encoded(name)}/git/ref/heads/{encoded(branch, safe='')}",
+        )
+    except RolloutError as error:
+        if "GITHUB_API_HTTP_404" in str(error):
+            return "branch_already_absent"
+        raise
+    actual_head = ((branch_ref.get("object") or {}).get("sha"))
+    if actual_head != head_sha:
+        return "branch_head_changed"
+    base_ref = _api_request(
+        target_token, "GET",
+        f"/repos/{encoded(owner)}/{encoded(name)}/git/ref/heads/{encoded(base_branch, safe='')}",
+    )
+    default_sha = ((base_ref.get("object") or {}).get("sha"))
+    if not isinstance(default_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", default_sha):
+        return "default_branch_readback_unavailable"
+    request_id = f"bootstrap-rollout-branch-cleanup-{repository_id}-{pull_number}-{head_sha[:12]}"
+    gateway_repo = "mojtaba-arvin/github-agent-gateway"
+    query = urllib.parse.urlencode({"q": f"repo:{gateway_repo} in:body {request_id}"})
+    found = _api_request(gateway_token, "GET", f"/search/issues?{query}")
+    for item in found.get("items") or []:
+        if request_id in (item.get("body") or ""):
+            return "gateway_request_already_opened"
+    request_body = {
+        "schema_version": 1,
+        "request_id": request_id,
+        "operation": "rest.refs.delete",
+        "target": {"repository": repository},
+        "params": {
+            "ref": f"heads/{branch}",
+            "expected_sha": head_sha,
+            "expected_default_branch_sha": default_sha,
+            "lifecycle_disposition": "DISCARD",
+            "lifecycle_evidence": (
+                f"PR #{pull_number} is merged and read back as merged; merge commit {merge_sha} is recorded. "
+                f"The exact tracking Issue is closed and read back. The target branch ref was read back at "
+                f"{head_sha}, and the current base branch {base_branch} was read back at {default_sha}. "
+                "The branch's work is already integrated by the merged PR; discard only this obsolete ref."
+            ),
+            "confirm_no_linked_issue_work": True,
+            "confirm_unique_content_discard": True,
+        },
+    }
+    body = "gateway-request:v1\n" + json.dumps(request_body, sort_keys=True, separators=(",", ":"))
+    _api_request(gateway_token, "POST", f"/repos/{gateway_repo}/issues", {
+        "title": f"[Gateway Request] rest.refs.delete — merged Bootstrap consumer branch",
+        "body": body,
+    })
+    return "gateway_request_created"
+
+
 def _write_summary(counts: dict[str, int], classification: str, version: str) -> None:
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if not summary:
@@ -171,8 +385,8 @@ def _write_summary(counts: dict[str, int], classification: str, version: str) ->
         handle.write("## Bootstrap consumer rollout\n\n")
         handle.write(f"- Verified Bootstrap release: {version}\n")
         handle.write(f"- Release impact: {classification}\n")
-        for key in ("eligible", "preview_ready", "updated", "no_change", "deferred", "failed", "legacy"):
-            handle.write(f"- {key.replace('_', ' ').title()}: {counts[key]}\n")
+        for key in ("eligible", "preview_ready", "updated", "no_change", "merged", "auto_merge_enabled", "branch_cleanup_requested", "deferred", "failed", "legacy"):
+            handle.write(f"- {key.replace('_', ' ').title()}: {counts.get(key, 0)}\n")
 
 
 def run() -> int:
@@ -203,7 +417,7 @@ def run() -> int:
             _write_summary(counts, str(classification.get("classification")), str(version))
             return 1
         if classification.get("consumer_update_required") is not True:
-            counts = {"eligible": 0, "preview_ready": 0, "updated": 0, "no_change": 0, "deferred": 0, "failed": 0, "legacy": 0}
+            counts = {"eligible": 0, "preview_ready": 0, "updated": 0, "no_change": 0, "merged": 0, "auto_merge_enabled": 0, "deferred": 0, "failed": 0, "legacy": 0}
             _write_summary(counts, str(classification.get("classification")), str((classification.get("baseline") or {}).get("version", "")))
             print("Bootstrap release impact is a verified consumer no-op.")
             return 0
@@ -234,7 +448,8 @@ def run() -> int:
         consumers = inventory["enrolled"]
         counts = {
             "eligible": len(consumers), "preview_ready": 0, "updated": 0,
-            "no_change": 0, "deferred": 0, "failed": 0,
+            "no_change": 0, "merged": 0, "auto_merge_enabled": 0,
+            "deferred": 0, "failed": 0,
             "legacy": len(inventory["legacy_migration_candidates"]),
         }
         for consumer in consumers:
@@ -283,7 +498,28 @@ def run() -> int:
                     source_root=str(root), actor_id=actor_id, actor_login=actor_login,
                 )
                 applied_data = applied["data"]
-                counts[_apply_result_disposition(applied)] += 1
+                disposition = _apply_result_disposition(applied)
+                if disposition in {"updated", "no_change"}:
+                    lifecycle = _reconcile_applied_pull_request(
+                        repository, applied, target_token=write_token, source_commit=source_commit
+                    )
+                    if lifecycle["outcome"] == "merged":
+                        counts["merged"] += 1
+                        cleanup = _request_gateway_branch_cleanup(
+                            consumer, lifecycle, target_token=write_token, gateway_token=gateway_token
+                        )
+                        if cleanup in {"gateway_request_created", "gateway_request_already_opened", "branch_already_absent"}:
+                            counts["branch_cleanup_requested"] = counts.get("branch_cleanup_requested", 0) + 1
+                        else:
+                            counts["deferred"] += 1
+                    elif lifecycle["outcome"] == "auto_merge_enabled":
+                        counts["auto_merge_enabled"] += 1
+                    elif lifecycle["outcome"] in {"deferred", "closed_unmerged"}:
+                        counts["deferred"] += 1
+                    else:
+                        counts[disposition] += 1
+                else:
+                    counts[disposition] += 1
             except Exception:
                 # Never log repository names, IDs, manifests, tokens, or raw API errors.
                 counts["failed"] += 1
