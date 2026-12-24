@@ -123,6 +123,7 @@ class BootstrapConsumerDiscoveryTests(unittest.TestCase):
             gateway_repository=GATEWAY,
             gateway_repository_id=GATEWAY_ID,
             app_id=APP_ID,
+            repository_id=9,
         ))
 
     def test_classifies_supported_legacy_manifest_for_migration(self):
@@ -133,6 +134,7 @@ class BootstrapConsumerDiscoveryTests(unittest.TestCase):
             gateway_repository=GATEWAY,
             gateway_repository_id=GATEWAY_ID,
             app_id=APP_ID,
+            repository_id=10,
         )
         self.assertTrue(value["migration_required"])
         self.assertIsNone(value["bootstrap_version"])
