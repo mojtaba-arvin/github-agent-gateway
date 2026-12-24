@@ -4,7 +4,7 @@ run-name: Bootstrap compatibility reconciliation / ${{ inputs.gateway_request_id
 
 on:
   schedule:
-    - cron: "23 */6 * * *"
+    - cron: "*/15 * * * *"
   workflow_dispatch:
     inputs:
       gateway_request_id:
