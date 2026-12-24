@@ -1,6 +1,7 @@
 """Read-only, exact-target repository-administration audit after a merged Bootstrap PR."""
 from __future__ import annotations
 
+import ast
 import base64
 import hashlib
 import json
@@ -38,6 +39,149 @@ def _audit_result(request: Any, state: str, data: dict[str, Any]) -> dict[str, A
         **data,
     }
     return _result("bootstrap.adoption", "ok", payload)
+
+
+def _branch_enforcement_observation(
+    client: Any,
+    *,
+    repository: str,
+    repository_id: int,
+    target_info: dict[str, Any],
+    default_branch: str,
+    merge_sha: str,
+    rulesets: list[dict[str, Any]],
+) -> dict[str, Any]:
+    from .bootstrap_repository_admin_apply import (
+        BRANCH_NAME_PATTERN,
+        BRANCH_NAME_VALIDATOR_PATTERN,
+        BRANCH_RULESET_NAME,
+        branch_name_metadata_supported,
+    )
+
+    capability = branch_name_metadata_supported(client, target_info)
+    mode = capability.get("mode")
+    if mode == "UNKNOWN":
+        return {
+            "mode": mode,
+            "status": "UNKNOWN",
+            "reason": capability.get("reason"),
+            "pre_create_blocking": False,
+        }
+
+    if mode == "RULESET":
+        existing = [item for item in rulesets if item.get("name") == BRANCH_RULESET_NAME]
+        if len(existing) != 1:
+            return {
+                "mode": mode,
+                "status": "NOT_CONFIGURED" if not existing else "CONFLICT",
+                "reason": "CANONICAL_BRANCH_RULESET_MISSING_OR_AMBIGUOUS",
+                "pre_create_blocking": True,
+            }
+        ruleset_id = existing[0].get("id")
+        if type(ruleset_id) is not int or ruleset_id <= 0:
+            return {
+                "mode": mode,
+                "status": "UNKNOWN",
+                "reason": "CANONICAL_BRANCH_RULESET_ID_INVALID",
+                "pre_create_blocking": True,
+            }
+        detail = client.get(f"/repos/{repository}/rulesets/{ruleset_id}")
+        expected = {
+            "name": BRANCH_RULESET_NAME,
+            "target": "branch",
+            "enforcement": "active",
+            "conditions": {"ref_name": {"include": ["~ALL"], "exclude": []}},
+            "rules": [{
+                "type": "branch_name_pattern",
+                "parameters": {
+                    "name": "Canonical Bootstrap branch names",
+                    "negate": False,
+                    "operator": "regex",
+                    "pattern": BRANCH_NAME_PATTERN,
+                },
+            }],
+            "bypass_actors": [],
+        }
+        matches = all(detail.get(key) == value for key, value in expected.items())
+        return {
+            "mode": mode,
+            "status": "RULESET_VERIFIED" if matches else "CONFLICT",
+            "reason": capability.get("reason") if matches else "CANONICAL_BRANCH_RULESET_READBACK_MISMATCH",
+            "pre_create_blocking": True,
+            "ruleset_id": ruleset_id,
+            "ruleset_readback_verified": matches,
+            "ruleset": detail,
+        }
+
+    if mode != "POST_CREATE_CLEANUP":
+        return {
+            "mode": "UNKNOWN",
+            "status": "UNKNOWN",
+            "reason": "BRANCH_ENFORCEMENT_MODE_UNSUPPORTED",
+            "pre_create_blocking": False,
+        }
+
+    workflow_path = ".github/workflows/branch-name-enforcement.yml"
+    validator_path = "scripts/enforce_branch_name.py"
+    try:
+        workflow_response = client.get(
+            f"/repos/{repository}/contents/{workflow_path}?ref={merge_sha}"
+        )
+        validator_response = client.get(
+            f"/repos/{repository}/contents/{validator_path}?ref={merge_sha}"
+        )
+        workflow_text = base64.b64decode(workflow_response["content"], validate=True).decode("utf-8")
+        validator_text = base64.b64decode(validator_response["content"], validate=True).decode("utf-8")
+        validator_tree = ast.parse(validator_text, filename=validator_path)
+    except Exception as exc:
+        return {
+            "mode": mode,
+            "status": "NOT_CONFIGURED",
+            "reason": "POST_CREATE_GUARD_FILES_UNAVAILABLE",
+            "pre_create_blocking": False,
+            "error_type": type(exc).__name__,
+        }
+
+    pattern_value = None
+    valid_branch_function = None
+    for node in validator_tree.body:
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Name) and target.id == "BRANCH_NAME_RE":
+                    value = node.value
+                    if isinstance(value, ast.Call) and value.args:
+                        pattern_value = ast.literal_eval(value.args[0])
+        if isinstance(node, ast.FunctionDef) and node.name == "valid_branch_name":
+            valid_branch_function = ast.get_source_segment(validator_text, node) or ""
+    workflow_verified = all(token in workflow_text for token in (
+        "name: Branch name enforcement",
+        "on:",
+        "create:",
+        "permissions:",
+        "contents: write",
+        "persist-credentials: false",
+        "python3 scripts/enforce_branch_name.py",
+    ))
+    validator_verified = (
+        pattern_value == BRANCH_NAME_VALIDATOR_PATTERN
+        and isinstance(valid_branch_function, str)
+        and 'name == "main"' in valid_branch_function
+        and "BRANCH_NAME_RE.fullmatch(name)" in valid_branch_function
+    )
+    verified = workflow_verified and validator_verified
+    return {
+        "mode": mode,
+        "status": "POST_CREATE_CLEANUP_VERIFIED" if verified else "NOT_CONFIGURED",
+        "reason": capability.get("reason") if verified else "POST_CREATE_GUARD_POLICY_MISMATCH",
+        "pre_create_blocking": False,
+        "post_create_cleanup_verified": verified,
+        "verified_files": [
+            {"path": workflow_path, "blob_sha": workflow_response.get("sha")},
+            {"path": validator_path, "blob_sha": validator_response.get("sha")},
+        ],
+        "expected_branch_name_pattern": BRANCH_NAME_PATTERN,
+        "observed_validator_pattern": pattern_value,
+    }
 
 
 def execute(
@@ -161,6 +305,15 @@ def execute(
             "allow_squash_merge": target_info.get("allow_squash_merge"),
         }
         rulesets = client.paginate(f"{repo_path}/rulesets?per_page=100")
+        branch_enforcement = _branch_enforcement_observation(
+            client,
+            repository=request.repository,
+            repository_id=repository_id,
+            target_info=target_info,
+            default_branch=default_branch,
+            merge_sha=merge_sha,
+            rulesets=rulesets,
+        )
         active_rulesets = [
             {
                 "id": item.get("id"),
@@ -212,6 +365,7 @@ def execute(
         "rulesets_sha256": rulesets_sha256,
         "rulesets": "PRESERVED",
         "branch_protection_state": branch_protection_state,
+        "branch_enforcement": branch_enforcement,
         "settings": observed_settings,
         "file_sync_status": "MERGED_VERIFIED",
         "observed": {
@@ -219,6 +373,7 @@ def execute(
             "active_rulesets": active_rulesets,
             "branch_protection_state": branch_protection_state,
             "branch_protection": branch_protection,
+            "branch_enforcement": branch_enforcement,
         },
     }
     required_observations = (
@@ -270,9 +425,17 @@ def execute(
             "administration_status": "UNKNOWN",
         })
 
+    if branch_enforcement.get("status") == "UNKNOWN":
+        return _audit_result(request, "UNKNOWN", {
+            **evidence,
+            "reason": "BRANCH_ENFORCEMENT_CAPABILITY_OR_STATE_UNKNOWN",
+            "desired": desired,
+            "administration_status": "UNKNOWN",
+        })
     matches = {
         "allow_auto_merge": observed_settings["allow_auto_merge"] is expected_auto_merge,
         "delete_branch_on_merge": observed_settings["delete_branch_on_merge"] is expected_delete_branch,
+        "branch_enforcement": branch_enforcement.get("status") in {"RULESET_VERIFIED", "POST_CREATE_CLEANUP_VERIFIED"},
     }
     state = "MATCH" if all(matches.values()) else "NEEDS_UPDATE"
     return _audit_result(request, state, {

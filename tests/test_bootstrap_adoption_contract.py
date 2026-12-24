@@ -32,12 +32,34 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
         self.assertEqual(req.permissions,{"contents":"read","issues":"read","pull_requests":"read"})
         self.assertFalse(req.spec.high_risk)
 
+    def test_branch_enforcement_catalog_matches_runtime_contract(self):
+        catalog = json.loads(
+            (ROOT / "docs/reference/gateway/github-app-capabilities.json").read_text(encoding="utf-8")
+        )
+        capability = next(item for item in catalog["capabilities"] if item["id"] == "GH-021")
+        apply = capability["parameters"]["apply"]
+        self.assertEqual(apply["permissions"], {
+            "contents": "write", "workflows": "write", "issues": "write",
+            "pull_requests": "write", "administration": "read", "checks": "read",
+        })
+        enforcement = apply["branch_enforcement"]
+        self.assertEqual(enforcement["bootstrap_policy_source"]["commit"], "7851d6633de8749b8567cd02bcc12e2fa36025fd")
+        self.assertEqual(enforcement["enterprise_organization"]["mode"], "RULESET")
+        self.assertEqual(enforcement["personal_or_non_enterprise"]["mode"], "POST_CREATE_CLEANUP")
+        self.assertFalse(enforcement["personal_or_non_enterprise"]["pre_create_blocking"])
+        human = (ROOT / ".github/agent-capabilities.md").read_text(encoding="utf-8")
+        self.assertIn("Initial branch enforcement", human)
+        self.assertIn("POST_CREATE_CLEANUP_VERIFIED", human)
+
     def test_apply_has_minimum_write_permissions(self):
         req=parse_request(make({"contract_version":1,"operation":"apply",
             "source_commit":SOURCE,"profile":"standard-agent",
             "destination_base_sha":BASE,"plan_digest":DIGEST,
             "idempotency_key":"adoption-run-0001"}))
-        self.assertEqual(req.permissions,{"contents":"write","workflows":"write","issues":"write","pull_requests":"write"})
+        self.assertEqual(req.permissions,{
+            "contents":"write","workflows":"write","issues":"write","pull_requests":"write",
+            "administration":"read","checks":"read",
+        })
         self.assertTrue(req.spec.high_risk)
 
     def test_legacy_initial_adoption_source_is_apply_only_and_bound(self):

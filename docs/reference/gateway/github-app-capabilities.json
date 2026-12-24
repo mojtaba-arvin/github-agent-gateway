@@ -2332,13 +2332,38 @@
             "contents": "write",
             "workflows": "write",
             "issues": "write",
-            "pull_requests": "write"
+            "pull_requests": "write",
+            "administration": "read",
+            "checks": "read"
           },
           "compatibility_source_commits": [
             "55603992cf3fcc220fe5971596797dc6523fb47f",
             "9c9ee1d4e5d7c2e9502c37b5c2a2d93808f3cc4e",
             "5a970416f0ad503f5f91aca231ab87ec5e30e6cb"
-          ]
+          ],
+          "branch_enforcement": {
+            "bootstrap_policy_source": {
+              "repository": "mojtaba-arvin/github-repository-bootstrap",
+              "commit": "7851d6633de8749b8567cd02bcc12e2fa36025fd",
+              "ruleset_name": "canonical-branch-naming",
+              "pattern": "^(main|(feat|fix|test|docs|refactor|perf|ci|build|chore|audit|quality)/issue-[1-9][0-9]*(?:-recovery-[1-9][0-9]*)?)\\n?$"
+            },
+            "order": "Verify the initiating human's effective repository admin permission before initialization writes; after the initialization PR exists, require its exact head SHA and trusted GitHub Actions PR gate to complete successfully before enforcement verification.",
+            "enterprise_organization": {
+              "mode": "RULESET",
+              "behavior": "Mint a separate target-scoped Gateway App token only after exact-head PR gate success, with Administration:write, Checks:read, Pull requests:read, and metadata read. Create or idempotently verify an active all-branches canonical-branch-naming Ruleset with no bypass actors; read back the full Ruleset before success."
+            },
+            "personal_or_non_enterprise": {
+              "mode": "POST_CREATE_CLEANUP",
+              "behavior": "Do not attempt the unsupported branch_name_pattern Ruleset. Verify the exact pinned initialization PR head contains both fallback files byte-for-byte equal to the pinned Bootstrap source.",
+              "files": [
+                ".github/workflows/branch-name-enforcement.yml",
+                "scripts/enforce_branch_name.py"
+              ],
+              "pre_create_blocking": false
+            },
+            "completion": "Do not mark installation operational until the initialization PR is merged and post-merge administration audit verifies the selected enforcement mode."
+          }
         },
         "self_adoption": {
           "engine": {
