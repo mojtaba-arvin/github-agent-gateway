@@ -392,7 +392,7 @@ def _verify_update_branch_postcondition(
             "reason": "The accepted update-branch request left the exact PR head unchanged and the observed base remains ahead; no reachable branch update is present and replay is not authorized.",
             "resolution": "no_reachable_change",
             "close_reason": "not_planned",
-            "evidence": {**common_evidence, "verified_fields": ["unchanged_pull_request_head", "unchanged_branch_ref"], "no_reachable_change": True},
+            "evidence": {**common_evidence, "verified_fields": ["unchanged_pull_request_head", "unchanged_branch_ref"], "no_reachable_change": True, "read_only_observation": "The PR head and exact branch ref remain at expected_head_sha while the observed base is still ahead."},
             "retry_authorized": False,
         }
 
