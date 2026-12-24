@@ -457,3 +457,70 @@ After PR #13740 merged (commit `82da6e5d1deae630ac42313b5f43892446aac9a1`), obse
 | Observe | 17678251077 | 13 | 0 | 13 calls | 6,508 ms |
 
 All recorded calls were 2xx. The target `observe` matrix job #158705111374 completed successfully, and Gateway Issue #13739 is now closed. The discovery pass performed one GraphQL comment batch for the one target lifecycle candidate and did not perform the former 40 GraphQL batches over the 200 closed manual-review issues. Compared with the five pre-change idle samples, the discovery GraphQL count fell from 40 to 1 (97.5% fewer) and total discovery API attempts fell from 44 to 5 (88.6% fewer). Because this post-change run had one real candidate, report it as a bounded live validation of the filter rather than as an exact idle-to-idle benchmark or a general production percentile.
+
+
+## 2026-12-24 live evidence refresh
+
+This section records additional protected Gateway observations gathered after the prior baseline. These are separate live populations; they must not be conflated with deterministic simulations or used to claim the still-unrun 100 requests/minute acceptance.
+
+### Installation-resource observer
+
+- Observer workflow run: [#51560169981](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/51560169981)
+- Sanitized artifact: `gateway-admission-observations-51560169981` (artifact ID `17756924532`)
+- Inventory: 99 schema-v4 usage artifacts considered; 99 valid; zero invalid, stale-cost, or future-cost records.
+- GH-004 GraphQL query: GraphQL Points n=5, p50/p95 1/1; separate REST Core n=5, p50/p95 1/1.
+- GH-008 Release asset upload: Upload n=5, p50/p95 1/1; separate REST Core n=5, p50/p95 3/3.
+- `workflow.dispatch/default`: REST Core n=13, p50/p95 8/8.
+- GH-005 `refs.delete`: REST Core n=52, p50/p95 19/70; Search n=24, p50/p95 2/2.
+
+At observer time (09:56:56Z), fresh installation snapshots reported GraphQL Points 5,636 remaining (reset 10:28:29Z) and REST Core 4,690 remaining (reset 10:24:53Z). Search reported 28 remaining, but its reset (09:55:20Z) had already passed. No fresh Upload or Secondary snapshot was present.
+
+The artifact explicitly reports `policy_configured=false` and `shadow_decisions_enabled=false`. These measurements improve operation-cost coverage but do not authorize a production admission policy or any global in-flight/reservation values.
+
+### Ten Preview-to-queue wake observations
+
+Ten distinct safe probe Issues each produced a successful Preview-to-queue scan. Every queue-discover job succeeded and each source request later reached terminal `ok`.
+
+| Queue run / discover job | Runner wait | Execution |
+|---|---:|---:|
+| 51557440605 / 159344078414 | 6 s | 29 s |
+| 51557535287 / 159344406201 | 7 s | 23 s |
+| 51558523534 / 159347667135 | 10 s | 26 s |
+| 51558619590 / 159348017122 | 24 s | 36 s |
+| 51558790167 / 159348592450 | 6 s | 39 s |
+| 51558913608 / 159349014141 | 8 s | 35 s |
+| 51559032668 / 159349410490 | 20 s | 36 s |
+| 51559183625 / 159349933727 | 7 s | 28 s |
+| 51559281520 / 159350263160 | 8 s | 27 s |
+| 51559387637 / 159350600254 | 6 s | 24 s |
+
+For n=10, median runner wait is 7.5 s (nearest-rank p50 7 s; p95 24 s). Median discover execution is 28.5 s (nearest-rank p50 28 s; p95 39 s). These timings describe the queue-discover population only; they are not target-CI timings and do not provide a before/after polling-demand comparison.
+
+### Five repeated-target target-CI observations
+
+Five unique durable requests (#14594–#14598) targeted the same Gateway repository and dispatched only the existing read-only `.github/workflows/gateway-target-lifecycle-smoke.yml`. All five source Issues were reconciled to `target_succeeded`. The target job intervals were strictly sequential and did not overlap.
+
+| Target run / job | Created (UTC) | Started (UTC) | Completed (UTC) | Runner wait | Execution |
+|---|---|---|---|---:|---:|
+| 51561074884 / 159356200333 | 10:00:47 | 10:00:55 | 10:00:59 | 8 s | 4 s |
+| 51561203949 / 159356655074 | 10:01:34 | 10:01:42 | 10:01:45 | 8 s | 3 s |
+| 51561298601 / 159356938371 | 10:02:05 | 10:02:12 | 10:02:15 | 7 s | 3 s |
+| 51561404230 / 159357294743 | 10:02:43 | 10:02:50 | 10:02:53 | 7 s | 3 s |
+| 51561501531 / 159357616347 | 10:03:16 | 10:03:25 | 10:03:30 | 9 s | 5 s |
+
+Repeated-target target-CI runner wait p50/p95 (nearest rank) is 8/9 s; execution p50/p95 is 3/5 s. This is a safe n=5 repeated-target sample, not the 100/minute repeated-target workload or a 100-distinct-target portfolio.
+
+### Bootstrap Preview attempt and limitation
+
+Five read-only GH-021 Bootstrap adoption Preview requests were attempted against five installed public application repositories (#14604, #14605, #14606, #14608, #14609), using pinned source commit `f15d9003f51495a3998a972b7306a77f71852492`. Each failed at stage `bootstrap_preview` with non-retryable `ValueError: too many values to unpack (expected 2)` and `writes_performed=false`. Each was reconciled as `NO_REACHABLE_CHANGE` with mutation_count 0; no target mutation or replay occurred.
+
+These five failures are not valid Bootstrap Preview cost samples and do not satisfy the Bootstrap/Apply workload population. Gateway lifecycle and reconciliation handling for this read-only terminal failure was corrected in merged PRs #14613 and #14617; the underlying Preview exception remains unresolved.
+
+### Remaining acceptance gaps
+
+- No live 100 requests/minute run was attempted. The installed Gateway App exposed 33 owner repositories at the time, and no explicitly disposable 100-target public fixture portfolio was available.
+- No before/after polling or continuation API-demand comparison has been established.
+- No complete Bootstrap Preview/Apply, qualification, mixed read/write, or target-CI matrix exists; the five Bootstrap Preview attempts above failed.
+- No fresh Upload or Secondary budget snapshot was available; the Search snapshot had already passed its reset time.
+- No complete failure-injection population for cancellation races, worker crashes, or scheduled-recovery independence has been added here.
+- Admission policy and shadow decisions remain disabled. This evidence does not justify changing production concurrency or reservation settings.
