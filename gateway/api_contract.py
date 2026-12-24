@@ -907,6 +907,16 @@ def parse_request(body: str) -> GatewayRequest:
                 )
                 if params.get("idempotency_key") != expected_key:
                     raise TaskError("idempotency_key does not match the exact target/source/base/digest/existing-PR payload")
+        elif mode == "repository_admin_apply":
+            required = {"contract_version", "operation", "initialization_pr_number",
+                        "initialization_pr_head_sha", "merge_sha"}
+            if set(params) != required:
+                raise TaskError("Repository administration Apply requires only the exact initialization PR and merge binding")
+            if type(params.get("initialization_pr_number")) is not int or params["initialization_pr_number"] <= 0:
+                raise TaskError("initialization_pr_number must be a positive integer")
+            for field in ("initialization_pr_head_sha", "merge_sha"):
+                if not isinstance(params.get(field), str) or not re.fullmatch(r"[0-9a-f]{40}", params[field]):
+                    raise TaskError(f"{field} must be a full lowercase 40-character SHA")
         elif mode == "repository_admin_record":
             allowed = {"contract_version", "operation", "source_commit", "merged_pr_number", "merge_sha",
                        "destination_base_sha", "audit_issue_number", "audit_request_id", "audit_idempotency_key",
@@ -1107,6 +1117,14 @@ def parse_request(body: str) -> GatewayRequest:
                 "GH-021",
                 {"contents": "write", "pull_requests": "read", "administration": "read"},
                 frozenset({"contract_version", "operation", "merged_pr_number", "merge_sha"}),
+            )
+        elif mode == "repository_admin_apply":
+            spec = Operation(
+                "GH-021",
+                {"administration": "write", "checks": "read", "pull_requests": "read"},
+                frozenset({"contract_version", "operation", "initialization_pr_number",
+                           "initialization_pr_head_sha", "merge_sha"}),
+                high_risk=True,
             )
         elif mode == "repository_admin_record":
             spec = Operation(
@@ -1577,6 +1595,8 @@ def required_permissions_for_request(request: GatewayRequest) -> dict[str, str]:
     """Return the exact target App scopes required by this registered operation mode."""
     if request.operation == "bootstrap.adoption":
         mode = request.params.get("operation")
+        if mode == "repository_admin_apply":
+            return {"administration": "write", "checks": "read", "pull_requests": "read"}
         if mode == "repository_admin_audit":
             # GitHub's Get a repository endpoint exposes merge-related settings only
             # when the token has both Contents:read and Contents:write. The audit
