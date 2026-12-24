@@ -669,6 +669,7 @@ jobs:
           PR_GATE_STATUS: ${{ steps.initialization-pr-gate.outputs.status || 'BLOCKED' }}
           PR_GATE_REASON: ${{ steps.initialization-pr-gate.outputs.reason || steps.initialization-pr.outputs.prepare_error || 'INITIALIZATION_PR_GATE_NOT_VERIFIED' }}
           ENFORCEMENT_MODE: ${{ steps.initialization-pr-gate.outputs.enforcement_mode || 'UNKNOWN' }}
+          ENFORCEMENT_MODE_REASON: ${{ steps.initialization-pr-gate.outputs.enforcement_mode_reason || 'ENFORCEMENT_CAPABILITY_UNVERIFIED' }}
           GATEWAY_RULESET_TOKEN: ${{ steps.ruleset-admin-token.outputs.token || '' }}
           GATEWAY_INITIALIZATION_TOKEN: ${{ steps.app-token.outputs.token || '' }}
           BOOTSTRAP_RULESET_SOURCE_ROOT: bootstrap-ruleset-source
