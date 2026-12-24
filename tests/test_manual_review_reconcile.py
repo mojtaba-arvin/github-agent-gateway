@@ -67,7 +67,7 @@ class ManualReviewReconciliationTests(unittest.TestCase):
         observed = []
         def capture():
             observed.append((
-                os.environ.get("GATEWAY_RECONCILE_ISSUE_NUMBER"),
+                os.environ.get("GATEWAY_MANUAL_REVIEW_ISSUE_NUMBER"),
                 os.environ.get("QUEUE_SCAN_MODE"),
             ))
             return 0
