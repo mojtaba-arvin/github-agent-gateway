@@ -274,7 +274,7 @@ class QueueReconciliationIntegrationTests(unittest.TestCase):
             "reconciliation_owner": "mojtaba-arvin",
         }
         notice = build_reconciliation_notice(13697, record, "mojtaba-arvin", record["reconciliation_due_at"])
-        comments = [{"id":55,"user":{"login":"github-actions[bot]},"body":render_reconciliation_notice(notice)}]
+        comments = [{"id":55,"user":{"login":"github-actions[bot]"},"body":render_reconciliation_notice(notice)}]
         issue = {
             "number":13697,"state":"open",
             "labels":[{"name":queue.MANUAL_REVIEW_LABEL}],
