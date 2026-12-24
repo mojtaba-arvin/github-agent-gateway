@@ -2062,22 +2062,28 @@ def _release_workflow_artifact_inventory(
             if item.get("head_branch") == tag_name and item.get("head_sha") == target_sha
             and item.get("workflow_id") == workflow_id
         ]
-        if len(candidates) > 1:
-            raise TaskError("multiple release workflow runs match the exact tag and source SHA")
-        if not candidates:
-            return None
-        candidate = candidates[0]
-        if candidate.get("path") != expected_run_path:
-            raise TaskError("release workflow run does not match the exact active workflow path")
-        event = candidate.get("event")
-        if event == "workflow_dispatch":
-            correlation = candidate.get("display_title") or candidate.get("name") or ""
-            if (not isinstance(correlation, str) or request.request_id not in correlation
-                    or tag_name not in correlation):
-                raise TaskError("dispatched release workflow run lacks the exact Gateway request and tag correlation")
-        elif event != "push":
-            raise TaskError("release workflow run is neither an exact tag-push nor a correlated Gateway dispatch")
-        return candidate
+        exact_dispatches = []
+        tag_pushes = []
+        for candidate in candidates:
+            if candidate.get("path") != expected_run_path:
+                raise TaskError("release workflow run does not match the exact active workflow path")
+            event = candidate.get("event")
+            if event == "workflow_dispatch":
+                correlation = candidate.get("display_title") or candidate.get("name") or ""
+                if (isinstance(correlation, str) and request.request_id in correlation
+                        and tag_name in correlation):
+                    exact_dispatches.append(candidate)
+                # A different request's historical dispatch is not this request's run.
+                continue
+            if event == "push":
+                tag_pushes.append(candidate)
+        if len(exact_dispatches) > 1:
+            raise TaskError("multiple release workflow runs match the exact Gateway request, tag, and source SHA")
+        if exact_dispatches:
+            return exact_dispatches[0]
+        if len(tag_pushes) > 1:
+            raise TaskError("multiple tag-push workflow runs match the exact tag and source SHA")
+        return tag_pushes[0] if tag_pushes else None
 
     # Allow a tag-push event to win when the hosting platform emits one for the ref creation.
     # GitHub API ref creation does not reliably emit that event, so dispatch the same workflow
