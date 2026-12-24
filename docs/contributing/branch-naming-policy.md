@@ -5,22 +5,23 @@
 All new human-authored task branches must match this exact full-string pattern:
 
 ```regex
-^(main|(feat|fix|test|docs|refactor|perf|ci|build|chore|audit|quality)/issue-[0-9]+-[a-z0-9]+(-[a-z0-9]+)*)$
+^(main|(feat|fix|test|docs|refactor|perf|ci|build|chore|audit|quality)/issue-[1-9][0-9]*(?:-recovery-[1-9][0-9]*)?)$
 ```
 
-Allowed types are exactly: `feat`, `fix`, `test`, `docs`, `refactor`, `perf`, `ci`, `build`, `chore`, `audit`, and `quality`. The only human-authored exception is exactly `main`.
+Allowed types are exactly: `feat`, `fix`, `test`, `docs`, `refactor`, `perf`, `ci`, `build`, `chore`, `audit`, and `quality`. The only human-authored exception is exactly `main`. Slugs are deliberately prohibited so the same Issue cannot produce many competing branch names. A recovery branch may use only the explicit `-recovery-N` suffix.
 
 Examples:
-- `feat/issue-123-add-request-routing`
-- `fix/issue-124-preserve-token-scope`
-- `docs/issue-125-explain-runner-setup`
+- `feat/issue-123`
+- `fix/issue-124-recovery-1`
+- `docs/issue-125`
 
 Invalid examples:
-- `feature/add-routing` (unsupported prefix and no Issue)
-- `feat/123-add-routing` (missing `issue-`)
-- `agent/issue-123-runner-work` (agent/session prefixes are prohibited)
-- `Feat/issue-123-add-routing` (uppercase)
-- `chore/issue-123-add__tests` (underscore)
+- `feature/issue-123` (unsupported prefix)
+- `feat/123` (missing `issue-`)
+- `docs/issue-125-explain-runner-setup` (slug is prohibited)
+- `feat/issue-0` and `feat/issue-01` (zero and leading zero are prohibited)
+- `agent/issue-123` (agent/session prefixes are prohibited)
+- `feat/issue-123-recovery-0` (recovery number must be positive)
 
 ## Issue linkage
 
@@ -31,7 +32,7 @@ Create or reuse a real, relevant **open** Issue in this repository before creati
 Run:
 
 ```bash
-python3 scripts/check_branch_name.py feat/issue-123-add-request-routing
+python3 scripts/check_branch_name.py feat/issue-123
 ```
 
 To validate the current PR head and verify its Issue reference, CI calls the validator with `--check-issue` and the pull-request body. The validator uses only Python's standard library.
