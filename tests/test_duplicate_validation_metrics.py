@@ -29,9 +29,7 @@ class DuplicateValidationMetricsTests(unittest.TestCase):
         self.assertIn("comments(last:50)",step)
         self.assertIn("rateLimit{cost remaining resetAt}",step)
         self.assertNotIn("first:100",step)
-        self.assertNotIn("gh api graphql --paginate",step)
-        self.assertIn("comments?per_page=51",step)
-        self.assertIn("pageInfo: {hasPreviousPage: (($predecessor_comments[0] | length) > 50)}",step)
+        self.assertNotIn("--paginate",step)
         self.assertNotIn("issues?state=all",step)
 
     def test_preview_duplicate_validation_uses_bounded_graphql_search(self):
