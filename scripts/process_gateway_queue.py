@@ -173,11 +173,20 @@ def read_public_target(repository:str,path:str)->tuple[int|None,Any]:
         or ".." in path.split("/")
     ):
         return None,None
-    request=urllib.request.Request(API+path,method="GET",headers={
+    headers={
         "Accept":"application/vnd.github+json",
         "User-Agent":"github-agent-gateway-reconciliation",
         "X-GitHub-Api-Version":"2022-11-28",
-    })
+    }
+    target_token=os.environ.get("GATEWAY_TARGET_READ_TOKEN","")
+    allowed_targets={
+        item.strip().casefold()
+        for item in os.environ.get("GATEWAY_TARGET_READ_REPOSITORIES","").split(",")
+        if item.strip()
+    }
+    if target_token and repository.casefold() in allowed_targets:
+        headers["Authorization"]="Bearer "+target_token
+    request=urllib.request.Request(API+path,method="GET",headers=headers)
     try:
         with urllib.request.urlopen(request,timeout=8) as response:
             final=urllib.parse.urlsplit(response.geturl())
