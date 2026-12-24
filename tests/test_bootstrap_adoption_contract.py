@@ -2,7 +2,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 import unittest
-from gateway.api_contract import BOOTSTRAP_LEGACY_SOURCE_COMMIT, BOOTSTRAP_OLDER_RELEASE_SOURCE_COMMIT, BOOTSTRAP_PREVIOUS_RELEASE_SOURCE_COMMIT, BOOTSTRAP_THIRD_RELEASE_SOURCE_COMMIT, BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS, parse_request, template_update_idempotency_key
+from gateway.api_contract import BOOTSTRAP_LEGACY_SOURCE_COMMIT, BOOTSTRAP_OLDER_RELEASE_SOURCE_COMMIT, BOOTSTRAP_PREVIOUS_RELEASE_SOURCE_COMMIT, BOOTSTRAP_THIRD_RELEASE_SOURCE_COMMIT, BOOTSTRAP_SELF_ADOPTION_ENGINE_COMMIT, BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS, parse_request, template_update_idempotency_key
 from gateway.task import TaskError
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -155,7 +155,8 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
         self.assertNotIn("604104d67db2b75e0e70e792d840b3db7c4b4533", catalog)
         self.assertNotIn("b0022e0f41b89c1aca5b31681bb7d0f24c999652", catalog)
         self.assertNotIn("249950ff6854e23864ad0bd71ef1534c3ea58e7e", catalog)
-        self.assertIn(f"immutable commit `{SELF_SOURCE}`", catalog)
+        self.assertIn(f"Bootstrap v1.0.4 Release commit `{SELF_SOURCE}`", catalog)
+        self.assertIn(f"immutable Bootstrap commit `{BOOTSTRAP_SELF_ADOPTION_ENGINE_COMMIT}`", catalog)
 
     def test_machine_readable_schema_matches_the_executable_source_pin(self):
         schema_path = Path(__file__).resolve().parents[1] / "schemas" / "gateway-request-v1.schema.json"
@@ -235,6 +236,9 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
         self.assertIn("ce6a95f57bb04c658e725558e0dcfad3318d522d", BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS - {BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT})
         self.assertEqual(BOOTSTRAP_SOURCE_COMMIT, "f15d9003f51495a3998a972b7306a77f71852492")
         self.assertEqual(BOOTSTRAP_LEGACY_SOURCE_COMMIT, "5a970416f0ad503f5f91aca231ab87ec5e30e6cb")
+        self.assertEqual(BOOTSTRAP_SELF_ADOPTION_ENGINE_COMMIT, "96a281a84558ea5292f2d5fcc797d20cf97d5cd5")
+        self.assertEqual(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, "92b040156a49e87f9dce5b8cb03bfb64d4ae9659")
+        self.assertNotEqual(BOOTSTRAP_SELF_ADOPTION_ENGINE_COMMIT, BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT)
         self.assertNotEqual(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT)
         self.assertNotEqual(BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT)
         schema_text = (Path(__file__).resolve().parents[1] / "schemas/gateway-request-v1.schema.json").read_text(encoding="utf-8")
@@ -269,6 +273,12 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
             self.assertEqual(source["default"], primary)
             self.assertEqual(set(source["enum"]), set(accepted))
             self.assertIn("ef7512189ca516b2279925cfe361324f11c33aa6", source["enum"])
+
+        self_adoption_doc = next(item for item in catalog["capabilities"] if item["id"] == "GH-021")["parameters"]["self_adoption"]
+        self.assertEqual(self_adoption_doc["engine"]["commit"], BOOTSTRAP_SELF_ADOPTION_ENGINE_COMMIT)
+        self.assertEqual(self_adoption_doc["preview"]["values"]["source_commit"], BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT)
+        self.assertEqual(self_adoption_doc["apply"]["values"]["source_commit"], BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT)
+        self.assertIn("destination default-branch SHA", self_adoption_doc["apply"]["constraints"]["destination_base_sha"])
 
         self_adoption = variants_for("bootstrap.self_adoption")
         for variant in self_adoption:

@@ -290,7 +290,7 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn("steps.app-installation-jwt.outcome == 'success'", execute)
 
     def test_bootstrap_child_keeps_its_separate_target_scoped_read_token(self):
-        child = self.apply.split("Mint a separate read-only target-scoped App token for Gateway Child",1)[1].split("Check out the exact public Bootstrap source commit",1)[0]
+        child = self.apply.split("Mint a separate read-only target-scoped App token for Gateway Child",1)[1].split("Check out the exact public Bootstrap engine/source commit",1)[0]
         self.assertIn("steps.app-token.outcome == 'success'", child)
         self.assertIn("repositories: ${{ steps.validate-request.outputs.repository_name }}", child)
         self.assertIn("permission-metadata: read", child)
@@ -300,7 +300,7 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn("GATEWAY_CHILD_APP_TOKEN: ${{ steps.child-app-token.outputs.token }}", execute)
 
     def test_self_adoption_skips_gateway_child_token_and_installation_check(self):
-        child = self.apply.split("Mint a separate read-only target-scoped App token for Gateway Child",1)[1].split("Check out the exact public Bootstrap source commit",1)[0]
+        child = self.apply.split("Mint a separate read-only target-scoped App token for Gateway Child",1)[1].split("Check out the exact public Bootstrap engine/source commit",1)[0]
         self.assertIn("steps.validate-request.outputs.operation == 'bootstrap.adoption'", child)
         self.assertNotIn("inputs.operation == 'bootstrap.self_adoption'", child)
         execute = self.apply.split("Execute only the registered GitHub API operation",1)[1].split("Publish the sanitized result",1)[0]
@@ -311,7 +311,7 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn("PARENT_INSTALLATION_ID: ${{ steps.app-token.outputs.installation-id }}", self.apply)
         self.assertIn("CHILD_INSTALLATION_ID: ${{ steps.child-app-token.outputs.installation-id }}", self.apply)
         self.assertIn("GATEWAY_CHILD_INSTALLATION_MISMATCH", self.apply)
-        verification = self.apply.split("Verify Parent and Child tokens share the target installation", 1)[1].split("Check out the exact public Bootstrap source commit", 1)[0]
+        verification = self.apply.split("Verify Parent and Child tokens share the target installation", 1)[1].split("Check out the exact public Bootstrap engine/source commit", 1)[0]
         self.assertIn("tr -d '[:space:]'", verification)
         self.assertIn('[[ "$parent_installation_id" =~ ^[0-9]+$ ]]', verification)
         self.assertIn('[[ "$child_installation_id" =~ ^[0-9]+$ ]]', verification)
@@ -502,9 +502,9 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn("IDEMPOTENCY_KEY: ${{ steps.request.outputs.idempotency_key }}",self.preview)
 
     def test_bootstrap_adoption_checks_out_only_the_gateway_approved_source(self):
-        checkout=self.apply.split("Check out the exact public Bootstrap source commit",1)[1].split("Execute only the registered GitHub API operation",1)[0]
+        checkout=self.apply.split("Check out the exact public Bootstrap engine/source commit",1)[1].split("Execute only the registered GitHub API operation",1)[0]
         self.assertIn("repository: mojtaba-arvin/github-repository-bootstrap",checkout)
-        self.assertIn("ref: ${{ steps.validate-request.outputs.source_commit }}",checkout)
+        self.assertIn("ref: ${{ steps.bootstrap-source-ref.outputs.ref }}",checkout)
         self.assertIn("fetch-depth: 0",checkout)
         self.assertIn("persist-credentials: false",checkout)
         executor=(ROOT/"gateway/bootstrap_adoption.py").read_text(encoding="utf-8")
@@ -512,6 +512,15 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn("composite_plan_digest",executor)
         self.assertIn("gateway_child_result=child_result",executor)
         self.assertIn("read_back_verified",executor)
+
+    def test_self_adoption_checks_out_the_separate_pinned_engine_revision(self):
+        selector = self.apply.split("Select the immutable Bootstrap engine checkout revision", 1)[1].split("Reject duplicate request IDs", 1)[0]
+        self.assertIn("BOOTSTRAP_SELF_ADOPTION_ENGINE_COMMIT", selector)
+        self.assertIn('operation == "bootstrap.self_adoption" else request_source', selector)
+        self.assertIn("steps.bootstrap-source-ref.outputs.ref", self.apply)
+        executor = (ROOT / "gateway/bootstrap_self_adoption.py").read_text(encoding="utf-8")
+        self.assertIn("BOOTSTRAP_SELF_ADOPTION_ENGINE_COMMIT", executor)
+        self.assertIn("BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT", executor)
 
     def test_bootstrap_target_writes_use_the_same_app_installation_token_not_github_token(self):
         execute_step=self.apply.split("Execute only the registered GitHub API operation",1)[1].split("Publish the sanitized result",1)[0]

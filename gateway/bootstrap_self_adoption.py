@@ -9,7 +9,7 @@ import sys
 import tempfile
 from typing import Any
 
-from .api_contract import BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, BOOTSTRAP_SOURCE_REPOSITORY
+from .api_contract import BOOTSTRAP_SELF_ADOPTION_ENGINE_COMMIT, BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, BOOTSTRAP_SOURCE_REPOSITORY
 from .bootstrap_github_api_client import GatewayAppGitHubApiClient
 from .task import TaskError
 
@@ -60,7 +60,7 @@ def _verify_engine_checkout(root: Path) -> None:
     normalized = origin.rstrip("/").removesuffix(".git")
     normalized = normalized.replace("git@github.com:", "https://github.com/")
     normalized = normalized.replace("ssh://git@github.com/", "https://github.com/")
-    if head != BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT:
+    if head != BOOTSTRAP_SELF_ADOPTION_ENGINE_COMMIT:
         raise TaskError("Bootstrap engine checkout does not match the Gateway-approved immutable SHA")
     if normalized.lower() != f"https://github.com/{BOOTSTRAP_SOURCE_REPOSITORY}".lower():
         raise TaskError("Bootstrap engine checkout origin does not match the approved source repository")
