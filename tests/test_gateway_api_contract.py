@@ -2187,3 +2187,45 @@ class ReleaseWorkflowDocumentationConsistencyTests(unittest.TestCase):
         self.assertIn("Actions:write + Contents:write", gh008_row)
         self.assertIn("Administration:write", gh008_row)
 
+
+
+class BootstrapRepositoryAdminApplyContractTests(unittest.TestCase):
+    def make_request(self, **overrides):
+        params = {
+            "contract_version": 1,
+            "operation": "repository_admin_apply",
+            "initialization_pr_number": 42,
+            "initialization_pr_head_sha": "a" * 40,
+            "merge_sha": "b" * 40,
+        }
+        params.update(overrides)
+        return parse_request(body("bootstrap.adoption", params))
+
+    def test_apply_requires_admin_write_and_exact_head_checks(self):
+        request = self.make_request()
+        expected = {"administration": "write", "checks": "read", "pull_requests": "read"}
+        self.assertEqual(request.spec.capability_id, "GH-021")
+        self.assertTrue(request.spec.high_risk)
+        self.assertEqual(request.permissions, expected)
+        self.assertEqual(required_permissions_for_request(request), expected)
+        self.assertEqual(permission_outputs(request)["administration"], "write")
+        self.assertEqual(permission_outputs(request)["checks"], "read")
+
+    def test_apply_rejects_missing_extra_and_malformed_fields(self):
+        base = {
+            "contract_version": 1,
+            "operation": "repository_admin_apply",
+            "initialization_pr_number": 42,
+            "initialization_pr_head_sha": "a" * 40,
+            "merge_sha": "b" * 40,
+        }
+        for params in (
+            {key: value for key, value in base.items() if key != "merge_sha"},
+            {**base, "source_commit": "c" * 40},
+            {**base, "initialization_pr_number": 0},
+            {**base, "initialization_pr_head_sha": "not-a-sha"},
+            {**base, "merge_sha": "not-a-sha"},
+            {**base, "contract_version": True},
+        ):
+            with self.subTest(params=params), self.assertRaises(TaskError):
+                parse_request(body("bootstrap.adoption", params))

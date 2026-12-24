@@ -513,7 +513,12 @@ jobs:
 
       - name: Mint a separate read-only target-scoped App token for Gateway Child
         id: child-app-token
-        if: steps.app-token.outcome == 'success' && steps.validate-request.outputs.operation == 'bootstrap.adoption'
+        if: >-
+          steps.app-token.outcome == 'success' &&
+          steps.validate-request.outputs.operation == 'bootstrap.adoption' &&
+          steps.validate-request.outputs.bootstrap_mode != 'repository_admin_apply' &&
+          steps.validate-request.outputs.bootstrap_mode != 'repository_admin_audit' &&
+          steps.validate-request.outputs.bootstrap_mode != 'repository_admin_record'
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
         with:
           client-id: ${{ vars.GATEWAY_APP_ID }}
