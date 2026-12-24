@@ -917,8 +917,10 @@ class GatewayQueueRecordTests(unittest.TestCase):
         previous=queue.MANUAL_REVIEW_LABEL_READY
         queue.MANUAL_REVIEW_LABEL_READY=False
         try:
-            with patch.dict(os.environ,{"GITHUB_REPOSITORY":"mojtaba-arvin/github-agent-gateway"}), \\
-                 patch("scripts.process_gateway_queue.api",return_value=(None,{})) as api_mock:
+            with (
+                patch.dict(os.environ,{"GITHUB_REPOSITORY":"mojtaba-arvin/github-agent-gateway"}),
+                patch("scripts.process_gateway_queue.api",return_value=(None,{})) as api_mock,
+            ):
                 index_manual_review("token","mojtaba-arvin","github-agent-gateway",
                     "mojtaba-arvin/github-agent-gateway","1485549376",issue,record,[],comments=[])
             patches=[call for call in api_mock.call_args_list
