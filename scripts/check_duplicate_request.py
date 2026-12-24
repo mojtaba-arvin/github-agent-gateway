@@ -169,7 +169,6 @@ def validate_duplicate_request(
             and retry_payload
             and retry_payload.get("operation") == operation
             and isinstance(retry_params, dict)
-            and retry_params.get("idempotency_key") == idempotency_key
             and retry_params.get("retry_of_issue_number") is None
             and isinstance(retry_target, dict)
             and retry_target.get("repository") == target_repository
@@ -201,6 +200,15 @@ def validate_duplicate_request(
                 ):
                     retry_result_matches.append(body)
         retry_predecessor_safe = len(retry_result_matches) == 1
+        retry_predecessor_key = retry_params.get("idempotency_key") if isinstance(retry_params, dict) else ""
+        if not retry_predecessor_key and isinstance(retry_params, dict) and isinstance(retry_target, dict):
+            try:
+                retry_predecessor_key = release_workflow_idempotency_key(
+                    retry_target.get("repository", ""), retry_params
+                )
+            except (KeyError, TypeError, ValueError):
+                retry_predecessor_key = ""
+        retry_predecessor_safe = retry_predecessor_safe and retry_predecessor_key == idempotency_key
         if not retry_predecessor_safe:
             raise DuplicateValidationError(
                 "UNSAFE_RELEASE_RETRY_REFERENCE",
