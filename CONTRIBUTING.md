@@ -6,6 +6,7 @@
 4. Use Conventional Commit headers as defined in [Commit message policy](docs/contributing/commit-message-policy.md). Validate with `python3 scripts/check_commit_message.py --message 'type(scope): summary'`.
 5. Install the local commit hook with `python3 scripts/install_git_hooks.py`.
 6. Open a PR against `main`, include `Closes #NUMBER`, and wait for the exact-head `PR gate` to pass.
+7. If CI or review finds a repairable problem, push the correction to the same head branch and keep the existing PR. Do not close it and create a replacement. Reopen a closed, unmerged PR when its branch is still available. A genuinely necessary replacement must include `Supersedes: #PR_NUMBER` and `Supersession reason: ...`; the required PR continuity check validates this against the linked Issue timeline.
 
 Gateway transport Issues are machine-generated exceptions: `[Gateway Request]` and `[Gateway Protocol]` titles retain their documented formats and are validated separately. Do not apply the human-authored title grammar to their request envelopes.
 
