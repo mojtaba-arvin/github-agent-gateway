@@ -491,13 +491,39 @@ def classify_release_impact(baseline: dict[str, Any], target: dict[str, Any]) ->
     new_component = _component_manifest(new_manifest)
     old_schema_versions = old_component.get("contracts", {}).get("manifest_schemas")
     new_schema_versions = new_component.get("contracts", {}).get("manifest_schemas")
+    old_matrix = baseline["component_compatibility"]
+    new_matrix = target["component_compatibility"]
+    old_supported = {item.get("id"): item for item in old_matrix.get("supported_combinations", []) if isinstance(item, dict)}
+    new_supported = {item.get("id"): item for item in new_matrix.get("supported_combinations", []) if isinstance(item, dict)}
+    old_unsupported = {
+        json.dumps(item.get("components"), sort_keys=True): item
+        for item in old_matrix.get("unsupported_combinations", []) if isinstance(item, dict)
+    }
+    new_unsupported = {
+        json.dumps(item.get("components"), sort_keys=True): item
+        for item in new_matrix.get("unsupported_combinations", []) if isinstance(item, dict)
+    }
+    old_components = old_matrix.get("components", {})
+    new_components = new_matrix.get("components", {})
+    component_contracts_changed = any(
+        old_components.get(name, {}).get("contracts") != new_components.get(name, {}).get("contracts")
+        for name in {"github-repository-bootstrap", "github-agent-gateway"}
+    )
+    old_supported_components = {
+        json.dumps(item.get("components"), sort_keys=True)
+        for item in old_supported.values()
+    }
+    new_supported_components = {
+        json.dumps(item.get("components"), sort_keys=True)
+        for item in new_supported.values()
+    }
+    newly_unsupported_old_support = bool(old_supported_components & set(new_unsupported))
     protocol_changed = (
         old_manifest.get("schema_version") != new_manifest.get("schema_version")
         or old_schema_versions != new_schema_versions
-        or baseline["component_compatibility"].get("supported_combinations")
-           != target["component_compatibility"].get("supported_combinations")
-        or baseline["component_compatibility"].get("unsupported_combinations")
-           != target["component_compatibility"].get("unsupported_combinations")
+        or any(key not in new_supported or old_supported[key] != new_supported[key] for key in old_supported)
+        or newly_unsupported_old_support
+        or component_contracts_changed
     )
     schema_paths = sorted(
         path for path in set(old_files) | set(new_files)
