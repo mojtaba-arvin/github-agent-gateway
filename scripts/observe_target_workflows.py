@@ -932,6 +932,17 @@ def close_issue_completed(token: str, owner: str, name: str, issue_number: int) 
     if not isinstance(observed, dict) or observed.get("state") != "closed" or observed.get("state_reason") != "completed":
         raise ValueError("terminal issue closure failed exact read-after-write verification")
 
+def close_gateway_receipt_keep_target_observer_index(token: str, gateway_repository: str, issue: dict[str, Any]) -> str:
+    """Close the Gateway delivery receipt while a read-only target observer remains indexed."""
+    number=issue.get("number")
+    if type(number) is not int or number<=0:
+        raise ValueError("target lifecycle Issue number is invalid")
+    owner,name=gateway_repository.split("/",1)
+    close_issue_completed(token,owner,name,number)
+    remove_issue_label(token,owner,name,number,"gateway-request")
+    return "closed_observation_active"
+
+
 def close_issue_not_planned(token: str, owner: str, name: str, issue_number: int) -> None:
     request(token, "PATCH", f"/repos/{owner}/{name}/issues/{issue_number}", {
         "state": "closed", "state_reason": "not_planned",
@@ -1140,7 +1151,7 @@ def observe_command(record: dict[str, Any], gateway_repository: str) -> None:
     elif status == "target_unavailable" and target_unavailable_requires_finalization(comment):
         disposition = finalize_unavailable_target_receipt(gateway_token, gateway_repository, issue)
     else:
-        disposition = "active"
+        disposition = close_gateway_receipt_keep_target_observer_index(gateway_token, gateway_repository, issue)
     if status in {"target_succeeded", "target_failed", "target_cancelled"}:
         write_output("queue_wakeup", "true")
     summary_line = f"- Issue #{validated['issue_number']}: **{status}** — {summary}; tracker={disposition} ([target run]({validated['run_url']}))"
