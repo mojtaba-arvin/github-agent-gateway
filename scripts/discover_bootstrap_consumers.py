@@ -265,7 +265,6 @@ def main() -> int:
         output = os.environ.get("GITHUB_OUTPUT")
         if output:
             with open(output, "a", encoding="utf-8") as handle:
-                handle.write("inventory_json=" + encoded + "\n")
                 handle.write("eligible_count=" + str(len(result["enrolled"])) + "\n")
                 handle.write("legacy_count=" + str(len(result["legacy_migration_candidates"])) + "\n")
         summary = os.environ.get("GITHUB_STEP_SUMMARY")
@@ -277,7 +276,11 @@ def main() -> int:
                 handle.write(f"- Valid enrolled consumers: {len(result['enrolled'])}\n")
                 handle.write(f"- Legacy migration candidates: {len(result['legacy_migration_candidates'])}\n")
                 handle.write("- Private, internal, unknown, archived, and disabled repositories were not inspected or emitted.\n")
-        print(encoded)
+        print(json.dumps({
+            "inventory_complete": result["inventory_complete"],
+            "eligible_count": len(result["enrolled"]),
+            "legacy_migration_candidate_count": len(result["legacy_migration_candidates"]),
+        }, sort_keys=True))
         return 0
     except (DiscoveryError, OSError, ValueError, TypeError) as error:
         print(f"Bootstrap consumer discovery failed closed: {error}", file=sys.stderr)
