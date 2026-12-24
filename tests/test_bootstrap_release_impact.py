@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import hashlib
 import io
 import json
@@ -24,7 +25,7 @@ def digest(value: bytes) -> str:
 
 def release_fixture(version, *, files=None, managed_paths=None, manifest_schemas=None, supported=None):
     files = dict(files or {"README.md": b"internal"})
-    managed_paths = dict(managed_paths or {})
+    managed_paths = copy.deepcopy(managed_paths or {})
     manifest_schemas = manifest_schemas or [2]
     supported = supported or [{"id": "bootstrap-v1-gateway-v1"}]
     for record in managed_paths.values():
@@ -182,7 +183,7 @@ class BootstrapReleaseImpactTests(unittest.TestCase):
         result = reconciler.classify_release_impact(baseline, target)
         self.assertEqual(result["classification"], "INCOMPATIBLE_UNSAFE")
         self.assertIn(
-            "PROTOCOL_OR_SCHEMA_CHANGED_WITHOUT_REGISTERED_MIGRATION",
+            "COMPATIBILITY_CONTRACT_CHANGED_WITHOUT_REGISTERED_MIGRATION",
             [x["code"] for x in result["diagnostics"]],
         )
 
