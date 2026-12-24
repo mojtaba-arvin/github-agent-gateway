@@ -146,7 +146,7 @@ class GatewayRequestContractTests(unittest.TestCase):
         contract = (root / "gateway/api_contract.py").read_text(encoding="utf-8")
         source_comment = next(
             line for line in contract.splitlines()
-            if "Immutable Bootstrap v1.0.4 release commit" in line
+            if "Immutable Bootstrap v1.0.5 release commit" in line
         )
         self.assertIn("078496435432f88192fee8171c7ee7e5e8e13563", source_comment)
         self.assertIn("Previous v0.2.26 remains compatibility-only", source_comment)
