@@ -70,7 +70,7 @@ class TargetWorkflowLifecycleContractTests(unittest.TestCase):
         self.assertIn('validated["status"] in {"target_succeeded", "target_failed", "target_cancelled"}', source)
         self.assertIn('write_output("needs_target_observation"', source)
         self.assertIn("steps.verify.outputs.needs_target_observation == 'true'", workflow)
-        self.assertIn('"state": "closed", "state_reason": "completed"', source)
+        self.assertIn('"state": "closed", "state_reason": "completed", "assignees": []', source)
         self.assertIn('"gateway-target-failed"', source)
         self.assertIn('"gateway-target-cancelled"', source)
         self.assertIn('"gateway-manual-review"', source)
