@@ -7,6 +7,29 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ## [Unreleased]
 
+## [0.3.10] - 2026-12-24
+
+### Fixed
+- Promote GH-021 Template Update and Self-adoption to the immutable Bootstrap v1.0.0 release commit `4aef0587d5adb5b06a1f2405c0f9f803ea65346d`.
+- Preserve Bootstrap v0.3.0 source `1eefd7daca9214dc1599807ba7b4048c9aa5fc3c` only for already-bound Template Update work; new Preview requests use v1.0.0.
+- Align the strict request schema, executable API contract, machine-readable capability catalog, Skills, product documentation, and tests.
+
+
+## [0.3.9] - 2026-12-24
+
+### Fixed
+- Align GH-021 self-adoption engine, request schema, and latest immutable Bootstrap release source to v0.3.0; reject the stale dev39 source for new self-adoption previews.
+
+### Compatibility
+- Preserve dev39 as historical evidence only. New self-adoption Preview and Apply requests are bound to the exact v0.3.0 source and candidate ancestry; existing-adopter Template Update remains independently pinned.
+
+
+## [0.3.8] - 2026-12-24
+
+### Fixed
+- Reconcile existing-consumer Template Update to Bootstrap 0.3.0 from its verified release descriptor; preserve older immutable sources only for bound compatibility.
+
+
 ### Documentation
 - Document the opt-in GH-008 workflow/source SHA binding and its provenance/manifest verification requirements in the canonical Gateway Skill.
 
