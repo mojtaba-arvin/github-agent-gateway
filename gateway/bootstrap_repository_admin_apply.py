@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from typing import Any
+import re
 from urllib.parse import quote
 
 from .api_executor import GitHubAPIError, _result
@@ -93,9 +94,10 @@ def execute(
         base_repo = base.get("repo") if isinstance(base, dict) and isinstance(base.get("repo"), dict) else {}
         head_repo = head.get("repo") if isinstance(head, dict) and isinstance(head.get("repo"), dict) else {}
         if (
-            pr.get("state") != "closed"
-            or pr.get("merged") is not True
-            or pr.get("merge_commit_sha") != p["merge_sha"]
+            pr.get("state") != "open"
+            or pr.get("merged") is True
+            or not isinstance(head.get("ref"), str)
+            or not re.fullmatch(BRANCH_NAME_PATTERN, head["ref"])
             or base_repo.get("full_name", "").casefold() != request.repository.casefold()
             or base.get("ref") != default_branch
             or head_repo.get("full_name", "").casefold() != request.repository.casefold()
@@ -196,7 +198,6 @@ def execute(
             "bootstrap_source_sha": BOOTSTRAP_RULESET_SOURCE_SHA,
             "initialization_pr_number": p["initialization_pr_number"],
             "initialization_pr_head_sha": p["initialization_pr_head_sha"],
-            "merge_sha": p["merge_sha"],
             "pr_gate_check_run_id": latest_gate.get("id"),
             "writes_performed": created,
             "readback_verified": True,
