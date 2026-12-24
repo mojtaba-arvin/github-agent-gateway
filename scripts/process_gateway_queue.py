@@ -1489,13 +1489,19 @@ def terminal_record(record:dict[str,Any],comments:list[dict[str,Any]])->dict[str
     return updated
 
 def close_terminal_issue(token:str,owner:str,name:str,issue_number:int,terminal_status:object,terminal_result:object=None)->bool:
-    """Close only results whose shared lifecycle policy explicitly authorizes closure."""
+    """Close only terminal Gateway results and retire their active/manual queue labels."""
     if type(issue_number) is not int or issue_number<=0:
         raise ValueError("terminal result Issue number is invalid")
     reason=close_reason_for_result(terminal_status,terminal_result)
     if reason is None:
         return False
     api(token,"PATCH",f"/repos/{owner}/{name}/issues/{issue_number}",{"state":"closed","state_reason":reason,"assignees":[]})
+    for label in ("gateway-request",MANUAL_REVIEW_LABEL,LEGACY_MANUAL_REVIEW_LABEL,LEGACY_AWAITING_MERGE_LABEL):
+        try:
+            api(token,"DELETE",f"/repos/{owner}/{name}/issues/{issue_number}/labels/{label}")
+        except QueueAPIError as exc:
+            if exc.status!=404: raise
+            mark_handled_http_error(exc,404)
     return True
 
 def lease_run_action(run:dict[str,Any]|None)->str:
