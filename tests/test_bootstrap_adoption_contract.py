@@ -58,7 +58,7 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
             "idempotency_key":"adoption-run-0001"}))
         self.assertEqual(req.permissions,{
             "contents":"write","workflows":"write","issues":"write","pull_requests":"write",
-            "checks":"read",
+            "administration":"read","checks":"read",
         })
         self.assertTrue(req.spec.high_risk)
 
