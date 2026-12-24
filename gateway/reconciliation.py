@@ -340,6 +340,59 @@ def diagnose_read_only(
                 "retry_authorized": False,
             }
 
+    # Preview-only marker conflicts do not represent an Apply attempt. Resolve only
+    # when every execution signal is absent and the immutable attempt count is zero.
+    if "queue marker history conflicts on immutable field preview_run" in str(record.get("reason") or "").casefold():
+        try:
+            attempt = int(record.get("attempt", -1))
+            mutation_count = int(record.get("mutation_count", 0) or 0)
+        except (TypeError, ValueError, OverflowError):
+            attempt, mutation_count = -1, -1
+        if (
+            attempt == 0
+            and record.get("dispatch_authorized") is True
+            and not record.get("queue_run_id")
+            and not record.get("terminal_result_comment_id")
+            and not record.get("terminal_result_run")
+            and not record.get("mutation_evidence_sha256")
+            and mutation_count == 0
+            and not evidence
+        ):
+            return {
+                "status": "resolved",
+                "reason_code": ReasonCode.NO_REACHABLE_CHANGE.value,
+                "reason": "Only the read-only preview run marker conflicted; no Apply queue run, terminal result, or mutation evidence exists.",
+                "resolution": "no_target_mutation",
+                "close_reason": "not_planned",
+                "evidence": {
+                    "queue_attempt": 0,
+                    "read_only_observation": "conflicting preview_run markers only; no Apply run, terminal result, or mutation evidence",
+                },
+                "retry_authorized": False,
+            }
+
+    if (
+        operation == "bootstrap.adoption"
+        and data.get("adoption_status") == "BLOCKED_EXISTING_PR_MERGE_CONFLICT"
+        and data.get("no_writes") is True
+        and data.get("writes_performed") is False
+        and isinstance(data.get("plan"), dict)
+        and data["plan"].get("operation_count") == 0
+        and not evidence
+    ):
+        return {
+            "status": "resolved",
+            "reason_code": ReasonCode.NO_REACHABLE_CHANGE.value,
+            "reason": "Bootstrap preflight was blocked by an existing PR merge conflict and explicitly reports zero operations and no writes.",
+            "resolution": "no_target_mutation",
+            "close_reason": "not_planned",
+            "evidence": {
+                "read_only_observation": "BLOCKED_EXISTING_PR_MERGE_CONFLICT; no_writes=true; writes_performed=false; operation_count=0",
+                "destination_base_sha": data.get("destination_base_sha", ""),
+            },
+            "retry_authorized": False,
+        }
+
     if operation == "workflow.dispatch":
         run_id = data.get("run_id")
         workflow_id = data.get("workflow_id")
@@ -489,10 +542,20 @@ def diagnose_read_only(
             "exact_run_inventory": f"{run_id}:{workflow_id}:{workflow_path}:{run.get('status')}:{run.get('conclusion')}",
         }
         if run.get("status") == "completed" and run.get("conclusion") == "success":
+            read_only_workflows = {
+                ".github/workflows/gateway-admission-observer.yml",
+                ".github/workflows/local-product-e2e.yml",
+            }
+            if workflow_path not in read_only_workflows:
+                return _unresolved(
+                    ReasonCode.UNMATCHED_WORKFLOW_DISPATCH.value,
+                    "The exact workflow run succeeded, but this workflow is not registered as read-only; a workflow-specific semantic postcondition is required before closure.",
+                    run_evidence,
+                )
             return {
                 "status": "resolved",
                 "reason_code": ReasonCode.SEMANTIC_POSTCONDITION_VERIFIED.value,
-                "reason": "The exact target workflow run is correlated to this request and completed successfully.",
+                "reason": "The exact request-correlated read-only workflow run completed successfully.",
                 "resolution": "semantic_postcondition_verified",
                 "close_reason": "completed",
                 "evidence": run_evidence,
