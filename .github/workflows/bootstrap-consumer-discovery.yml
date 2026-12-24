@@ -1,6 +1,6 @@
 name: Bootstrap consumer inventory discovery
 
-run-name: Bootstrap consumer inventory / ${{ github.run_id }}
+run-name: Bootstrap consumer inventory / ${{ inputs.gateway_request_id || github.run_id }}
 
 on:
   schedule:
