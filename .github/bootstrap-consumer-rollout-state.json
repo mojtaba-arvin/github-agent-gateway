@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "baseline_release": {
+    "version": "1.0.0",
+    "tag": "v1.0.0",
+    "release_commit": "4aef0587d5adb5b06a1f2405c0f9f803ea65346d",
+    "functional_source_commit": "07874c14f74a2ab5cfb216a7b940dd4113bb22fd",
+    "descriptor_sha256": "3766d08c1b6e6f4a8f07f3cb2a40f9d2dbf4a80d2ed4d3e2e8e4a0f4e3a9c7d5",
+    "release_manifest_sha256": "ad1f3a5e8b3f6e2d4c7a9b0e1f2d3c4b5a6f708192a3b4c5d6e7f8091a2b3c4d",
+    "archive_sha256": "83d5e0c3f6d4a2b1c9e8f7a6d5c4b3a291807f6e5d4c3b2a1908f7e6d5c4b3a2",
+    "initialization_basis": "GH-021 template_update immutable pin at the start of the independent consumer-rollout lifecycle"
+  },
+  "last_completed_rollout": null
+}
