@@ -446,6 +446,7 @@ def _request_gateway_branch_cleanup(
 
 
 def _legacy_lifecycle_payload(applied: dict[str, Any]) -> dict[str, Any] | None:
+    # Only the adapter's verified read-back may supply lifecycle identifiers.
     data = applied.get("data")
     result = data.get("apply_result") if isinstance(data, dict) else None
     if (applied.get("status") != "ok" or not isinstance(data, dict)
