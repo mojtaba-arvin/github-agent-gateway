@@ -899,8 +899,8 @@ class GatewayQueueRecordTests(unittest.TestCase):
             self.assertIn("gateway-reconciliation:v1",notice_call.args[3]["body"])
             self.assertIn('"diagnosis_status": "finalized_unresolved"',notice_call.args[3]["body"])
             close_call=next(call for call in calls if call.args[1]=="PATCH" and call.args[2].endswith("/issues/52"))
-            self.assertEqual(close_call.args[3],{"state":"closed","state_reason":"not_planned"})
-            self.assertFalse(any("assignees" in call.args[3] for call in calls if len(call.args)>3 and isinstance(call.args[3],dict)))
+            self.assertEqual(close_call.args[3],{"state":"closed","state_reason":"not_planned","assignees":[]})
+            self.assertFalse(any(bool(call.args[3].get("assignees")) for call in calls if len(call.args)>3 and isinstance(call.args[3],dict)))
             self.assertEqual(items[0]["issue_number"],52)
             self.assertEqual(items[0]["owner"],"")
             self.assertEqual(items[0]["due_at"],"")
@@ -1295,8 +1295,11 @@ class GatewayQueueRecordTests(unittest.TestCase):
             "data":{"adoption_status":"STALE_DESTINATION","no_writes":True,"writes_performed":False}}
         with patch("scripts.process_gateway_queue.api") as api_mock:
             self.assertTrue(close_terminal_issue("token","owner","repo",123,"error",payload))
-        api_mock.assert_called_once_with("token","PATCH","/repos/owner/repo/issues/123",
-            {"state":"closed","state_reason":"not_planned"})
+        api_mock.assert_any_call("token","PATCH","/repos/owner/repo/issues/123",
+            {"state":"closed","state_reason":"not_planned","assignees":[]})
+        for label in ("gateway-request","gateway-reconciliation-required","gateway-manual-review","gateway-awaiting-merge"):
+            api_mock.assert_any_call("token","DELETE",f"/repos/owner/repo/issues/123/labels/{label}")
+        self.assertEqual(api_mock.call_count,5)
 
     def test_result_for_another_request_does_not_match(self):
         comments=[{"id":1,"user":{"login":"github-actions[bot]"},"body":"\n".join(["gateway-result:v1","","Request: other","Status: ok","Workflow run: https://github.com/o/r/actions/runs/41"])}]
@@ -1641,8 +1644,11 @@ class GatewayQueueRecordTests(unittest.TestCase):
         from gateway.issue_lifecycle import close_reason_for_result
         with patch("scripts.process_gateway_queue.api") as api_mock:
             self.assertTrue(close_terminal_issue("token","owner","repo",123,"ok"))
-        api_mock.assert_called_once_with("token","PATCH","/repos/owner/repo/issues/123",
-            {"state":"closed","state_reason":close_reason_for_result("ok")})
+        api_mock.assert_any_call("token","PATCH","/repos/owner/repo/issues/123",
+            {"state":"closed","state_reason":close_reason_for_result("ok"),"assignees":[]})
+        for label in ("gateway-request","gateway-reconciliation-required","gateway-manual-review","gateway-awaiting-merge"):
+            api_mock.assert_any_call("token","DELETE",f"/repos/owner/repo/issues/123/labels/{label}")
+        self.assertEqual(api_mock.call_count,5)
 
     def test_failed_result_does_not_close_issue(self):
         with patch("scripts.process_gateway_queue.api") as api_mock:

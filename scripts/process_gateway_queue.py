@@ -174,7 +174,7 @@ def index_manual_review(token:str,owner:str,name:str,repository:str,repository_i
         METRICS["reconciliation_cases_created"] = int(METRICS.get("reconciliation_cases_created", 0)) + 1
     # The Issue is a Gateway-operation receipt, not a human task queue.
     if issue.get("state") != "closed":
-        api(token,"PATCH",f"/repos/{owner}/{name}/issues/{number}",{"state":"closed","state_reason":"not_planned"})
+        api(token,"PATCH",f"/repos/{owner}/{name}/issues/{number}",{"state":"closed","state_reason":"not_planned","assignees":[]})
     add_manual_review(items,issue,record)
 
 
@@ -278,7 +278,7 @@ def publish_reconciliation_resolution(token:str,owner:str,name:str,repository:st
     record.setdefault("terminal_at",observed_at)
     if queue_comment and type(queue_comment.get("id")) is int:
         api(token,"PATCH",f"/repos/{owner}/{name}/issues/comments/{queue_comment['id']}",{"body":render(record)})
-    api(token,"PATCH",f"/repos/{owner}/{name}/issues/{number}",{"state":"closed","state_reason":close_reason})
+    api(token,"PATCH",f"/repos/{owner}/{name}/issues/{number}",{"state":"closed","state_reason":close_reason,"assignees":[]})
     labels={item.get("name") for item in (issue.get("labels") or []) if isinstance(item,dict)}
     for stale in ("gateway-request",MANUAL_REVIEW_LABEL,LEGACY_MANUAL_REVIEW_LABEL,LEGACY_AWAITING_MERGE_LABEL):
         if stale in labels:
@@ -1489,13 +1489,19 @@ def terminal_record(record:dict[str,Any],comments:list[dict[str,Any]])->dict[str
     return updated
 
 def close_terminal_issue(token:str,owner:str,name:str,issue_number:int,terminal_status:object,terminal_result:object=None)->bool:
-    """Close only results whose shared lifecycle policy explicitly authorizes closure."""
+    """Close only terminal Gateway results and retire their active/manual queue labels."""
     if type(issue_number) is not int or issue_number<=0:
         raise ValueError("terminal result Issue number is invalid")
     reason=close_reason_for_result(terminal_status,terminal_result)
     if reason is None:
         return False
-    api(token,"PATCH",f"/repos/{owner}/{name}/issues/{issue_number}",{"state":"closed","state_reason":reason})
+    api(token,"PATCH",f"/repos/{owner}/{name}/issues/{issue_number}",{"state":"closed","state_reason":reason,"assignees":[]})
+    for label in ("gateway-request",MANUAL_REVIEW_LABEL,LEGACY_MANUAL_REVIEW_LABEL,LEGACY_AWAITING_MERGE_LABEL):
+        try:
+            api(token,"DELETE",f"/repos/{owner}/{name}/issues/{issue_number}/labels/{label}")
+        except QueueAPIError as exc:
+            if exc.status!=404: raise
+            mark_handled_http_error(exc,404)
     return True
 
 def lease_run_action(run:dict[str,Any]|None)->str:

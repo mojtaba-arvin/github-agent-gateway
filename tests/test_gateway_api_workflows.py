@@ -561,7 +561,7 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         queue_script = (ROOT / "scripts/process_gateway_queue.py").read_text(encoding="utf-8")
         self.assertIn("def close_terminal_issue", queue_script)
         self.assertIn('close_terminal_issue(token,owner,name,issue["number"],reconciled.get("terminal_status"),reconciled.get("terminal_result_payload"))', queue_script)
-        self.assertIn('{"state":"closed","state_reason":reason}', queue_script)
+        self.assertIn('{"state":"closed","state_reason":reason,"assignees":[]}', queue_script)
 
     def test_apply_result_carries_parent_queue_run_correlation(self):
         self.assertIn("queue_run_id:", self.apply)
