@@ -721,6 +721,7 @@ def render_updates(files: dict[str, str], releases: list[dict[str, Any]]) -> dic
     capability = find_capability(catalog)
     template = capability["parameters"]["template_update"]
     current = template.get("release_version")
+    old_functional_source = template.get("functional_source_commit")
     if not current:
         raise ReconcileError("GH-021 template_update.release_version must be initialized before automated reconciliation")
     current_version = semver(current)
@@ -767,6 +768,11 @@ def render_updates(files: dict[str, str], releases: list[dict[str, Any]]) -> dic
         f'assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "{old_sha}")',
         f'assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "{newest["release_commit"]}")',
     )
+    if isinstance(old_functional_source, str):
+        files["tests/test_gateway_api_contract.py"] = files["tests/test_gateway_api_contract.py"].replace(
+            f'self.assertIn("{old_functional_source}", source_comment)',
+            f'self.assertIn("{newest["functional_source_commit"]}", source_comment)',
+        )
     files["tests/test_gateway_queue.py"] = update_queue_test_contract(
         files["tests/test_gateway_queue.py"], old_sha, newest["release_commit"]
     )
