@@ -639,6 +639,7 @@ jobs:
       - name: Mint a separate target-scoped Ruleset Administration token after PR gate success
         id: ruleset-admin-token
         if: steps.initialization-pr-gate.outputs.verified == 'true' && steps.initialization-pr-gate.outputs.enforcement_mode == 'RULESET'
+        continue-on-error: true
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
         with:
           client-id: ${{ vars.GATEWAY_APP_ID }}
@@ -652,6 +653,7 @@ jobs:
 
       - name: Check out the exact pinned Bootstrap branch-policy source
         if: steps.initialization-pr-gate.outputs.verified == 'true'
+        continue-on-error: true
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: mojtaba-arvin/github-repository-bootstrap
