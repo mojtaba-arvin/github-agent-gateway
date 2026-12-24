@@ -678,3 +678,11 @@ class ReleaseAppProfileWorkflowTests(unittest.TestCase):
     def test_release_publish_uses_dedicated_release_app_profile(self):
         workflow = (ROOT / ".github/workflows/gateway-inbox-apply.yml").read_text(encoding="utf-8")
         self.assertIn("steps.validate-request.outputs.operation == 'rest.releases.publish'", workflow)
+
+
+class GatewayManualReviewConcurrencyTests(unittest.TestCase):
+    def test_targeted_migration_runs_are_not_cancelled_by_result_comment_events(self):
+        workflow=(ROOT/".github/workflows/gateway-inbox-manual-review.yml").read_text(encoding="utf-8")
+        self.assertIn("gateway-inbox-manual-review-${{ github.event_name }}-",workflow)
+        self.assertIn("${{ inputs.gateway_reconcile_issue_numbers || github.event.issue.number || 'scheduled' }}",workflow)
+        self.assertIn("cancel-in-progress: false",workflow)
