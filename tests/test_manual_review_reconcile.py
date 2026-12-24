@@ -26,6 +26,9 @@ class ManualReviewReconciliationTests(unittest.TestCase):
         content = workflow.read_text(encoding="utf-8")
         self.assertIn("workflow_dispatch:", content)
         self.assertIn("gateway_request_id:", content)
+        self.assertIn("source_issue_number:", content)
+        self.assertIn("actor_id:", content)
+        self.assertIn("actor_login:", content)
         self.assertIn("run-name: Gateway reconciliation / ${{ inputs.gateway_request_id }}", content)
         self.assertIn("mojtaba-repository-automation[bot]", content)
         self.assertIn("github-actions[bot]", content)
@@ -67,8 +70,9 @@ class ManualReviewReconciliationTests(unittest.TestCase):
         observed = []
         def capture():
             observed.append((
-                os.environ.get("GATEWAY_RECONCILE_ISSUE_NUMBER"),
+                os.environ.get("GATEWAY_MANUAL_REVIEW_ISSUE_NUMBER"),
                 os.environ.get("QUEUE_SCAN_MODE"),
+                os.environ.get("GATEWAY_RECONCILE_ISSUE_NUMBER"),
             ))
             return 0
         with patch.dict(os.environ, {
@@ -79,9 +83,9 @@ class ManualReviewReconciliationTests(unittest.TestCase):
         ) as queue:
             self.assertEqual(main(), 0)
             self.assertEqual(observed, [
-                ("13655", "targeted_reconcile"),
-                ("13656", "targeted_reconcile"),
-                ("14262", "targeted_reconcile"),
+                ("13655", "manual_review", None),
+                ("13656", "manual_review", None),
+                ("14262", "manual_review", None),
             ])
             self.assertEqual(queue.call_count, 3)
 
