@@ -128,7 +128,7 @@ class GatewayRequestContractTests(unittest.TestCase):
         row = next(line for line in summary.splitlines() if line.startswith("| GH-021 |"))
         self.assertEqual(
             BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
-            "92b040156a49e87f9dce5b8cb03bfb64d4ae9659",
+            "7851d6633de8749b8567cd02bcc12e2fa36025fd",
         )
         self.assertIn(
             "6dba46f05c1137346650f5a624454d1c5b3a14c7",
