@@ -226,7 +226,7 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
 
 
     def test_gh021_engines_share_current_release_pin_and_keep_initial_adoption_separate(self):
-        self.assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "7851d6633de8749b8567cd02bcc12e2fa36025fd")
+        self.assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "8b6f06de5f2eff53c1d1ed139a394e072af20885")
         self.assertIn("f15d9003f51495a3998a972b7306a77f71852492", BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS)
         self.assertIn("1eefd7daca9214dc1599807ba7b4048c9aa5fc3c", BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS)
         self.assertIn(BOOTSTRAP_PREVIOUS_RELEASE_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS)
@@ -239,10 +239,10 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
         self.assertEqual(BOOTSTRAP_SELF_ADOPTION_ENGINE_COMMIT, "222f4cfe13f1a578d95fa112c4ba5ab5efca501a")
         self.assertEqual(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, "7851d6633de8749b8567cd02bcc12e2fa36025fd")
         self.assertNotEqual(BOOTSTRAP_SELF_ADOPTION_ENGINE_COMMIT, BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT)
-        self.assertEqual(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT)
+        self.assertNotEqual(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT)
         self.assertNotEqual(BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT)
         schema_text = (Path(__file__).resolve().parents[1] / "schemas/gateway-request-v1.schema.json").read_text(encoding="utf-8")
-        self.assertEqual(schema_text.count(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT), 11)
+        self.assertEqual(schema_text.count(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT), 7)
         self.assertEqual(schema_text.count("8d41897a096cb8377b26150914ca40a962114134"), 2)
 
 
@@ -469,6 +469,7 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
         preview = next(item for item in variants if item["properties"]["operation"]["const"] == "template_update_preview")
         apply = next(item for item in variants if item["properties"]["operation"]["const"] == "template_update_apply")
         expected_sources = [
+    "8b6f06de5f2eff53c1d1ed139a394e072af20885",
     "7851d6633de8749b8567cd02bcc12e2fa36025fd",
     "92b040156a49e87f9dce5b8cb03bfb64d4ae9659",
     "6cfed00429b8ee662978b7f9fe3f1369268173db",
