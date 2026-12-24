@@ -15,7 +15,7 @@ from gateway.api_cli import write_usage_artifact
 from gateway.issue_lifecycle import close_reason_for_result
 from gateway.reconciliation import (
     REASON_REQUIRED_EVIDENCE, ReasonCode, build_reconciliation_notice,
-    classify_reconciliation_reason, diagnose_read_only,
+    classify_reconciliation_reason, diagnose_read_only, merge_reconciliation_context,
     find_existing_reconciliation_notice, render_reconciliation_notice,
 )
 from gateway.mutation_lifecycle import (
@@ -2413,13 +2413,14 @@ def main()->int:
                     if exc.status==404: mark_handled_http_error(exc,404)
                     else: summary.append(f"Issue #{issue['number']}: terminal result recorded; queue label cleanup deferred.")
             if reconciled.get("status")=="manual_review":
+                diagnosis_record=merge_reconciliation_context(record,reconciled)
                 diagnosis=diagnose_read_only(
-                    request,reconciled,
+                    request,diagnosis_record,
                     {"status":reconciled.get("terminal_status",""),"payload":reconciled.get("terminal_result_payload") or {}},
                     read_public_target,
                 )
                 if diagnosis.get("status")=="resolved" and publish_reconciliation_resolution(
-                    token,owner,name,repository,issue,comment,reconciled,comments,diagnosis
+                    token,owner,name,repository,issue,comment,diagnosis_record,comments,diagnosis
                 ):
                     summary.append(f"Issue #{issue['number']}: bounded read-only diagnosis resolved {diagnosis.get('resolution')}; no mutation replayed.")
                     note_due_not_selected(issue,record,"read-only reconciliation resolved; no replay")
