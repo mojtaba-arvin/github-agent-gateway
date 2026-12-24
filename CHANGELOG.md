@@ -7,6 +7,15 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ## [Unreleased]
 
+## [0.3.12] - 2026-12-24
+
+### Added
+- Reject non-canonical issue-linked branch names before REST and GraphQL ref-creation operations, returning a deterministic validation result before token mint or GitHub mutation.
+
+### Fixed
+- Align Gateway branch creation with Bootstrap's issue-only naming contract; reject slugs, arbitrary suffixes, and malformed recovery names.
+
+
 ## [0.3.11] - 2026-12-24
 
 ### Fixed
