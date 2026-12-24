@@ -576,6 +576,7 @@ def verify_release(gh: GitHub, release: dict[str, Any]) -> dict[str, Any] | None
     gateway_child = qualify_gateway_child_for_release(payloads["archive"], version)
     if gateway_child is None:
         return None
+    impact_data = inspect_bootstrap_archive(payloads["archive"], version)
     descriptor = json.loads(payloads["descriptor"].decode("utf-8"))
     manifest = json.loads(payloads["manifest"].decode("utf-8"))
     tag_commit = resolve_tag_commit(gh, tag)
@@ -621,6 +622,7 @@ def verify_release(gh: GitHub, release: dict[str, Any]) -> dict[str, Any] | None
         "descriptor_sha256": sha256(payloads["descriptor"]),
         "manifest_schema_versions": descriptor["manifest_schema_versions"],
         "gateway_child": gateway_child,
+        **impact_data,
     }
 
 
