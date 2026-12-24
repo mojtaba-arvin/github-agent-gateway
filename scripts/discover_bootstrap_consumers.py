@@ -155,7 +155,7 @@ def classify_manifest(
 ) -> dict[str, Any] | None:
     """Return a sanitized enrollment record, or None for a non-enrolled repository."""
     schema_version = manifest.get("schema_version")
-    if schema_version not in {1, 2} or manifest.get("repository") != repository:
+    if type(schema_version) is not int or schema_version not in {1, 2} or manifest.get("repository") != repository:
         return None
     declared_branch = manifest.get("default_branch")
     if declared_branch is not None and declared_branch != default_branch:
@@ -185,7 +185,9 @@ def classify_manifest(
         if not isinstance(gateway, dict):
             return None
         if (gateway.get("repository") != gateway_repository
+                or type(gateway.get("repository_id")) is not int
                 or gateway.get("repository_id") != gateway_repository_id
+                or type(gateway.get("app_id")) is not int
                 or gateway.get("app_id") != app_id
                 or gateway.get("visibility") != "public"):
             return None
@@ -199,7 +201,8 @@ def classify_manifest(
     commit = bootstrap.get("commit")
     if (not isinstance(version, str) or not VERSION_RE.fullmatch(version)
             or bootstrap.get("channel") != "stable"
-            or bootstrap.get("repository") != "mojtaba-arvin/github-repository-bootstrap"):
+            or bootstrap.get("repository") != "mojtaba-arvin/github-repository-bootstrap"
+            or not isinstance(bootstrap.get("contracts"), dict)):
         return None
     if not isinstance(commit, str) or not SHA_RE.fullmatch(commit):
         return None
@@ -213,6 +216,7 @@ def classify_manifest(
                 or not SHA_RE.fullmatch(gateway_component["commit"])
                 or not isinstance(gateway_component.get("version"), str)
                 or not VERSION_RE.fullmatch(gateway_component["version"])
+                or not isinstance(gateway_component.get("contracts"), dict)
                 or gateway_commit != gateway_component["commit"]
                 or gateway_version != gateway_component["version"]):
             return None
