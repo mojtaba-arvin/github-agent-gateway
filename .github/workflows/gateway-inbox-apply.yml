@@ -133,6 +133,7 @@ jobs:
           private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
           repositories: ${{ github.event.repository.name }}
+          permission-metadata: read
           permission-issues: read
 
       - name: Re-fetch and authenticate the exact source Issue
@@ -645,7 +646,6 @@ jobs:
           private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
           owner: ${{ steps.validate-request.outputs.repository_owner }}
           repositories: ${{ steps.validate-request.outputs.repository_name }}
-          permission-metadata: read
           permission-administration: write
           permission-checks: read
           permission-pull-requests: read
