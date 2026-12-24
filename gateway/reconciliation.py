@@ -252,6 +252,21 @@ def _unresolved(reason_code: str, reason: str, evidence: dict[str, Any] | None =
     }
 
 
+def merge_reconciliation_context(
+    queue_record: dict[str, Any],
+    reconciliation_record: dict[str, Any],
+) -> dict[str, Any]:
+    """Combine the latest immutable queue marker with its manual-review index.
+
+    Queue-marker execution fields (attempt, dispatch authorization, preview/apply
+    run identity, and pre-dispatch reason) remain authoritative. The
+    reconciliation index contributes its diagnosis/evidence fields.
+    """
+    merged = dict(reconciliation_record)
+    merged.update(queue_record)
+    return merged
+
+
 def diagnose_read_only(
     request: Any,
     record: dict[str, Any],

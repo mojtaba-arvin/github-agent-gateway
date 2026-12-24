@@ -9,6 +9,7 @@ from gateway.reconciliation import (
     classify_reconciliation_reason,
     diagnose_read_only,
     find_existing_reconciliation_notice,
+    merge_reconciliation_context,
     reconciliation_key,
     render_reconciliation_notice,
 )
@@ -509,6 +510,66 @@ class QueueReconciliationIntegrationTests(unittest.TestCase):
         self.assertEqual(terminal["terminal_status"], "RESULT_UNCONFIRMED")
         self.assertEqual(terminal["reconciliation_reason_code"], ReasonCode.SEMANTIC_READBACK_UNVERIFIED.value)
         self.assertEqual(terminal["terminal_result_payload"], payload)
+
+
+class MergedManualReviewContextTests(unittest.TestCase):
+    def test_malformed_batch_authorization_resolves_with_merged_queue_marker(self):
+        queue_record = {
+            "request_id": "aimarket-gh005-20261223-v2-001",
+            "request_digest": "4" * 64,
+            "repository": "mojtaba-arvin/ai-service-marketplace",
+            "operation": "rest.refs.delete",
+            "reason": "batch authorization contains a malformed branch entry",
+            "attempt": 0,
+            "dispatch_authorized": True,
+            "queue_run_id": "",
+            "terminal_result_comment_id": "",
+            "terminal_result_run": "",
+            "mutation_evidence_sha256": "",
+            "mutation_count": 0,
+        }
+        reconciliation_record = {
+            "status": "manual_review",
+            "diagnosis_reason": queue_record["reason"],
+            "reason_code": ReasonCode.UNKNOWN_MUTATION_OUTCOME.value,
+            "evidence": {"mutation_count": 0, "workflow_run": "", "mutation_evidence_sha256": ""},
+        }
+        merged = merge_reconciliation_context(queue_record, reconciliation_record)
+        request = SimpleNamespace(repository=queue_record["repository"], operation="rest.refs.delete", params={})
+        def unexpected_read(*_args):
+            raise AssertionError("proven pre-dispatch no-op must not probe or mutate the target")
+        decision = diagnose_read_only(request, merged, None, unexpected_read)
+        self.assertEqual(decision["status"], "resolved")
+        self.assertEqual(decision["close_reason"], "not_planned")
+
+    def test_preview_marker_conflict_resolves_with_merged_queue_marker(self):
+        queue_record = {
+            "request_id": "phdnews-preview-conflict",
+            "request_digest": "5" * 64,
+            "repository": "mojtaba-arvin/phdnews-md",
+            "operation": "bootstrap.adoption",
+            "reason": "queue marker history conflicts on immutable field preview_run",
+            "attempt": 0,
+            "dispatch_authorized": True,
+            "queue_run_id": "",
+            "terminal_result_comment_id": "",
+            "terminal_result_run": "",
+            "mutation_evidence_sha256": "",
+            "mutation_count": 0,
+        }
+        reconciliation_record = {
+            "status": "manual_review",
+            "diagnosis_reason": queue_record["reason"],
+            "reason_code": ReasonCode.CONFLICTING_TERMINAL_RESULTS.value,
+            "evidence": {"mutation_count": 0, "workflow_run": "", "mutation_evidence_sha256": ""},
+        }
+        merged = merge_reconciliation_context(queue_record, reconciliation_record)
+        request = SimpleNamespace(repository=queue_record["repository"], operation="bootstrap.adoption", params={})
+        def unexpected_read(*_args):
+            raise AssertionError("preview-only marker conflict must not probe or mutate the target")
+        decision = diagnose_read_only(request, merged, None, unexpected_read)
+        self.assertEqual(decision["status"], "resolved")
+        self.assertEqual(decision["close_reason"], "not_planned")
 
 
 class ExactTerminalReconciliationTests(unittest.TestCase):
