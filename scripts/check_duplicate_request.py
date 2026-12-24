@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from gateway.api_contract import release_workflow_idempotency_key
+from gateway.api_contract import release_workflow_idempotency_key, request_digest as canonical_request_digest
 from gateway.api_usage import ApiUsageCollector
 
 
@@ -70,6 +70,7 @@ def validate_duplicate_request(
     operation: str = "",
     target_repository: str = "",
     request_digest: str = "",
+    retry_of_issue_number: int = 0,
 ) -> dict[str, int]:
     if isinstance(response, dict):
         errors = response.get("errors")
@@ -143,10 +144,74 @@ def validate_duplicate_request(
             "This request_id is already present in another Gateway Issue.",
         )
 
+    retry_predecessor_safe = False
+    if retry_of_issue_number:
+        if operation != "rest.releases.publish_from_workflow" or type(retry_of_issue_number) is not int or retry_of_issue_number <= 0:
+            raise DuplicateValidationError(
+                "INVALID_RELEASE_RETRY_REFERENCE",
+                "retry_of_issue_number is supported only as a positive Issue number on GH-008 release requests.",
+            )
+        retry_issue = ((data.get("repository") or {}).get("retryIssue") or {})
+        retry_comments = retry_issue.get("comments") or {}
+        retry_comment_nodes = retry_comments.get("nodes")
+        retry_body = retry_issue.get("body")
+        retry_payload = _request_payload(retry_body)
+        retry_params = retry_payload.get("params") if retry_payload else None
+        retry_target = retry_payload.get("target") if retry_payload else None
+        retry_request_id = retry_payload.get("request_id") if retry_payload else None
+        retry_result_matches = []
+        if (
+            retry_issue.get("number") == retry_of_issue_number
+            and retry_issue.get("state") == "CLOSED"
+            and isinstance(retry_body, str)
+            and isinstance(retry_comment_nodes, list)
+            and retry_comments.get("pageInfo", {}).get("hasPreviousPage") is False
+            and retry_payload
+            and retry_payload.get("operation") == operation
+            and isinstance(retry_params, dict)
+            and retry_params.get("idempotency_key") == idempotency_key
+            and retry_params.get("retry_of_issue_number") is None
+            and isinstance(retry_target, dict)
+            and retry_target.get("repository") == target_repository
+            and isinstance(retry_request_id, str)
+        ):
+            try:
+                retry_digest = canonical_request_digest(retry_body)
+            except (TypeError, ValueError):
+                retry_digest = ""
+            for comment in retry_comment_nodes:
+                author = (comment.get("author") or {}).get("login") if isinstance(comment, dict) else None
+                body = comment.get("body", "") if isinstance(comment, dict) else ""
+                if author not in {"github-actions[bot]", "mojtaba-repository-automation[bot]"}:
+                    continue
+                if not isinstance(body, str) or not body.startswith("gateway-result:v1"):
+                    continue
+                if not re.search(r"(?m)^Request: " + re.escape(retry_request_id) + r"\s*$", body):
+                    continue
+                lines = {
+                    line.partition(":")[0].strip(): line.partition(":")[2].strip()
+                    for line in body.splitlines() if ":" in line
+                }
+                if (
+                    lines.get("Status") == "failed"
+                    and lines.get("Request digest") == retry_digest
+                    and lines.get("Error category") in {"PRE_EXECUTION_FAILURE", "EXECUTOR_REJECTED"}
+                    and lines.get("Mutation evidence") == "[]"
+                    and not lines.get("Target workflow run")
+                ):
+                    retry_result_matches.append(body)
+        retry_predecessor_safe = len(retry_result_matches) == 1
+        if not retry_predecessor_safe:
+            raise DuplicateValidationError(
+                "UNSAFE_RELEASE_RETRY_REFERENCE",
+                "The referenced Issue is not a closed, exact, trusted no-mutation GH-008 failure.",
+            )
+
     requires_idempotency_search = bool(idempotency_key and operation in {"bootstrap.adoption", "bootstrap.self_adoption", "workflow.dispatch", "rest.releases.publish_bundle", "rest.releases.publish_from_workflow"})
     idempotency_nodes: list[dict[str, Any]] = []
     if requires_idempotency_search:
         idempotency_nodes = _search_nodes(data, "idempotencyMatches")
+        release_duplicates = []
         for item in idempotency_nodes:
             if item.get("number") == current_issue:
                 continue
@@ -168,19 +233,42 @@ def validate_duplicate_request(
                 or (isinstance(payload_target, dict)
                     and payload_target.get("repository") == target_repository)
             )
-            if (payload and payload.get("operation") == operation and isinstance(params, dict)
-                    and same_target
-                    and ((operation == "workflow.dispatch" and params.get("idempotency_key") == idempotency_key)
-                         or (operation in {"bootstrap.adoption", "bootstrap.self_adoption"}
-                             and params.get("operation") in {"apply", "template_update_apply"}
-                             and params.get("idempotency_key") == idempotency_key)
-                         or (operation == "rest.releases.publish_bundle"
-                             and params.get("idempotency_key") == idempotency_key)
-                         or (operation == "rest.releases.publish_from_workflow"
-                             and params.get("idempotency_key") == idempotency_key))):
+            matches_key = (
+                payload and payload.get("operation") == operation and isinstance(params, dict)
+                and same_target
+                and ((operation == "workflow.dispatch" and params.get("idempotency_key") == idempotency_key)
+                     or (operation in {"bootstrap.adoption", "bootstrap.self_adoption"}
+                         and params.get("operation") in {"apply", "template_update_apply"}
+                         and params.get("idempotency_key") == idempotency_key)
+                     or (operation == "rest.releases.publish_bundle"
+                         and params.get("idempotency_key") == idempotency_key)
+                     or (operation == "rest.releases.publish_from_workflow"
+                         and params.get("idempotency_key") == idempotency_key))
+            )
+            if matches_key and operation == "rest.releases.publish_from_workflow":
+                release_duplicates.append(item)
+            elif matches_key:
                 raise DuplicateValidationError(
                     "DUPLICATE_IDEMPOTENCY_KEY",
                     "This idempotency_key is already present on another Gateway request.",
+                )
+        if operation == "rest.releases.publish_from_workflow":
+            duplicate_numbers = [item.get("number") for item in release_duplicates]
+            if release_duplicates and not (
+                retry_predecessor_safe
+                and len(release_duplicates) == 1
+                and duplicate_numbers == [retry_of_issue_number]
+            ):
+                raise DuplicateValidationError(
+                    "DUPLICATE_IDEMPOTENCY_KEY",
+                    "This release idempotency key is already claimed by another request without an exact safe-retry authorization.",
+                )
+            if retry_of_issue_number and (
+                len(release_duplicates) != 1 or duplicate_numbers != [retry_of_issue_number]
+            ):
+                raise DuplicateValidationError(
+                    "RELEASE_RETRY_PREDECESSOR_NOT_FOUND",
+                    "retry_of_issue_number must identify the unique existing request with this exact release idempotency key.",
                 )
 
     rate_limit = data.get("rateLimit") or {}
@@ -261,6 +349,7 @@ def main() -> int:
     parser.add_argument("--operation", default="")
     parser.add_argument("--target-repository", default="")
     parser.add_argument("--request-digest", default="")
+    parser.add_argument("--retry-of-issue-number", type=int, default=0)
     parser.add_argument("--elapsed-ms", type=int)
     parser.add_argument("--usage-file")
     args = parser.parse_args()
@@ -274,6 +363,7 @@ def main() -> int:
             operation=args.operation,
             target_repository=args.target_repository,
             request_digest=args.request_digest,
+            retry_of_issue_number=args.retry_of_issue_number,
         )
     except DuplicateValidationError as exc:
         output_path = os.environ.get("GITHUB_OUTPUT")

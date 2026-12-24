@@ -26,7 +26,7 @@ def envelope(request_id=REQUEST_ID, *, operation="bootstrap.adoption", apply=Fal
     })
 
 
-def response(request_nodes=None, idempotency_nodes=None, comments=None, *, request_count=None, idempotency_count=None, has_previous=False):
+def response(request_nodes=None, idempotency_nodes=None, comments=None, *, request_count=None, idempotency_count=None, has_previous=False, retry_issue=None):
     request_nodes = request_nodes or []
     idempotency_nodes = idempotency_nodes or []
     comments = comments or []
@@ -47,7 +47,8 @@ def response(request_nodes=None, idempotency_nodes=None, comments=None, *, reque
                         "nodes": [{"body": body} for body in comments],
                         "pageInfo": {"hasPreviousPage": has_previous},
                     }
-                }
+                },
+                "retryIssue": retry_issue,
             },
         }
     }
@@ -321,6 +322,114 @@ class DuplicateRequestValidationTests(unittest.TestCase):
             target_repository="owner/repo",
         )
         self.assertEqual(result["idempotency_matches"], 1)
+
+    def test_allows_one_explicit_retry_of_closed_exact_no_mutation_release_failure(self):
+        from gateway.api_contract import request_digest, release_workflow_idempotency_key
+        old_params = {
+            "tag_name": "app-debug-v0.1.0-beta.4-code.6",
+            "target_sha": "9" * 40,
+            "tag_message": "Standalone Android Debug/Test v0.1.0-beta.4 (versionCode 6)",
+            "body": "## [0.1.0-beta.4] - 2026-12-23",
+            "workflow_path": ".github/workflows/standalone-debug-release.yml",
+            "artifact_name": "standalone-debug-candidate-app-debug-v0.1.0-beta.4-code.6",
+            "tag_input": "release_tag",
+        }
+        key = release_workflow_idempotency_key("mojtaba-arvin/android-sim-call-recorder", old_params)
+        old_params["idempotency_key"] = key
+        old_body = "gateway-request:v1\n" + json.dumps({
+            "schema_version": 1, "request_id": "failed-release-request",
+            "operation": "rest.releases.publish_from_workflow",
+            "target": {"repository": "mojtaba-arvin/android-sim-call-recorder"},
+            "params": old_params,
+        })
+        old_digest = request_digest(old_body)
+        old_result = "\n".join([
+            "gateway-result:v1", "",
+            "Request: failed-release-request",
+            "Request digest: " + old_digest,
+            "Target repository: mojtaba-arvin/android-sim-call-recorder",
+            "Status: failed",
+            "Error category: EXECUTOR_REJECTED",
+            "Mutation evidence: []",
+        ])
+        retry_issue = {
+            "number": 14368,
+            "state": "CLOSED",
+            "body": old_body,
+            "comments": {
+                "nodes": [{
+                    "body": old_result,
+                    "author": {"login": "mojtaba-repository-automation[bot]"},
+                }],
+                "pageInfo": {"hasPreviousPage": False},
+            },
+        }
+        new_body = "gateway-request:v1\n" + json.dumps({
+            "schema_version": 1, "request_id": "release-retry-request",
+            "operation": "rest.releases.publish_from_workflow",
+            "target": {"repository": "mojtaba-arvin/android-sim-call-recorder"},
+            "params": {**old_params, "retry_of_issue_number": 14368},
+        })
+        data = response(
+            request_nodes=[{"number": 14377, "body": new_body}],
+            idempotency_nodes=[{"number": 14368, "body": old_body}],
+            retry_issue=retry_issue,
+        )
+        result = validate_duplicate_request(
+            data, current_issue=14377, request_id="release-retry-request",
+            idempotency_key=key, operation="rest.releases.publish_from_workflow",
+            target_repository="mojtaba-arvin/android-sim-call-recorder",
+            request_digest=request_digest(new_body), retry_of_issue_number=14368,
+        )
+        self.assertEqual(result["idempotency_matches"], 1)
+
+    def test_release_retry_rejects_mutated_or_untrusted_predecessor(self):
+        from gateway.api_contract import request_digest, release_workflow_idempotency_key
+        params = {
+            "tag_name": "v1.2.3", "target_sha": "a" * 40,
+            "tag_message": "Release v1.2.3", "body": "## [1.2.3]",
+            "workflow_path": ".github/workflows/release.yml", "artifact_name": "release",
+            "tag_input": "release_tag",
+        }
+        key = release_workflow_idempotency_key("owner/repo", params)
+        params["idempotency_key"] = key
+        old_body = "gateway-request:v1\n" + json.dumps({
+            "schema_version": 1, "request_id": "old-release",
+            "operation": "rest.releases.publish_from_workflow",
+            "target": {"repository": "owner/repo"}, "params": params,
+        })
+        old_digest = request_digest(old_body)
+        bad_result = "\n".join([
+            "gateway-result:v1", "", "Request: old-release",
+            "Request digest: " + old_digest, "Status: failed",
+            "Error category: EXECUTOR_REJECTED",
+            'Mutation evidence: [{"method":"POST","accepted":true}]',
+        ])
+        retry_issue = {
+            "number": 9, "state": "CLOSED", "body": old_body,
+            "comments": {"nodes": [{
+                "body": bad_result, "author": {"login": "mojtaba-repository-automation[bot]"},
+            }], "pageInfo": {"hasPreviousPage": False}},
+        }
+        new_body = "gateway-request:v1\n" + json.dumps({
+            "schema_version": 1, "request_id": "new-release",
+            "operation": "rest.releases.publish_from_workflow",
+            "target": {"repository": "owner/repo"},
+            "params": {**params, "retry_of_issue_number": 9},
+        })
+        data = response(
+            request_nodes=[{"number": 10, "body": new_body}],
+            idempotency_nodes=[{"number": 9, "body": old_body}],
+            retry_issue=retry_issue,
+        )
+        with self.assertRaises(DuplicateValidationError) as caught:
+            validate_duplicate_request(
+                data, current_issue=10, request_id="new-release",
+                idempotency_key=key, operation="rest.releases.publish_from_workflow",
+                target_repository="owner/repo", request_digest=request_digest(new_body),
+                retry_of_issue_number=9,
+            )
+        self.assertEqual(caught.exception.code, "UNSAFE_RELEASE_RETRY_REFERENCE")
 
     def test_release_workflow_derived_idempotency_is_detected_from_queue_comment(self):
         from gateway.api_contract import release_workflow_idempotency_key

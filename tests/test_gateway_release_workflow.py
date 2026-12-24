@@ -59,6 +59,12 @@ class ReleaseWorkflowContractTests(unittest.TestCase):
         with self.assertRaisesRegex(TaskError, "exact workflow file"):
             make_request(workflow_path="../release.yml")
 
+    def test_retry_predecessor_does_not_change_semantic_release_idempotency(self):
+        original = make_request(tag_input="release_tag")
+        retry = make_request(tag_input="release_tag", retry_of_issue_number=14368)
+        self.assertEqual(original.params["idempotency_key"], retry.params["idempotency_key"])
+        self.assertEqual(retry.params["retry_of_issue_number"], 14368)
+
     def test_explicit_tag_input_is_validated_and_bound_to_idempotency(self):
         request = make_request(tag_input="release_tag")
         self.assertEqual(request.params["tag_input"], "release_tag")
