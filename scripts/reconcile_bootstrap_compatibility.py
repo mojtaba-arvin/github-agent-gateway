@@ -8,6 +8,7 @@ import io
 import json
 import os
 import re
+import stat
 import sys
 import urllib.error
 import urllib.parse
@@ -296,11 +297,22 @@ def inspect_bootstrap_archive(payload: bytes, version: str) -> dict[str, Any]:
     files: dict[str, str] = {}
     manifest: dict[str, Any] | None = None
     compatibility: dict[str, Any] | None = None
+    total_uncompressed = 0
     try:
         with zipfile.ZipFile(io.BytesIO(payload)) as archive:
+            if len(archive.infolist()) > 20_000:
+                raise ReconcileError("Bootstrap archive exceeds the file-count safety limit")
             for info in archive.infolist():
                 if info.is_dir():
                     continue
+                mode = info.external_attr >> 16
+                if mode and (stat.S_ISLNK(mode) or not stat.S_ISREG(mode)):
+                    raise ReconcileError("Bootstrap archive contains a non-regular file")
+                if info.file_size < 0 or info.file_size > 20_000_000:
+                    raise ReconcileError("Bootstrap archive member exceeds the size safety limit")
+                total_uncompressed += info.file_size
+                if total_uncompressed > 100_000_000:
+                    raise ReconcileError("Bootstrap archive exceeds the total uncompressed size limit")
                 if not info.filename.startswith(prefix):
                     raise ReconcileError("Bootstrap archive contains a path outside its exact release root")
                 relative = safe_archive_path(info.filename[len(prefix):])
