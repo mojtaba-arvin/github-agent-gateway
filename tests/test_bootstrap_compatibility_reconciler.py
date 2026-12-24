@@ -266,6 +266,7 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
             "release_commit": "5ee42534d48b3a4ce0ded5daf30e669754735dee",
             "functional_source_commit": "7d5c3fd57d4207b34ccaf002ae3140508101d24c",
             "descriptor_sha256": "1dec069e2274575ea10cb2f51688b8797b531c992f0b0174c4318dedabe718c1",
+            "gateway_child": {"gateway_version": "0.3.3", "gateway_ref": "8b0b156156411db9cc4ba964e71cbe420a0dc75a"},
             "manifest_schema_versions": [2],
         }
 
