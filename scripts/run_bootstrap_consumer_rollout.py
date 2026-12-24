@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Run the exact Gateway-owned Preview/Apply protocol for enrolled Bootstrap consumers."""
+"""Run the exact Gateway-owned Preview/Apply protocol for enrolled Bootstrap consumers.
+
+Never log repository names or private/internal consumer identities.
+"""
 from __future__ import annotations
 
 import json
@@ -30,6 +33,11 @@ from gateway import bootstrap_adoption, bootstrap_template_update
 
 API = "https://api.github.com"
 CHILD_READ_PERMISSIONS = {"metadata": "read", "contents": "read"}
+READ_PERMISSIONS = CHILD_READ_PERMISSIONS
+WRITE_PERMISSIONS = {
+    "metadata": "read", "contents": "write", "workflows": "write",
+    "issues": "write", "pull_requests": "write",
+}
 
 
 class RolloutError(RuntimeError):
