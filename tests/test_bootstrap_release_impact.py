@@ -1,0 +1,235 @@
+from __future__ import annotations
+
+import hashlib
+import io
+import json
+import sys
+import unittest
+import zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+import reconcile_bootstrap_compatibility as reconciler
+
+
+BOOTSTRAP = reconciler.BOOTSTRAP_REPOSITORY
+COMMIT = "a" * 40
+MIGRATION_BASE = "migration-bases/legacy-agent-workflow-v1.yml"
+
+
+def digest(value: bytes) -> str:
+    return hashlib.sha256(value).hexdigest()
+
+
+def release_fixture(version, *, files=None, managed_paths=None, manifest_schemas=None, supported=None):
+    files = dict(files or {"README.md": b"internal"})
+    managed_paths = dict(managed_paths or {})
+    manifest_schemas = manifest_schemas or [2]
+    supported = supported or [{"id": "bootstrap-v1-gateway-v1"}]
+    for record in managed_paths.values():
+        source = record.get("source_path")
+        if source and source in files:
+            record["sha256"] = digest(files[source])
+        migration = record.get("reconciliation")
+        if migration:
+            base = migration["base_source_path"]
+            if base in files:
+                migration["base_sha256"] = digest(files[base])
+
+    manifest = {
+        "schema_version": 2,
+        "repository": BOOTSTRAP,
+        "default_branch": "main",
+        "profile": "standard-agent",
+        "creation": {},
+        "bootstrap": {},
+        "gateway": {},
+        "identity": {},
+        "desired_state": {
+            "components": {
+                "github-repository-bootstrap": {
+                    "repository": BOOTSTRAP,
+                    "version": version,
+                    "channel": "stable",
+                    "commit": COMMIT,
+                    "contracts": {"manifest_schemas": manifest_schemas},
+                },
+                "github-agent-gateway": {
+                    "repository": reconciler.GATEWAY_REPOSITORY,
+                    "version": "0.3.3",
+                    "channel": "stable",
+                    "commit": "b" * 40,
+                    "contracts": {},
+                },
+            },
+            "managed_paths": managed_paths,
+        },
+        "observed_state": {},
+        "applied_state": {},
+        "migration_state": {"history": []},
+        "verification": {},
+        "template_provenance": {},
+        "template_distribution": {},
+    }
+    compatibility = {
+        "schema_version": 1,
+        "components": {
+            "github-repository-bootstrap": {
+                "repository": BOOTSTRAP,
+                "version": version,
+                "channel": "stable",
+                "commit": COMMIT,
+                "contracts": {"manifest_schemas": manifest_schemas},
+            },
+            "github-agent-gateway": {
+                "repository": reconciler.GATEWAY_REPOSITORY,
+                "version": "0.3.3",
+                "channel": "stable",
+                "commit": "b" * 40,
+                "contracts": {},
+            },
+        },
+        "supported_combinations": supported,
+        "unsupported_combinations": [],
+    }
+    buffer = io.BytesIO()
+    prefix = f"github-repository-bootstrap-{version}/"
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        for path, content in files.items():
+            archive.writestr(prefix + path, content)
+        archive.writestr(prefix + "bootstrap-manifest.json", json.dumps(manifest))
+        archive.writestr(prefix + "component-compatibility.json", json.dumps(compatibility))
+    payload = buffer.getvalue()
+    return {
+        "version": version,
+        "tag": "v" + version,
+        "release_commit": COMMIT,
+        **reconciler.inspect_bootstrap_archive(payload, version),
+    }
+
+
+class BootstrapReleaseImpactTests(unittest.TestCase):
+    def test_internal_only_changes_do_not_trigger_consumer_updates(self):
+        baseline = release_fixture("1.0.0", files={"README.md": b"old"})
+        target = release_fixture("1.0.3", files={"README.md": b"new"})
+        result = reconciler.classify_release_impact(baseline, target)
+        self.assertEqual(result["classification"], "GATEWAY_INTERNAL_ONLY")
+        self.assertFalse(result["consumer_update_required"])
+        self.assertEqual(result["internal_changed_paths"], ["README.md"])
+
+    def test_bootstrap_managed_source_content_change_requires_consumer_update(self):
+        old = b"old managed workflow"
+        new = b"new managed workflow"
+        managed_old = {
+            ".github/workflows/agent-task.yml": {
+                "owner": "bootstrap-managed",
+                "source_path": ".github/workflows/agent-task.yml",
+            }
+        }
+        baseline = release_fixture("1.0.0", files={".github/workflows/agent-task.yml": old}, managed_paths=managed_old)
+        target = release_fixture("1.0.3", files={".github/workflows/agent-task.yml": new}, managed_paths=managed_old)
+        result = reconciler.classify_release_impact(baseline, target)
+        self.assertEqual(result["classification"], "BOOTSTRAP_MANAGED_CONSUMER_FILES")
+        self.assertTrue(result["consumer_update_required"])
+        self.assertEqual(result["managed_destination_paths"], [".github/workflows/agent-task.yml"])
+
+    def test_registered_migration_classifies_protocol_change(self):
+        old = b"old workflow base"
+        new = b"new workflow base"
+        baseline = release_fixture("1.0.0", files={"README.md": b"same"})
+        target_managed = {
+            ".github/workflows/agent-task.yml": {
+                "owner": "bootstrap-managed",
+                "source_path": ".github/workflows/agent-task.yml",
+                "reconciliation": {
+                    "version": 1,
+                    "migration_id": "legacy-agent-workflow-v1",
+                    "base_source_path": MIGRATION_BASE,
+                    "base_sha256": digest(new),
+                },
+            }
+        }
+        target = release_fixture(
+            "1.0.3",
+            files={"README.md": b"same", MIGRATION_BASE: new, ".github/workflows/agent-task.yml": b"managed"},
+            managed_paths=target_managed,
+            manifest_schemas=[2, 3],
+            supported=[{"id": "bootstrap-v2-gateway-v1"}],
+        )
+        result = reconciler.classify_release_impact(baseline, target)
+        self.assertEqual(result["classification"], "CONSUMER_PROTOCOL_SCHEMA_MIGRATION")
+        self.assertIn("legacy-agent-workflow-v1", result["migration_ids"])
+        self.assertTrue(result["consumer_update_required"])
+
+    def test_removing_a_previously_managed_destination_is_unsafe(self):
+        old_managed = {
+            ".github/agent-policy.json": {
+                "owner": "bootstrap-managed",
+                "source_path": ".github/agent-policy.json",
+            }
+        }
+        baseline = release_fixture("1.0.0", files={".github/agent-policy.json": b"policy"}, managed_paths=old_managed)
+        target = release_fixture("1.0.3", files={"README.md": b"internal"})
+        result = reconciler.classify_release_impact(baseline, target)
+        self.assertEqual(result["classification"], "INCOMPATIBLE_UNSAFE")
+        self.assertTrue(result["blocked"])
+        self.assertIn("MANAGED_DESTINATION_REMOVED", [x["code"] for x in result["diagnostics"]])
+
+    def test_schema_or_compatibility_change_without_registered_migration_is_unsafe(self):
+        baseline = release_fixture("1.0.0", manifest_schemas=[2], supported=[{"id": "v1"}])
+        target = release_fixture("1.0.3", manifest_schemas=[2, 3], supported=[{"id": "v2"}])
+        result = reconciler.classify_release_impact(baseline, target)
+        self.assertEqual(result["classification"], "INCOMPATIBLE_UNSAFE")
+        self.assertIn(
+            "PROTOCOL_OR_SCHEMA_CHANGED_WITHOUT_REGISTERED_MIGRATION",
+            [x["code"] for x in result["diagnostics"]],
+        )
+
+    def test_archive_rejects_a_managed_source_digest_mismatch(self):
+        files = {".github/agent-policy.json": b"actual"}
+        managed = {
+            ".github/agent-policy.json": {
+                "owner": "bootstrap-managed",
+                "source_path": ".github/agent-policy.json",
+                "sha256": "0" * 64,
+            }
+        }
+        with self.assertRaisesRegex(reconciler.ReconcileError, "source digest mismatch"):
+            release_fixture("1.0.3", files=files, managed_paths=managed)
+
+    def test_archive_rejects_unsupported_migration_metadata(self):
+        files = {MIGRATION_BASE: b"base"}
+        managed = {
+            ".github/workflows/agent-task.yml": {
+                "owner": "bootstrap-managed",
+                "source_path": ".github/workflows/agent-task.yml",
+                "reconciliation": {
+                    "version": 1,
+                    "migration_id": "unknown-migration",
+                    "base_source_path": MIGRATION_BASE,
+                    "base_sha256": digest(b"base"),
+                },
+            }
+        }
+        with self.assertRaisesRegex(reconciler.ReconcileError, "Unsupported or malformed migration"):
+            release_fixture("1.0.3", files={**files, ".github/workflows/agent-task.yml": b"workflow"}, managed_paths=managed)
+
+    def test_archive_rejects_paths_outside_the_exact_release_root(self):
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as archive:
+            archive.writestr("../escape.txt", b"bad")
+        with self.assertRaises(reconciler.ReconcileError):
+            reconciler.inspect_bootstrap_archive(buffer.getvalue(), "1.0.3")
+
+    def test_release_impact_workflow_is_scheduled_and_read_only(self):
+        workflow = (ROOT / ".github/workflows/bootstrap-consumer-release-impact.yml").read_text(encoding="utf-8")
+        self.assertIn('cron: "*/15 * * * *"', workflow)
+        self.assertIn("workflow_dispatch:", workflow)
+        self.assertIn("permission-contents: read", workflow)
+        self.assertNotIn("permission-contents: write", workflow)
+        self.assertIn("scripts/classify_bootstrap_release_impact.py", workflow)
+
+
+if __name__ == "__main__":
+    unittest.main()
