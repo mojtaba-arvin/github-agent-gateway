@@ -302,7 +302,7 @@
                       "properties": {
                         "source_commit": {
                           "not": {
-                            "const": "1eefd7daca9214dc1599807ba7b4048c9aa5fc3c"
+                            "const": "4aef0587d5adb5b06a1f2405c0f9f803ea65346d"
                           }
                         }
                       },
