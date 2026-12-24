@@ -418,6 +418,9 @@ def diagnose_read_only(
             or not re.fullmatch(r"[0-9a-f]{40}", expected_default_sha)
         ):
             return _unresolved(reason_code, "Branch deletion request lacks exact ref/default-SHA evidence.")
+    elif operation == "workflow.dispatch":
+        # The exact run identity was validated above; verify its public target read-back below.
+        pass
     elif operation == "bootstrap.adoption":
         if not (
             data.get("adoption_status") == "PARTIAL"
