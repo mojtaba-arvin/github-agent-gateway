@@ -1199,8 +1199,8 @@ jobs:
           if [[ ! -f gateway-failure-unconfirmed.flag ]] || [[ "$(cat gateway-failure-unconfirmed.flag)" != "true" ]]; then
             exit 0
           fi
-          # Do not create an open reconciliation task or remove the active queue index here.
-          # The durable queue processor will persist the unresolved outcome and close the receipt.
+          # Keep gateway-request active until the durable queue processor persists the unresolved outcome and closes the receipt.
+          # Do not create an open reconciliation task or assign an owner here.
           python - <<'PY'
           import hashlib, json, os
           from datetime import datetime, timezone
