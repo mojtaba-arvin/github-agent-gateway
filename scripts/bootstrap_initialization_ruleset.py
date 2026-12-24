@@ -44,7 +44,7 @@ def prepare() -> int:
     expected_mode = os.environ.get("BOOTSTRAP_MODE", "")
     expected_apply = expected_operation == "bootstrap.adoption" and expected_mode == "apply"
     try:
-        request_body = request_text.split("\\n", 1)[1] if request_text.startswith("gateway-request:v1") else request_text
+        request_body = request_text.split("\n", 1)[1] if request_text.startswith("gateway-request:v1") else request_text
         request = json.loads(request_body)
     except Exception:
         _write_outputs({
