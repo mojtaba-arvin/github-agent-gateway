@@ -510,6 +510,26 @@ class TargetTrackerIssueLifecycleTests(unittest.TestCase):
         ))
 
     @patch("scripts.observe_target_workflows.request")
+    def test_running_target_closes_gateway_receipt_but_keeps_read_only_observer_index(self, request):
+        def fake_request(token, method, path, payload=None, **kwargs):
+            if method == "GET" and path.endswith("/issues/46"):
+                return {"state":"closed","state_reason":"completed"}, {}
+            if method == "GET" and path.endswith("/issues/46/labels?per_page=100"):
+                return ([{"name":"gateway-target-run"}], {})
+            return None, {}
+        request.side_effect=fake_request
+        disposition=observer.close_gateway_receipt_keep_target_observer_index(
+            "gateway-token",GATEWAY,{"number":46,"state":"open"}
+        )
+        self.assertEqual(disposition,"closed_observation_active")
+        calls=[(call.args[1],call.args[2],call.args[3] if len(call.args)>3 else None)
+            for call in request.call_args_list]
+        self.assertIn(("PATCH","/repos/mojtaba-arvin/github-agent-gateway/issues/46",
+            {"state":"closed","state_reason":"completed"}),calls)
+        self.assertIn(("DELETE","/repos/mojtaba-arvin/github-agent-gateway/issues/46/labels/gateway-request",None),calls)
+        self.assertFalse(any(call[1].endswith("/labels/gateway-target-run") for call in calls if call[0]=="DELETE"))
+
+    @patch("scripts.observe_target_workflows.request")
     def test_unavailable_target_closes_gateway_receipt_without_manual_review_or_replay(self, request):
         def fake_request(token, method, path, payload=None, **kwargs):
             if method == "GET" and path.endswith("/labels/gateway-target-unavailable"):
