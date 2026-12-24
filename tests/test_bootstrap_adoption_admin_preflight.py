@@ -43,7 +43,7 @@ class BootstrapAdoptionAdminPreflightTests(unittest.TestCase):
 
     def test_non_admin_is_rejected_before_bootstrap_adoption_writes(self):
         client = FakeClient("write")
-        with patch.object(api_executor.bootstrap_adoption, "execute") as adoption:
+        with patch("gateway.bootstrap_adoption.execute") as adoption:
             result = api_executor.execute(
                 self.request(),
                 "target-token",
@@ -59,7 +59,7 @@ class BootstrapAdoptionAdminPreflightTests(unittest.TestCase):
     def test_exact_admin_identity_allows_bootstrap_adoption_to_continue(self):
         client = FakeClient("admin")
         expected = {"status": "ok", "adoption_status": "PULL_REQUEST_CREATED"}
-        with patch.object(api_executor.bootstrap_adoption, "execute", return_value=expected) as adoption:
+        with patch("gateway.bootstrap_adoption.execute", return_value=expected) as adoption:
             result = api_executor.execute(
                 self.request(),
                 "target-token",
