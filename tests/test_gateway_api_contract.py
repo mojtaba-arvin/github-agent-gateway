@@ -590,6 +590,29 @@ class GatewayRequestContractTests(unittest.TestCase):
         self.assertTrue(parsed.spec.graphql_mutation)
         self.assertTrue(parsed.spec.high_risk)
 
+    def test_generic_graphql_create_ref_requires_canonical_branch_name(self):
+        mutation = "mutation CreateRef($repositoryId: ID!, $name: String!, $oid: GitObjectID!) { createRef(input: {repositoryId: $repositoryId, name: $name, oid: $oid}) { ref { name } } }"
+        base = {
+            "query": mutation,
+            "variables": {"repositoryId": "MDEwOlJlcG9zaXRvcnkx", "name": "refs/heads/feat/issue-14626", "oid": "a" * 40},
+            "permissions": {"contents": "write"},
+        }
+        parsed = parse_request(body("graphql.request", base))
+        self.assertEqual(parsed.permissions, {"contents": "write"})
+        for name in (
+            "refs/heads/docs/issue-1005-automatic-rollout",
+            "refs/heads/feat/issue-0",
+            "refs/heads/feat/issue-01",
+            "refs/heads/feat/issue-123-extra",
+            "refs/heads/feature/issue-123",
+            "refs/heads/fix/issue-123-recovery-0",
+            "refs/tags/v1.0",
+        ):
+            with self.subTest(name=name), self.assertRaises(TaskError):
+                parse_request(body("graphql.request", {
+                    **base, "variables": {**base["variables"], "name": name},
+                }))
+
     def test_generic_graphql_mutations_fail_closed_without_repository_scope_or_write_permission(self):
         base = "mutation CreateIssue($repositoryId: ID!, $title: String!) { createIssue(input: {repositoryId: $repositoryId, title: $title}) { issue { number } } }"
         variables = {"repositoryId": "MDEwOlJlcG9zaXRvcnkx", "title": "temporary"}
@@ -639,7 +662,7 @@ class GatewayRequestContractTests(unittest.TestCase):
     def test_generic_rest_allows_only_valid_branch_ref_creation(self):
         parsed = parse_request(body("rest.request", {
             "method": "POST", "path": "/git/refs",
-            "body": {"ref": "refs/heads/gateway-acceptance", "sha": "a" * 40},
+            "body": {"ref": "refs/heads/feat/issue-14626", "sha": "a" * 40},
         }))
         self.assertEqual(parsed.permissions, {"contents": "write"})
         self.assertTrue(parsed.spec.high_risk)
@@ -647,6 +670,12 @@ class GatewayRequestContractTests(unittest.TestCase):
             ("refs/tags/v1.0", "a" * 40),
             ("refs/heads/../main", "a" * 40),
             ("refs/heads/bad", "not-a-full-sha"),
+            ("refs/heads/docs/issue-1005-automatic-rollout", "a" * 40),
+            ("refs/heads/feat/issue-0", "a" * 40),
+            ("refs/heads/feat/issue-01", "a" * 40),
+            ("refs/heads/feat/issue-123-extra", "a" * 40),
+            ("refs/heads/feature/issue-123", "a" * 40),
+            ("refs/heads/fix/issue-123-recovery-0", "a" * 40),
         ]:
             with self.subTest(ref=ref, sha=sha), self.assertRaises(TaskError):
                 parse_request(body("rest.request", {
