@@ -7,7 +7,11 @@ from types import SimpleNamespace
 
 from gateway.api_executor import GitHubAPIError
 from gateway.bootstrap_repository_admin import execute
-from gateway.bootstrap_repository_admin_apply import BRANCH_NAME_VALIDATOR_PATTERN
+from gateway.bootstrap_repository_admin_apply import (
+    BRANCH_NAME_POLICY_VALIDATOR_BLOB_SHA,
+    BRANCH_NAME_POLICY_WORKFLOW_BLOB_SHA,
+    BRANCH_NAME_VALIDATOR_PATTERN,
+)
 
 MERGE_SHA = "a" * 40
 GATEWAY_SHA = "b" * 40
@@ -48,7 +52,7 @@ class AuditClient:
                 "      - name: Remove non-canonical branch refs\n"
                 "        run: python3 scripts/enforce_branch_name.py\n"
             ).encode()
-            return {"encoding": "base64", "content": base64.b64encode(workflow).decode(), "sha": "d" * 40}
+            return {"encoding": "base64", "content": base64.b64encode(workflow).decode(), "sha": BRANCH_NAME_POLICY_WORKFLOW_BLOB_SHA}
         if "/contents/scripts/enforce_branch_name.py?" in path:
             validator = (
                 "import re\n"
@@ -58,7 +62,7 @@ class AuditClient:
                 "def valid_branch_name(name):\n"
                 "    return name == \"main\" or BRANCH_NAME_RE.fullmatch(name) is not None\n"
             ).encode()
-            return {"encoding": "base64", "content": base64.b64encode(validator).decode(), "sha": "e" * 40}
+            return {"encoding": "base64", "content": base64.b64encode(validator).decode(), "sha": BRANCH_NAME_POLICY_VALIDATOR_BLOB_SHA}
         if path.endswith("/protection"):
             raise GitHubAPIError(404, "Branch protection not configured")
         raise AssertionError(path)
@@ -93,6 +97,23 @@ class BootstrapRepositoryAdminTests(unittest.TestCase):
         self.assertEqual(data["manifest_blob_sha"], "c" * 40)
         self.assertFalse(data["mutation_performed"])
         self.assertFalse(data["gh024_requested"])
+
+    def test_post_create_guard_requires_exact_pinned_source_blobs(self):
+        class MismatchedGuardAuditClient(AuditClient):
+            def get(self, path):
+                result = super().get(path)
+                if "/contents/.github/workflows/branch-name-enforcement.yml?" in path:
+                    result["sha"] = "0" * 40
+                return result
+
+        result = execute(request(), client=MismatchedGuardAuditClient(),
+            target_info={"full_name": "mojtaba-arvin/resilient-delivery", "id": 123, "default_branch": "main",
+                "owner": {"login": "mojtaba-arvin", "type": "User"},
+                "allow_auto_merge": True, "delete_branch_on_merge": True, "allow_merge_commit": True,
+                "allow_rebase_merge": True, "allow_squash_merge": True},
+            repository_id=123, target_app_id=77, target_installation_id=55, gateway_sha=GATEWAY_SHA)
+        self.assertEqual(result["data"]["branch_enforcement"]["status"], "NOT_CONFIGURED")
+        self.assertFalse(result["data"]["branch_enforcement"]["pinned_blob_shas_verified"])
 
     def test_forbidden_repository_admin_read_is_reported(self):
         class ForbiddenAuditClient(AuditClient):
