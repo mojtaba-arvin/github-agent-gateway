@@ -930,6 +930,14 @@ def close_issue_completed(token: str, owner: str, name: str, issue_number: int) 
     if not isinstance(observed, dict) or observed.get("state") != "closed" or observed.get("state_reason") != "completed":
         raise ValueError("terminal issue closure failed exact read-after-write verification")
 
+def close_issue_not_planned(token: str, owner: str, name: str, issue_number: int) -> None:
+    request(token, "PATCH", f"/repos/{owner}/{name}/issues/{issue_number}", {
+        "state": "closed", "state_reason": "not_planned",
+    })
+    observed, _ = request(token, "GET", f"/repos/{owner}/{name}/issues/{issue_number}")
+    if not isinstance(observed, dict) or observed.get("state") != "closed" or observed.get("state_reason") != "not_planned":
+        raise ValueError("unconfirmed Gateway receipt closure failed exact read-after-write verification")
+
 
 def apply_terminal_issue_policy(token: str, gateway_repository: str, issue: dict[str, Any], status: str) -> str:
     """Close the tracker after exact terminal evidence while preserving its outcome label.
@@ -1000,6 +1008,24 @@ def apply_unavailable_manual_review(token: str, gateway_repository: str, issue: 
     return "closed_unavailable"
 
 
+
+def finalize_unconfirmed_cancel(token: str, gateway_repository: str, issue: dict[str, Any]) -> str:
+    """Close an unconfirmed cancellation receipt; target-run progress is not a Gateway backlog."""
+    number=issue.get("number")
+    if type(number) is not int or number<=0:
+        raise ValueError("unconfirmed cancellation Issue number is invalid")
+    owner,name=gateway_repository.split("/",1)
+    ensure_issue_label(
+        token,owner,name,"gateway-result-unconfirmed","b60205",
+        "Closed Gateway request receipt with an unconfirmed cancellation outcome; no automatic replay or open manual-review task.",
+    )
+    add_issue_label(token,owner,name,number,"gateway-result-unconfirmed")
+    close_issue_not_planned(token,owner,name,number)
+    for label in ("gateway-request","gateway-target-run","gateway-manual-review"):
+        remove_issue_label(token,owner,name,number,label)
+    return "closed_unconfirmed"
+
+
 def update_gateway_result_target_outcome(token: str, gateway_repository: str, issue_number: int, record: dict[str, Any], status: str, conclusion: str | None) -> None:
     """Persist the independently observed target conclusion in the original result comment."""
     owner, name, repository_id = gateway_repository_identity(token, gateway_repository)
@@ -1052,7 +1078,7 @@ def observe_command(record: dict[str, Any], gateway_repository: str) -> None:
             disposition = "reconciled_cancelled"
             write_output("queue_wakeup", "true")
         else:
-            disposition = "manual_review_retained"
+            disposition = finalize_unconfirmed_cancel(gateway_token, gateway_repository, issue)
         summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
         if summary_path:
             with open(summary_path, "a", encoding="utf-8") as handle:
