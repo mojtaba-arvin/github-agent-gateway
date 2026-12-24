@@ -224,6 +224,36 @@ class BootstrapReleaseImpactTests(unittest.TestCase):
             [x["code"] for x in result["diagnostics"]],
         )
 
+
+    def test_bootstrap_version_only_supported_combination_transition_is_not_a_contract_break(self):
+        old_combo = {
+            "id": "bootstrap-v1-0-0-gateway-v0-3-3",
+            "components": {
+                "github-repository-bootstrap": "1.0.0",
+                "github-agent-gateway": "0.3.3",
+            },
+            "manifest_schema": 2,
+            "gateway_protocol": "gateway-request:v1",
+            "task_contract": "task-v1",
+        }
+        new_combo = {
+            "id": "bootstrap-v1-0-3-gateway-v0-3-3",
+            "components": {
+                "github-repository-bootstrap": "1.0.3",
+                "github-agent-gateway": "0.3.3",
+            },
+            "manifest_schema": 2,
+            "gateway_protocol": "gateway-request:v1",
+            "task_contract": "task-v1",
+        }
+        baseline = release_fixture("1.0.0", supported=[old_combo])
+        target = release_fixture("1.0.3", supported=[new_combo])
+        result = reconciler.classify_release_impact(baseline, target)
+        self.assertEqual(result["classification"], "GATEWAY_INTERNAL_ONLY")
+        self.assertFalse(result["blocked"])
+        self.assertEqual(result["diagnostics"], [])
+
+
     def test_archive_rejects_a_managed_source_digest_mismatch(self):
         files = {".github/agent-policy.json": b"actual"}
         managed = {
