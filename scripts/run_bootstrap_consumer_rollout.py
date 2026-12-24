@@ -727,8 +727,8 @@ def run() -> int:
                         if isinstance(summary, str) and summary.strip():
                             detail = " ".join(summary.split())
                             detail = detail.replace(repository, "[consumer]")
-                            detail = re.sub(r"(?i)bearer\\s+\\S+", "Bearer [redacted]", detail)
-                            detail = re.sub(r"\\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\\b", "[redacted]", detail)
+                            detail = re.sub(r"(?i)bearer\s+\S+", "Bearer [redacted]", detail)
+                            detail = re.sub(r"\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\b", "[redacted]", detail)
                             detail = detail[:180]
                         diagnostic_parts = [reason]
                         if isinstance(category, str) and re.fullmatch(r"[A-Z0-9_]{2,80}", category):
