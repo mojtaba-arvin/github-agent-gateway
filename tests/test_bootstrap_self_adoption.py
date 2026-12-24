@@ -172,8 +172,9 @@ class BootstrapSelfAdoptionExecutorTests(unittest.TestCase):
             raise ValueError(f"GitHub API returned HTTP 404; Bearer {TOKEN}; https://api.github.com/private/path")
         self.template_update.create_update_pr = fail
         with patch("gateway.bootstrap_self_adoption._git", side_effect=self.fake_git):
-            with self.assertRaisesRegex(TaskError, r"ValueError: GitHub API returned HTTP 404; Bearer \\[redacted\\]; \\[url\\]") as raised:
+            with self.assertRaises(TaskError) as raised:
                 execute(self.request("preview"), target_app_token=TOKEN)
+        self.assertIn("ValueError: GitHub API returned HTTP 404; Bearer [redacted]; [url]", str(raised.exception))
         self.assertNotIn(TOKEN, str(raised.exception))
         self.assertNotIn("api.github.com", str(raised.exception))
 
