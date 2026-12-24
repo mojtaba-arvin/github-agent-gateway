@@ -883,6 +883,8 @@ def reconcile_unconfirmed_cancel(
     add_issue_label(token, owner, name, issue_number, "gateway-target-cancelled")
     close_issue_completed(token, owner, name, issue_number)
     remove_issue_label(token, owner, name, issue_number, "gateway-manual-review")
+    remove_issue_label(token, owner, name, issue_number, "gateway-request")
+    remove_issue_label(token, owner, name, issue_number, "gateway-target-run")
 
 
 def ensure_issue_label(token: str, owner: str, name: str, label: str, color: str, description: str) -> None:
@@ -956,6 +958,7 @@ def apply_terminal_issue_policy(token: str, gateway_repository: str, issue: dict
     if status == "target_succeeded":
         close_issue_completed(token, owner, name, number)
         remove_issue_label(token, owner, name, number, "gateway-target-run")
+        remove_issue_label(token, owner, name, number, "gateway-request")
         return "closed_completed"
     if status == "target_failed":
         ensure_issue_label(token, owner, name, "gateway-target-failed", "b60205",
@@ -963,12 +966,14 @@ def apply_terminal_issue_policy(token: str, gateway_repository: str, issue: dict
         add_issue_label(token, owner, name, number, "gateway-target-failed")
         close_issue_completed(token, owner, name, number)
         remove_issue_label(token, owner, name, number, "gateway-target-run")
+        remove_issue_label(token, owner, name, number, "gateway-request")
         return "closed_failed"
     ensure_issue_label(token, owner, name, "gateway-target-cancelled", "d4c5f9",
                        "Target workflow cancelled; follow-up is separate. No automatic replay.")
     add_issue_label(token, owner, name, number, "gateway-target-cancelled")
     close_issue_completed(token, owner, name, number)
     remove_issue_label(token, owner, name, number, "gateway-target-run")
+    remove_issue_label(token, owner, name, number, "gateway-request")
     return "closed_cancelled"
 
 
@@ -1005,6 +1010,7 @@ def finalize_unavailable_target_receipt(token: str, gateway_repository: str, iss
     close_issue_completed(token, owner, name, number)
     remove_issue_label(token, owner, name, number, "gateway-target-run")
     remove_issue_label(token, owner, name, number, "gateway-manual-review")
+    remove_issue_label(token, owner, name, number, "gateway-request")
     return "closed_unavailable"
 
 
