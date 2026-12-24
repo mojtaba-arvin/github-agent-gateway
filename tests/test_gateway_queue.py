@@ -907,6 +907,29 @@ class GatewayQueueRecordTests(unittest.TestCase):
         finally:
             queue.MANUAL_REVIEW_LABEL_READY=previous
 
+    def test_already_closed_unresolved_receipt_still_clears_stale_assignees(self):
+        from unittest.mock import patch
+        import os
+        from scripts import process_gateway_queue as queue
+        issue={"number":53,"state":"closed","labels":[{"name":"gateway-result-unconfirmed"}],
+            "assignees":[{"login":"mojtaba-arvin"}]}
+        record={"request_id":"gateway-manual-review-53","reason":"ambiguous target dispatch"}
+        previous=queue.MANUAL_REVIEW_LABEL_READY
+        queue.MANUAL_REVIEW_LABEL_READY=False
+        try:
+            with patch.dict(os.environ,{"GITHUB_REPOSITORY":"mojtaba-arvin/github-agent-gateway"}), \\
+                 patch("scripts.process_gateway_queue.api",return_value=(None,{})) as api_mock:
+                index_manual_review("token","mojtaba-arvin","github-agent-gateway",
+                    "mojtaba-arvin/github-agent-gateway","1485549376",issue,record,[],comments=[])
+            patches=[call for call in api_mock.call_args_list
+                if call.args[1]=="PATCH" and call.args[2].endswith("/issues/53")]
+            self.assertEqual(len(patches),1)
+            self.assertEqual(patches[0].args[3],{"assignees":[]})
+            self.assertNotIn("state",patches[0].args[3])
+            self.assertNotIn("state_reason",patches[0].args[3])
+        finally:
+            queue.MANUAL_REVIEW_LABEL_READY=previous
+
     def test_queue_metrics_count_reads_writes_and_rate_limit_responses(self):
         from unittest.mock import patch
         class Response:
