@@ -703,6 +703,88 @@ class ExactTerminalReconciliationTests(unittest.TestCase):
         self.assertEqual(decision["status"], "unresolved")
         self.assertIn("not registered as read-only", decision["reason"])
 
+    def test_initial_bootstrap_preview_exception_with_explicit_no_write_resolves(self):
+        repository = "mojtaba-arvin/agent-native"
+        request = SimpleNamespace(
+            repository=repository,
+            operation="bootstrap.adoption",
+            params={"operation": "preview"},
+        )
+        record = {
+            "request_id": "bootstrap-preview-failure-1",
+            "request_digest": "a" * 64,
+            "repository": repository,
+            "operation": "bootstrap.adoption",
+            "mutation_count": 0,
+            "mutation_evidence_sha256": "",
+        }
+        result = {
+            "status": "error",
+            "payload": {
+                "operation": "bootstrap.adoption",
+                "repository": repository,
+                "data": {
+                    "adoption_status": "PREVIEW_FAILED",
+                    "stage": "bootstrap_preview",
+                    "retryable": False,
+                    "writes_performed": False,
+                },
+                "mutation_evidence": [],
+            },
+        }
+
+        def unexpected_read(*_args):
+            raise AssertionError("a read-only Preview exception with zero mutation evidence needs no target mutation probe")
+
+        decision = diagnose_read_only(request, record, result, unexpected_read)
+        self.assertEqual(decision["status"], "resolved")
+        self.assertEqual(decision["reason_code"], "NO_REACHABLE_CHANGE")
+        self.assertEqual(decision["resolution"], "no_target_mutation")
+        self.assertEqual(decision["close_reason"], "completed")
+        self.assertEqual(decision["evidence"]["mutation_count"], 0)
+
+    def test_initial_bootstrap_preview_exception_requires_exact_read_only_no_write_proof(self):
+        repository = "mojtaba-arvin/agent-native"
+        request = SimpleNamespace(
+            repository=repository,
+            operation="bootstrap.adoption",
+            params={"operation": "preview"},
+        )
+        base = {
+            "status": "error",
+            "payload": {
+                "operation": "bootstrap.adoption",
+                "repository": repository,
+                "data": {
+                    "adoption_status": "PREVIEW_FAILED",
+                    "stage": "bootstrap_preview",
+                    "retryable": False,
+                    "writes_performed": False,
+                },
+                "mutation_evidence": [],
+            },
+        }
+        record = {
+            "request_id": "bootstrap-preview-failure-2",
+            "request_digest": "b" * 64,
+            "repository": repository,
+            "operation": "bootstrap.adoption",
+            "mutation_count": 0,
+            "mutation_evidence_sha256": "",
+        }
+        variants = [
+            (SimpleNamespace(repository=repository, operation="bootstrap.adoption", params={"operation": "apply"}), base, record),
+            (request, {**base, "payload": {**base["payload"], "data": {**base["payload"]["data"], "retryable": True}}}, record),
+            (request, {**base, "payload": {**base["payload"], "data": {**base["payload"]["data"], "writes_performed": True}}}, record),
+            (request, base, {**record, "mutation_count": 1}),
+            (request, {**base, "payload": {**base["payload"], "mutation_evidence": [{"accepted": True}]}}, record),
+        ]
+        for candidate_request, candidate_result, candidate_record in variants:
+            with self.subTest(candidate_request=candidate_request, candidate_result=candidate_result, candidate_record=candidate_record):
+                decision = diagnose_read_only(candidate_request, candidate_record, candidate_result, lambda *_: (200, {"private": False}))
+                self.assertEqual(decision["status"], "unresolved")
+                self.assertFalse(decision.get("retry_authorized", False))
+
     def test_bootstrap_existing_pr_conflict_with_explicit_zero_writes_resolves_not_planned(self):
         repository = "mojtaba-arvin/phdnews-md"
         request = SimpleNamespace(repository=repository, operation="bootstrap.adoption", params={})
