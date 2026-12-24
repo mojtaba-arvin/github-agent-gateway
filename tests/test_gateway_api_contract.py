@@ -136,7 +136,7 @@ class GatewayRequestContractTests(unittest.TestCase):
         )
         for value in (
             BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
-            "Bootstrap v1.0.4",
+            "Bootstrap v1.0.5",
             "078496435432f88192fee8171c7ee7e5e8e13563",
             "Gateway child version `0.3.3`",
             "8b0b156156411db9cc4ba964e71cbe420a0dc75a",
