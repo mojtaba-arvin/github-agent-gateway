@@ -92,7 +92,7 @@ class BootstrapSelfAdoptionExecutorTests(unittest.TestCase):
         return subprocess.CompletedProcess(["git"], 0, stdout=output, stderr="")
 
     def test_engine_checkout_pin_is_separate_from_prior_release_source(self):
-        self.assertEqual(BOOTSTRAP_SELF_ADOPTION_ENGINE_COMMIT, "5b0d08943b5e79e0db2dd24561dc88c0f85953e3")
+        self.assertEqual(BOOTSTRAP_SELF_ADOPTION_ENGINE_COMMIT, "222f4cfe13f1a578d95fa112c4ba5ab5efca501a")
         self.assertEqual(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, "92b040156a49e87f9dce5b8cb03bfb64d4ae9659")
         self.assertNotEqual(BOOTSTRAP_SELF_ADOPTION_ENGINE_COMMIT, BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT)
 
