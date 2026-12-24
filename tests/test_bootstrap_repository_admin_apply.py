@@ -132,6 +132,39 @@ class BootstrapRepositoryAdminApplyTests(unittest.TestCase):
                 source_root="/pinned/bootstrap",
             )
 
+    def test_personal_account_selects_post_create_cleanup_not_ruleset(self):
+        class OwnerClient:
+            def get(self, path):
+                raise AssertionError(f"personal owner must not require organization plan lookup: {path}")
+        mode = ruleset.branch_name_metadata_supported(
+            OwnerClient(), {"owner": {"login": "mojtaba-arvin", "type": "User"}}
+        )
+        self.assertEqual(mode["mode"], "POST_CREATE_CLEANUP")
+        self.assertEqual(mode["reason"], "PERSONAL_ACCOUNT_RULESET_UNSUPPORTED")
+
+    def test_enterprise_organization_selects_ruleset_mode(self):
+        class OwnerClient:
+            def get(self, path):
+                self_path = path
+                if self_path == "/orgs/example-org":
+                    return {"plan": {"name": "enterprise"}}
+                raise AssertionError(f"unexpected GET {path}")
+        mode = ruleset.branch_name_metadata_supported(
+            OwnerClient(), {"owner": {"login": "example-org", "type": "Organization"}}
+        )
+        self.assertEqual(mode["mode"], "RULESET")
+
+    def test_non_enterprise_organization_selects_post_create_cleanup(self):
+        class OwnerClient:
+            def get(self, path):
+                if path == "/orgs/example-org":
+                    return {"plan": {"name": "team"}}
+                raise AssertionError(f"unexpected GET {path}")
+        mode = ruleset.branch_name_metadata_supported(
+            OwnerClient(), {"owner": {"login": "example-org", "type": "Organization"}}
+        )
+        self.assertEqual(mode["mode"], "POST_CREATE_CLEANUP")
+
     def test_exact_head_gate_creates_all_branch_ruleset_and_reads_it_back(self):
         client = FakeClient()
         result = self.execute(client)
