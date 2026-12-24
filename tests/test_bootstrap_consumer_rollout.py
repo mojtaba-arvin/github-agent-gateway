@@ -28,6 +28,58 @@ class Response:
 
 
 class BootstrapConsumerRolloutTests(unittest.TestCase):
+    def test_template_source_pin_accepts_exact_primary_commit(self):
+        status = rollout._template_source_pin_status(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT)
+        self.assertEqual(status, {
+            "ready": True,
+            "source_sha_present": True,
+            "primary_match": True,
+            "allowlist_match": True,
+        })
+
+    def test_template_source_pin_normalizes_safe_surrounding_whitespace(self):
+        status = rollout._template_source_pin_status(
+            " \n" + BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT + "\t "
+        )
+        self.assertTrue(status["ready"])
+        self.assertTrue(status["primary_match"])
+        self.assertTrue(status["allowlist_match"])
+
+    def test_template_source_pin_rejects_non_primary_or_unapproved_commit(self):
+        status = rollout._template_source_pin_status("a" * 40)
+        self.assertEqual(status, {
+            "ready": False,
+            "source_sha_present": True,
+            "primary_match": False,
+            "allowlist_match": False,
+        })
+
+    def test_template_source_pin_accepts_exact_primary_commit(self):
+        status = rollout._template_source_pin_status(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT)
+        self.assertEqual(status, {
+            "ready": True,
+            "source_sha_present": True,
+            "primary_match": True,
+            "allowlist_match": True,
+        })
+
+    def test_template_source_pin_normalizes_safe_surrounding_whitespace(self):
+        status = rollout._template_source_pin_status(
+            " \n" + BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT + "\t "
+        )
+        self.assertTrue(status["ready"])
+        self.assertTrue(status["primary_match"])
+        self.assertTrue(status["allowlist_match"])
+
+    def test_template_source_pin_rejects_non_primary_or_unapproved_commit(self):
+        status = rollout._template_source_pin_status("a" * 40)
+        self.assertEqual(status, {
+            "ready": False,
+            "source_sha_present": True,
+            "primary_match": False,
+            "allowlist_match": False,
+        })
+
     def test_preview_request_is_exactly_bound_to_target_and_immutable_source(self):
         request = rollout._request(
             "owner/consumer",

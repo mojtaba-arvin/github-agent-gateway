@@ -25,6 +25,7 @@ from classify_bootstrap_release_impact import classify_latest
 from reconcile_bootstrap_compatibility import GitHub as ReleaseGitHub, ReconcileError
 from gateway.api_contract import (
     BOOTSTRAP_SOURCE_COMMIT,
+    BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
     BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS,
     parse_request,
     required_permissions_for_request,
@@ -42,6 +43,30 @@ WRITE_PERMISSIONS = {
 
 class RolloutError(RuntimeError):
     """Fail-closed error without repository identifiers."""
+
+
+def _template_source_pin_status(source_commit: str) -> dict[str, Any]:
+    normalized = source_commit.strip() if isinstance(source_commit, str) else ""
+    primary_match = normalized == BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT
+    allowlist_match = normalized in BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS
+    return {
+        "ready": bool(normalized and primary_match and allowlist_match),
+        "source_sha_present": bool(normalized),
+        "primary_match": primary_match,
+        "allowlist_match": allowlist_match,
+    }
+
+
+def _template_source_pin_status(source_commit: str) -> dict[str, Any]:
+    normalized = source_commit.strip() if isinstance(source_commit, str) else ""
+    primary_match = normalized == BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT
+    allowlist_match = normalized in BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS
+    return {
+        "ready": bool(normalized and primary_match and allowlist_match),
+        "source_sha_present": bool(normalized),
+        "primary_match": primary_match,
+        "allowlist_match": allowlist_match,
+    }
 
 
 def _app_jwt(app_id: int, private_key: str) -> str:
@@ -498,7 +523,7 @@ def run() -> int:
         private_key = os.environ.get("GATEWAY_APP_PRIVATE_KEY", "")
         source_root = os.environ.get("BOOTSTRAP_SOURCE_ROOT", "")
         legacy_source_root = os.environ.get("BOOTSTRAP_LEGACY_SOURCE_ROOT", "")
-        expected_source = os.environ.get("BOOTSTRAP_SOURCE_COMMIT", "")
+        expected_source = os.environ.get("BOOTSTRAP_SOURCE_COMMIT", "").strip().strip()
         template_source_ready = os.environ.get("BOOTSTRAP_TEMPLATE_SOURCE_READY", "false").lower() == "true"
         if (app_id <= 0 or installation_id <= 0 or not actor_id.isdigit()
                 or not actor_login or not inventory_token or not gateway_token
@@ -529,9 +554,10 @@ def run() -> int:
         )
         template_update_allowed = False
         source_commit = ""
+        pin_status = _template_source_pin_status(expected_source)
         if (classification.get("blocked") is not True
                 and classification.get("consumer_update_required") is True
-                and template_source_ready):
+                and template_source_ready and pin_status["ready"]):
             if not isinstance(target, dict) or target.get("release_commit") != expected_source:
                 raise RolloutError("CLASSIFIED_RELEASE_SOURCE_CHANGED")
             candidate_source = target.get("release_commit")
