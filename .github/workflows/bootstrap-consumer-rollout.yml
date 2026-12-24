@@ -1,0 +1,118 @@
+name: Bootstrap consumer automatic rollout
+
+run-name: Bootstrap consumer rollout / ${{ inputs.gateway_request_id || github.run_id }}
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+    inputs:
+      gateway_request_id:
+        description: Opaque Gateway request correlation ID
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bootstrap-consumer-automatic-rollout
+  cancel-in-progress: false
+
+jobs:
+  rollout:
+    name: Reconcile enrolled Bootstrap consumers without exposing target identities
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    permissions:
+      contents: read
+    steps:
+      - name: Check out protected Gateway source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.12"
+
+      - name: Install pinned App JWT dependency
+        run: python -m pip install --disable-pip-version-check -r requirements-collection.txt
+
+      - name: Mint installation-wide read-only inventory token
+        id: inventory-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.GATEWAY_APP_ID }}
+          private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          permission-metadata: read
+          permission-contents: read
+
+      - name: Verify the newest stable Bootstrap release and classify consumer impact
+        id: classify
+        env:
+          BOOTSTRAP_GITHUB_TOKEN: ${{ steps.inventory-token.outputs.token }}
+          GATEWAY_GITHUB_TOKEN: ${{ steps.inventory-token.outputs.token }}
+        run: python scripts/classify_bootstrap_release_impact.py
+
+      - name: Require the verified release to be approved by Gateway GH-021
+        id: source-pin
+        if: steps.classify.outputs.consumer_update_required == 'true' && steps.classify.outputs.classification != 'INCOMPATIBLE_UNSAFE'
+        env:
+          SOURCE_COMMIT: ${{ steps.classify.outputs.source_commit }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import os
+          from gateway.api_contract import BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS
+          source=os.environ.get("SOURCE_COMMIT","")
+          ready=bool(source and source in BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS)
+          with open(os.environ["GITHUB_OUTPUT"],"a",encoding="utf-8") as output:
+              output.write("ready=" + str(ready).lower() + "\n")
+          if not ready:
+              print("Verified Bootstrap release is waiting for the independently merged Gateway GH-021 compatibility pin.")
+          PY
+
+      - name: Check out the exact verified Bootstrap release source
+        if: steps.source-pin.outputs.ready == 'true'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: mojtaba-arvin/github-repository-bootstrap
+          ref: ${{ steps.classify.outputs.source_commit }}
+          path: bootstrap-source
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Preview and Apply exact plans for enrolled App-installation consumers
+        if: steps.source-pin.outputs.ready == 'true'
+        env:
+          GATEWAY_APP_ID: ${{ vars.GATEWAY_APP_ID }}
+          GATEWAY_APP_PRIVATE_KEY: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
+          GATEWAY_INSTALLATION_ID: ${{ steps.inventory-token.outputs.installation-id }}
+          GATEWAY_INSTALLATION_TOKEN: ${{ steps.inventory-token.outputs.token }}
+          BOOTSTRAP_GITHUB_TOKEN: ${{ steps.inventory-token.outputs.token }}
+          GATEWAY_GITHUB_TOKEN: ${{ steps.inventory-token.outputs.token }}
+          GITHUB_TOKEN: ${{ github.token }}
+          GATEWAY_ACTOR_ID: ${{ github.actor_id }}
+          GATEWAY_ACTOR_LOGIN: ${{ github.actor }}
+          BOOTSTRAP_SOURCE_ROOT: bootstrap-source
+          BOOTSTRAP_SOURCE_COMMIT: ${{ steps.classify.outputs.source_commit }}
+        run: python scripts/run_bootstrap_consumer_rollout.py
+
+      - name: Record safe no-op or blocked classification
+        if: steps.classify.outputs.consumer_update_required != 'true' || steps.classify.outputs.classification == 'INCOMPATIBLE_UNSAFE' || (steps.classify.outputs.consumer_update_required == 'true' && steps.source-pin.outputs.ready != 'true')
+        env:
+          CLASSIFICATION: ${{ steps.classify.outputs.classification }}
+          TARGET_VERSION: ${{ steps.classify.outputs.target_version }}
+          SOURCE_READY: ${{ steps.source-pin.outputs.ready || 'false' }}
+        run: |
+          {
+            echo "## Bootstrap consumer rollout gate"
+            echo "- Classification: ${CLASSIFICATION:-unavailable}"
+            echo "- Target version: ${TARGET_VERSION:-none}"
+            echo "- Gateway source pin ready: ${SOURCE_READY}"
+            echo "- No destination writes were attempted by this gate."
+          } >> "$GITHUB_STEP_SUMMARY"
