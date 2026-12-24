@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from gateway.api_contract import release_workflow_idempotency_key, request_digest
+from gateway.api_contract import release_workflow_idempotency_key, request_digest as canonical_request_digest
 from gateway.api_usage import ApiUsageCollector
 
 
@@ -176,7 +176,7 @@ def validate_duplicate_request(
             and isinstance(retry_request_id, str)
         ):
             try:
-                retry_digest = request_digest(retry_body)
+                retry_digest = canonical_request_digest(retry_body)
             except (TypeError, ValueError):
                 retry_digest = ""
             for comment in retry_comment_nodes:
