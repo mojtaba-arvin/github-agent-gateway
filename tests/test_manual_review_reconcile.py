@@ -67,7 +67,7 @@ class ManualReviewReconciliationTests(unittest.TestCase):
         observed = []
         def capture():
             observed.append((
-                os.environ.get("GATEWAY_RECONCILE_ISSUE_NUMBER"),
+                os.environ.get("GATEWAY_MANUAL_REVIEW_ISSUE_NUMBER"),
                 os.environ.get("QUEUE_SCAN_MODE"),
             ))
             return 0
@@ -79,11 +79,13 @@ class ManualReviewReconciliationTests(unittest.TestCase):
         ) as queue:
             self.assertEqual(main(), 0)
             self.assertEqual(observed, [
-                ("13655", "targeted_reconcile"),
-                ("13656", "targeted_reconcile"),
-                ("14262", "targeted_reconcile"),
+                ("13655", "manual_review"),
+                ("13656", "manual_review"),
+                ("14262", "manual_review"),
             ])
             self.assertEqual(queue.call_count, 3)
+            self.assertNotIn("GATEWAY_RECONCILE_ISSUE_NUMBER", os.environ)
+            self.assertNotIn("GATEWAY_MANUAL_REVIEW_ISSUE_NUMBER", os.environ)
 
     def test_schedule_runs_full_manual_review_scan(self):
         with patch.dict(os.environ, {
