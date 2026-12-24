@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Run the exact Gateway-owned Preview/Apply protocol for enrolled Bootstrap consumers."""
+"""Run the exact Gateway-owned Preview/Apply protocol for enrolled Bootstrap consumers.
+
+Never log repository names or private/internal consumer identities.
+"""
 from __future__ import annotations
 
 import json
