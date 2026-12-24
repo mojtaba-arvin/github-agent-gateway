@@ -2397,7 +2397,7 @@
             "values": {
               "contract_version": 1,
               "operation": "template_update_preview",
-              "source_commit": "4aef0587d5adb5b06a1f2405c0f9f803ea65346d"
+              "source_commit": "6cfed00429b8ee662978b7f9fe3f1369268173db"
             },
             "permissions": {
               "contents": "read"
@@ -2430,7 +2430,7 @@
             "values": {
               "contract_version": 1,
               "operation": "template_update_apply",
-              "source_commit": "4aef0587d5adb5b06a1f2405c0f9f803ea65346d"
+              "source_commit": "6cfed00429b8ee662978b7f9fe3f1369268173db"
             },
             "constraints": {
               "destination_base_sha": "exact 40-character SHA returned by READY Preview",
@@ -2462,7 +2462,9 @@
             "existing_pr_apply_behavior": "Update the exact existing PR branch in place using a non-force ref update. If the destination base is already an ancestor of the PR head, create a single-parent commit with the original PR head as its only parent. Use a two-parent commit only when active target rules permit it; fail Preview before writes when rebase-only/linear-history constraints make a two-parent update incompatible. Reconcile branch ref, PR, linked Issue, commit marker, parent list, destination base, and planned tree with bounded read-only retries; never replay Apply. Do not create a new Issue, branch, or PR."
           },
           "accepted_source_commits": [
+            "6cfed00429b8ee662978b7f9fe3f1369268173db",
             "4aef0587d5adb5b06a1f2405c0f9f803ea65346d",
+            "dfafe3aabcf6e17a655f77eae0b8ecfdede77199",
             "1eefd7daca9214dc1599807ba7b4048c9aa5fc3c",
             "6dba46f05c1137346650f5a624454d1c5b3a14c7",
             "5ee42534d48b3a4ce0ded5daf30e669754735dee",
@@ -2505,11 +2507,11 @@
             "d353cfce18f9e16836dd86541a3119de4c73392a",
             "e6bae7a2be0bb20ce78536e1da6869564685a3db"
           ],
-          "release_version": "1.0.0",
-          "release_tag": "v1.0.0",
-          "release_commit": "4aef0587d5adb5b06a1f2405c0f9f803ea65346d",
-          "functional_source_commit": "07874c14f74a2ab5cfb216a7b940dd4113bb22fd",
-          "descriptor_sha256": "3766f6fcf340bf618acf175f75edd5aa9ae8bf47f7de3720c4df49ce48bf6200"
+          "release_version": "1.0.3",
+          "release_tag": "v1.0.3",
+          "release_commit": "6cfed00429b8ee662978b7f9fe3f1369268173db",
+          "functional_source_commit": "a02c0da90af8821dd5f4a0d26781c06f6e1024ad",
+          "descriptor_sha256": "9f3c33afbe11d75321b245a4f87ab20e3052f799fc65079d1dc3e2485a8faf00"
         },
         "repository_admin_record": {
           "required": [
