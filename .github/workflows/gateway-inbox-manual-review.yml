@@ -139,7 +139,7 @@ jobs:
         if: >-
           (github.event_name == 'schedule' || github.event_name == 'issue_comment' ||
            (github.event_name == 'workflow_dispatch' && inputs.scan_mode == 'manual_review')) &&
-          inputs.gateway_reconcile_issue_numbers == ''
+          !inputs.gateway_reconcile_issue_numbers
         env:
           GH_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
