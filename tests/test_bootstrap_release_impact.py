@@ -15,7 +15,7 @@ import reconcile_bootstrap_compatibility as reconciler
 
 BOOTSTRAP = reconciler.BOOTSTRAP_REPOSITORY
 COMMIT = "a" * 40
-MIGRATION_BASE = "migration-bases/legacy-agent-workflow-v1.yml"
+MIGRATION_BASE = "migration-bases/gateway-capabilities-v2.md"
 
 
 def digest(value: bytes) -> str:
@@ -144,7 +144,7 @@ class BootstrapReleaseImpactTests(unittest.TestCase):
                 "source_path": ".github/workflows/agent-task.yml",
                 "reconciliation": {
                     "version": 1,
-                    "migration_id": "legacy-agent-workflow-v1",
+                    "migration_id": "gateway-capabilities-v2",
                     "base_source_path": MIGRATION_BASE,
                     "base_sha256": digest(new),
                 },
@@ -159,7 +159,7 @@ class BootstrapReleaseImpactTests(unittest.TestCase):
         )
         result = reconciler.classify_release_impact(baseline, target)
         self.assertEqual(result["classification"], "CONSUMER_PROTOCOL_SCHEMA_MIGRATION")
-        self.assertIn("legacy-agent-workflow-v1", result["migration_ids"])
+        self.assertIn("gateway-capabilities-v2", result["migration_ids"])
         self.assertTrue(result["consumer_update_required"])
 
     def test_removing_a_previously_managed_destination_is_unsafe(self):
