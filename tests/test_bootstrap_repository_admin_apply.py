@@ -200,8 +200,8 @@ class BootstrapRepositoryAdminApplyTests(unittest.TestCase):
     def test_personal_account_fallback_verifies_exact_post_create_guard_files_without_writes(self):
         client = FakeClient()
         files = {
-            ".github/workflows/branch-name-enforcement.yml": b"name: Branch name enforcement\\non: create\\n",
-            "scripts/enforce_branch_name.py": b"def valid_branch_name(name): return name == 'main'\\n",
+            ".github/workflows/branch-name-enforcement.yml": b"name: Branch name enforcement\non: create\n",
+            "scripts/enforce_branch_name.py": b"def valid_branch_name(name): return name == 'main'\n",
         }
         client.source_contents = files
         with tempfile.TemporaryDirectory() as tmp:
@@ -243,11 +243,11 @@ class BootstrapRepositoryAdminApplyTests(unittest.TestCase):
             script = root / "scripts/github-repository-bootstrap/bootstrap.sh"
             script.parent.mkdir(parents=True)
             script.write_text(
-                "#!/usr/bin/env bash\\n"
-                "python3 - \"$@\" <<'PY'\\n"
-                'BRANCH_RULESET_NAME = "canonical-branch-naming"\\n'
-                f'BRANCH_NAME_PATTERN = {ruleset.BRANCH_NAME_PATTERN!r}\\n'
-                "PY\\n",
+                "#!/usr/bin/env bash\n"
+                "python3 - \"$@\" <<'PY'\n"
+                'BRANCH_RULESET_NAME = "canonical-branch-naming"\n'
+                f'BRANCH_NAME_PATTERN = {ruleset.BRANCH_NAME_PATTERN!r}\n'
+                "PY\n",
                 encoding="utf-8",
             )
             completed = [
