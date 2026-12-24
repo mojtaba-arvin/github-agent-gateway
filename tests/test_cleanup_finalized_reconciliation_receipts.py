@@ -1,9 +1,15 @@
 import unittest
+from pathlib import Path
 
 from scripts.cleanup_finalized_reconciliation_receipts import LABEL, patch_for_issue
 
 
 class CleanupFinalizedReceiptsTests(unittest.TestCase):
+    def test_cleanup_workflow_declares_and_uses_gateway_request_id(self):
+        workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/cleanup-finalized-reconciliation-receipts.yml").read_text()
+        self.assertIn("run-name: Gateway finalized receipt cleanup / ${{ inputs.gateway_request_id }}", workflow)
+        self.assertIn("      gateway_request_id:", workflow)
+
     def test_removes_active_label_and_assignees_preserving_other_labels(self):
         issue = {
             "state": "closed",
