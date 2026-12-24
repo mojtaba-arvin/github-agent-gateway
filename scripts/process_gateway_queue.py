@@ -1194,7 +1194,7 @@ def parse_result(body:str)->dict[str,Any]|None:
     payload = extract_result_json(body)
     if not isinstance(payload, dict):
         payload = {}
-    mutation_match = re.search(r"(?m)^Mutation evidence:\\s*(\\[.*\\])\\s*$", body)
+    mutation_match = re.search(r"(?m)^Mutation evidence:\s*(\[.*\])\s*$", body)
     if mutation_match:
         try:
             mutation_evidence = json.loads(mutation_match.group(1))
