@@ -870,7 +870,7 @@ class GatewayQueueRecordTests(unittest.TestCase):
     def test_manual_review_recovery_is_fail_closed_and_never_reuses_request_id(self):
         guide=(Path(__file__).resolve().parents[1]/"docs/operator/user-guide.md").read_text(encoding="utf-8")
         self.assertIn("## Unconfirmed Gateway outcome receipts",guide)
-        self.assertIn("Do not redispatch",guide)
+        self.assertIn("Never redispatch",guide)
         self.assertIn("new request ID",guide)
         self.assertIn("does not reopen the Gateway receipt",guide)
         source=(Path(__file__).resolve().parents[1]/"scripts/process_gateway_queue.py").read_text(encoding="utf-8")
