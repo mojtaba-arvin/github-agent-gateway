@@ -2216,3 +2216,13 @@ class ReleaseWorkflowDocumentationConsistencyTests(unittest.TestCase):
         self.assertIn("Actions:write + Contents:write", gh008_row)
         self.assertIn("Administration:write", gh008_row)
 
+
+
+    def test_personal_ghcr_visibility_mutation_remains_unsupported_without_app_endpoint(self):
+        root = Path(__file__).resolve().parents[1]
+        capabilities = (root / "docs/product/capabilities.md").read_text(encoding="utf-8")
+        self.assertNotIn("rest.packages.container.visibility.update", OPERATIONS)
+        self.assertIn("Unsupported boundary: personal-account GHCR package visibility", capabilities)
+        self.assertIn("classic personal access token", capabilities)
+        self.assertIn("does not include a package-visibility update endpoint", capabilities)
+        self.assertIn("public visibility is irreversible", capabilities.lower())

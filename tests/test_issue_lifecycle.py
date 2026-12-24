@@ -65,6 +65,13 @@ class IssueLifecyclePolicyTests(unittest.TestCase):
         self.assertNotIn('assignees[]', workflow)
         self.assertIn('gateway-request', workflow)
 
+    def test_exact_already_dispatched_workflow_result_closes_as_completed(self):
+        # The executor emits this only after uniquely matching the prior target run.
+        self.assertEqual(close_reason_for_result("already_dispatched"), "completed")
+
+    def test_unmatched_workflow_dispatch_does_not_close(self):
+        self.assertIsNone(close_reason_for_result("dispatched_unmatched"))
+
     def test_only_success_closes_as_completed(self):
         self.assertEqual(close_reason_for_result("ok"), "completed")
         self.assertEqual(close_reason_for_result("success"), "completed")
@@ -408,7 +415,7 @@ class IssueLifecyclePolicyTests(unittest.TestCase):
         self.assertEqual(close_reason_for_result("dispatched"), "completed")
 
     def test_execution_failures_and_unmatched_dispatches_remain_open(self):
-        for status in ("error", "failed", "partial", "already_dispatched",
+        for status in ("error", "failed", "partial",
                        "dispatched_unmatched", "queued", "running", None, 7, {}):
             with self.subTest(status=status):
                 self.assertIsNone(close_reason_for_result(status))
