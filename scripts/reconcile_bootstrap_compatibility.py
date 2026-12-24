@@ -780,7 +780,7 @@ def update_api_contract(content: str, newest: dict[str, Any], compatibility: lis
     child = newest.get("gateway_child")
     if not isinstance(child, dict):
         raise ReconcileError("Verified Bootstrap release has no qualified Gateway child pin")
-    comment_pattern = r"# Immutable Bootstrap v[0-9.]+ release commit; its manifest pins functional source [0-9a-f]{40} and Gateway child v[0-9.]+ at [0-9a-f]{40}\\."
+    comment_pattern = r"# Immutable Bootstrap v[0-9.]+ release commit; its manifest pins functional source [0-9a-f]{40} and Gateway child v[0-9.]+ at [0-9a-f]{40}\."
     comment_replacement = (
         f"# Immutable Bootstrap v{newest['version']} release commit; its manifest pins functional source "
         f"{newest['functional_source_commit']} and Gateway child v{child['gateway_version']} at {child['gateway_ref']}."
@@ -837,7 +837,7 @@ def update_test_contract(content: str, newest: dict[str, Any], old_sha: str) -> 
     if updated == content and f'assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "{newest["release_commit"]}")' not in content:
         raise ReconcileError("Cannot update or verify the Template Update source assertion in contract tests")
     updated, independence_count = re.subn(
-        r"assertEqual\\(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT\\)",
+        r"assertEqual\(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT\)",
         "assertNotEqual(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT)",
         updated,
         count=1,
