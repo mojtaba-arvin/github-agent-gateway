@@ -638,7 +638,7 @@ jobs:
 
       - name: Mint a separate target-scoped Ruleset Administration token after PR gate success
         id: ruleset-admin-token
-        if: steps.initialization-pr-gate.outputs.verified == 'true'
+        if: steps.initialization-pr-gate.outputs.verified == 'true' && steps.initialization-pr-gate.outputs.enforcement_mode == 'RULESET'
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
         with:
           client-id: ${{ vars.GATEWAY_APP_ID }}
@@ -668,7 +668,9 @@ jobs:
           PR_GATE_VERIFIED: ${{ steps.initialization-pr-gate.outputs.verified || 'false' }}
           PR_GATE_STATUS: ${{ steps.initialization-pr-gate.outputs.status || 'BLOCKED' }}
           PR_GATE_REASON: ${{ steps.initialization-pr-gate.outputs.reason || steps.initialization-pr.outputs.prepare_error || 'INITIALIZATION_PR_GATE_NOT_VERIFIED' }}
+          ENFORCEMENT_MODE: ${{ steps.initialization-pr-gate.outputs.enforcement_mode || 'UNKNOWN' }}
           GATEWAY_RULESET_TOKEN: ${{ steps.ruleset-admin-token.outputs.token || '' }}
+          GATEWAY_INITIALIZATION_TOKEN: ${{ steps.app-token.outputs.token || '' }}
           BOOTSTRAP_RULESET_SOURCE_ROOT: bootstrap-ruleset-source
           TARGET_REPOSITORY: ${{ inputs.repository }}
           ACTOR_ID: ${{ inputs.actor_id }}
