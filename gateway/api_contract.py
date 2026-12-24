@@ -169,6 +169,9 @@ def release_workflow_idempotency_key(repository: str, params: dict[str, Any]) ->
         "workflow_path": params["workflow_path"],
         "artifact_name": params["artifact_name"],
     }
+    # Preserve pre-existing keys for the default tag input; bind explicit aliases.
+    if params.get("tag_input", "tag") != "tag":
+        payload["tag_input"] = params["tag_input"]
     canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     return "release-workflow-v1:" + hashlib.sha256(canonical).hexdigest()
 
@@ -256,7 +259,7 @@ OPERATIONS: dict[str, Operation] = {
     "rest.releases.asset_upload": Operation("GH-008", {"contents":"write"}, frozenset({"release_id","name","content_type","content_base64"}), high_risk=True),
     "rest.releases.asset_upload_from_artifact": Operation("GH-008", {"actions":"read","contents":"write"}, frozenset({"release_id","name","content_type","artifact_run_id","artifact_name","artifact_path","sha256"}), high_risk=True),
     "rest.releases.publish_bundle": Operation("GH-008", {"actions":"read","contents":"write"}, frozenset({"tag_name","target_sha","body","artifact_run_id","artifact_name","assets","idempotency_key"}), frozenset({"version_file","version_code_file","changelog_file","tag_prefix","tag_suffix","workflow_binding"}), high_risk=True),
-    "rest.releases.publish_from_workflow": Operation("GH-008", {"actions":"write","contents":"write"}, frozenset({"tag_name","target_sha","tag_message","body","workflow_path","artifact_name"}), frozenset({"idempotency_key","poll_timeout_seconds","version_file","version_code_file","changelog_file","tag_prefix","tag_suffix"}), high_risk=True),
+    "rest.releases.publish_from_workflow": Operation("GH-008", {"actions":"write","contents":"write"}, frozenset({"tag_name","target_sha","tag_message","body","workflow_path","artifact_name"}), frozenset({"idempotency_key","poll_timeout_seconds","version_file","version_code_file","changelog_file","tag_prefix","tag_suffix","tag_input"}), high_risk=True),
     "rest.check_runs.list": Operation("GH-009", {"checks":"read"}, frozenset({"sha"})),
     "rest.deployments.list": Operation("GH-010", {"deployments":"read"}, frozenset(), frozenset({"ref","environment","task"})),
     "rest.deployments.create": Operation("GH-010", {"deployments":"write"}, frozenset({"ref","environment","auto_merge","required_contexts"}), frozenset({"task","payload","description","transient_environment","production_environment"}), high_risk=True),
@@ -1411,6 +1414,13 @@ def parse_request(body: str) -> GatewayRequest:
             raise TaskError("workflow_path must be one exact workflow file under .github/workflows")
         if not isinstance(params.get("artifact_name"), str) or not params["artifact_name"] or len(params["artifact_name"]) > 128:
             raise TaskError("artifact_name must be a bounded non-empty artifact name")
+        tag_input = params.get("tag_input", "tag")
+        if (
+            not isinstance(tag_input, str)
+            or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,63}", tag_input)
+            or tag_input in {"gateway_request_id", "source_issue_number", "actor_id", "actor_login"}
+        ):
+            raise TaskError("tag_input must be one safe declared workflow input and cannot override Gateway correlation inputs")
         timeout = params.get("poll_timeout_seconds", 600)
         if type(timeout) is not int or not 60 <= timeout <= 900:
             raise TaskError("poll_timeout_seconds must be an integer between 60 and 900")
