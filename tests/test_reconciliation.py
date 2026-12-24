@@ -677,7 +677,7 @@ class ExactTerminalReconciliationTests(unittest.TestCase):
 
     def test_result_parser_preserves_inline_mutation_evidence_without_json_block(self):
         from scripts.process_gateway_queue import parse_result
-        body = "\\n".join([
+        body = "\n".join([
             "gateway-result:v1", "",
             "Request: release-request-1",
             "Request digest: " + "f" * 64,
