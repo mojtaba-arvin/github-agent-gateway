@@ -972,7 +972,7 @@ def apply_terminal_issue_policy(token: str, gateway_repository: str, issue: dict
     return "closed_cancelled"
 
 
-def target_unavailable_requires_review(comment: dict[str, Any], now: datetime | None = None) -> bool:
+def target_unavailable_requires_finalization(comment: dict[str, Any], now: datetime | None = None) -> bool:
     """Move an unobservable target run to manual review after 60 minutes."""
     created_at = comment.get("created_at")
     if not isinstance(created_at, str):
@@ -987,7 +987,7 @@ def target_unavailable_requires_review(comment: dict[str, Any], now: datetime | 
     return (current - created).total_seconds() >= 3600
 
 
-def apply_unavailable_manual_review(token: str, gateway_repository: str, issue: dict[str, Any]) -> str:
+def finalize_unavailable_target_receipt(token: str, gateway_repository: str, issue: dict[str, Any]) -> str:
     """Finalize the Gateway dispatch receipt when the target run cannot be observed.
 
     The target run's availability is not a reason to leave a Gateway Issue open.
@@ -1092,7 +1092,7 @@ def observe_command(record: dict[str, Any], gateway_repository: str) -> None:
             remove_issue_label(gateway_token, owner, name, issue["number"], "gateway-target-run")
             disposition = "stale_index_removed"
         else:
-            disposition = apply_unavailable_manual_review(gateway_token, gateway_repository, issue)
+            disposition = finalize_unavailable_target_receipt(gateway_token, gateway_repository, issue)
         summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
         if summary_path:
             with open(summary_path, "a", encoding="utf-8") as handle:
@@ -1131,8 +1131,8 @@ def observe_command(record: dict[str, Any], gateway_repository: str) -> None:
     if status in {"target_succeeded", "target_failed", "target_cancelled"}:
         update_gateway_result_target_outcome(gateway_token, gateway_repository, validated["issue_number"], validated, status, conclusion)
         disposition = apply_terminal_issue_policy(gateway_token, gateway_repository, issue, status)
-    elif status == "target_unavailable" and target_unavailable_requires_review(comment):
-        disposition = apply_unavailable_manual_review(gateway_token, gateway_repository, issue)
+    elif status == "target_unavailable" and target_unavailable_requires_finalization(comment):
+        disposition = finalize_unavailable_target_receipt(gateway_token, gateway_repository, issue)
     else:
         disposition = "active"
     if status in {"target_succeeded", "target_failed", "target_cancelled"}:
