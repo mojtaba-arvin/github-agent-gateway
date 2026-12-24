@@ -254,7 +254,7 @@ class BootstrapConsumerRolloutTests(unittest.TestCase):
                 }},
                 target_token="token",
                 source_commit=source,
-                update_policy={"enabled": True, "auto_merge": "never"},
+                update_policy=rollout.LEGACY_DEFAULT_UPDATE_POLICY,
             )
         self.assertEqual(result["outcome"], "pull_request_ready")
         self.assertEqual(api.call_count, 2)
@@ -333,6 +333,8 @@ class BootstrapConsumerRolloutTests(unittest.TestCase):
         runner = (rollout.ROOT / "scripts/run_bootstrap_consumer_rollout.py").read_text(encoding="utf-8")
         self.assertIn('{"repository_ids": [repository_id], "permissions": permissions}', runner)
         self.assertIn("Never log repository names", runner)
+        self.assertIn('update_policy=consumer.get("update_policy") or LEGACY_DEFAULT_UPDATE_POLICY', runner)
+        self.assertEqual(rollout.LEGACY_DEFAULT_UPDATE_POLICY["auto_merge"], "never")
 
     def test_write_token_permissions_match_registered_template_update_apply_contract(self):
         request = rollout._request(

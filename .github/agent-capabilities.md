@@ -166,3 +166,10 @@ The Gateway Issue Inbox is not a native ChatGPT tool or MCP endpoint. ChatGPT us
 - **Read-back:** independently fetch repository metadata and the requested branch ref; require the new default and target SHA to match exactly. A stale precondition returns a structured error without mutation.
 - **Boundary:** no PAT, direct API fallback, branch deletion, force-push, protection bypass, or unrelated settings update.
 
+
+
+## Bootstrap consumer rollout policy
+
+- The scheduled reconciler remains the manifest-enrollment source of truth; no separate human scope-expansion gate is required for repositories already enrolled by the configured App and valid manifest.
+- Schema-v1 legacy migrations default to `auto_merge=never`; a valid explicit destination policy may opt in. Schema-v2 retains `DEFAULT_UPDATE_POLICY`.
+- Required checks and exact Preview/Apply binding remain mandatory for both paths. See [Bootstrap consumer rollout policy](../docs/operations/bootstrap-consumer-rollout.md).

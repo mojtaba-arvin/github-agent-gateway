@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT))
 
-from discover_bootstrap_consumers import DEFAULT_UPDATE_POLICY, GitHub as InventoryGitHub, discover
+from discover_bootstrap_consumers import DEFAULT_UPDATE_POLICY, LEGACY_DEFAULT_UPDATE_POLICY, GitHub as InventoryGitHub, discover
 from classify_bootstrap_release_impact import classify_latest
 from reconcile_bootstrap_compatibility import GitHub as ReleaseGitHub, ReconcileError
 from gateway.api_contract import (
@@ -684,6 +684,7 @@ def run() -> int:
                         lifecycle_payload,
                         target_token=write_token,
                         source_commit=BOOTSTRAP_SOURCE_COMMIT,
+                        update_policy=consumer.get("update_policy") or LEGACY_DEFAULT_UPDATE_POLICY,
                     )
                     if lifecycle["outcome"] == "merged":
                         counts["legacy_merged"] += 1
