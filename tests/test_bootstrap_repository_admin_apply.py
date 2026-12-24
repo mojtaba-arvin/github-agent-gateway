@@ -39,7 +39,8 @@ def expected_ruleset():
 class FakeClient:
     def __init__(self, *, branch="feat/issue-77", permission="admin", check_status="completed",
                  check_conclusion="success", app_id=ruleset.TRUSTED_PR_GATE_APP_ID,
-                 app_slug=ruleset.TRUSTED_PR_GATE_APP_SLUG, existing=None, readback=None):
+                 app_slug=ruleset.TRUSTED_PR_GATE_APP_SLUG, existing=None, readback=None,
+                 owner_type="Organization", owner_login="example-org"):
         self.branch = branch
         self.permission = permission
         self.check_status = check_status
@@ -48,6 +49,8 @@ class FakeClient:
         self.app_slug = app_slug
         self.existing = existing or []
         self.readback = readback
+        self.owner_type = owner_type
+        self.owner_login = owner_login
         self.source_contents = {}
         self.calls = []
         self.mutation_evidence = []
@@ -56,7 +59,14 @@ class FakeClient:
     def get(self, path):
         self.calls.append(("GET", path))
         if path == f"/repos/{REPOSITORY}":
-            return {"id": REPOSITORY_ID, "full_name": REPOSITORY, "default_branch": "main"}
+            return {
+                "id": REPOSITORY_ID,
+                "full_name": REPOSITORY,
+                "default_branch": "main",
+                "owner": {"login": self.owner_login, "type": self.owner_type},
+            }
+        if path == "/orgs/example-org":
+            return {"plan": {"name": "enterprise"}}
         if path == f"/repos/{REPOSITORY}/collaborators/{ACTOR_LOGIN}/permission":
             return {
                 "user": {"id": ACTOR_ID, "login": ACTOR_LOGIN},
@@ -231,7 +241,7 @@ class BootstrapRepositoryAdminApplyTests(unittest.TestCase):
                 self.assertIsNone(__import__("re").fullmatch(ruleset.BRANCH_NAME_PATTERN, name))
 
     def test_personal_account_fallback_verifies_exact_post_create_guard_files_without_writes(self):
-        client = FakeClient()
+        client = FakeClient(owner_type="User", owner_login="alice")
         files = {
             ".github/workflows/branch-name-enforcement.yml": b"name: Branch name enforcement\non: create\n",
             "scripts/enforce_branch_name.py": b"def valid_branch_name(name): return name == 'main'\n",
