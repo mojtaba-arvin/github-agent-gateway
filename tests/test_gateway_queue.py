@@ -2123,11 +2123,13 @@ class PreviewAdmissionLifecycleTests(unittest.TestCase):
 
     def test_preview_closes_deterministic_rejections_and_indexes_uncertain_results(self):
         workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/gateway-inbox-preview.yml").read_text(encoding="utf-8")
-        self.assertIn("DUPLICATE_VALIDATION_INCOMPLETE|DUPLICATE_VALIDATION_LIMIT_EXCEEDED", workflow)
+        self.assertIn("ERROR_STAGE", workflow)
         self.assertIn("state_reason=not_planned", workflow)
-        self.assertIn("gateway-manual-review", workflow)
+        self.assertIn("gateway-result-unconfirmed", workflow)
+        self.assertNotIn("name=gateway-manual-review", workflow)
         self.assertIn("gateway-inbox:v1", workflow)
         self.assertIn("retry_authorized", workflow)
+        self.assertIn("steps.enqueue.outputs.queued != 'true'", workflow)
 
 
 class AsynchronousApplyDispatchTests(unittest.TestCase):
