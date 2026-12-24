@@ -926,7 +926,7 @@ def add_issue_label(token: str, owner: str, name: str, issue_number: int, label:
 
 def close_issue_completed(token: str, owner: str, name: str, issue_number: int) -> None:
     request(token, "PATCH", f"/repos/{owner}/{name}/issues/{issue_number}", {
-        "state": "closed", "state_reason": "completed",
+        "state": "closed", "state_reason": "completed", "assignees": [],
     })
     observed, _ = request(token, "GET", f"/repos/{owner}/{name}/issues/{issue_number}")
     if not isinstance(observed, dict) or observed.get("state") != "closed" or observed.get("state_reason") != "completed":
@@ -945,7 +945,7 @@ def close_gateway_receipt_keep_target_observer_index(token: str, gateway_reposit
 
 def close_issue_not_planned(token: str, owner: str, name: str, issue_number: int) -> None:
     request(token, "PATCH", f"/repos/{owner}/{name}/issues/{issue_number}", {
-        "state": "closed", "state_reason": "not_planned",
+        "state": "closed", "state_reason": "not_planned", "assignees": [],
     })
     observed, _ = request(token, "GET", f"/repos/{owner}/{name}/issues/{issue_number}")
     if not isinstance(observed, dict) or observed.get("state") != "closed" or observed.get("state_reason") != "not_planned":
