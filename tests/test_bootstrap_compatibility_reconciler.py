@@ -256,7 +256,7 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
         self.assertEqual(assertion_count, 1)
         files["tests/test_bootstrap_adoption_contract.py"] = contract_test
         files["tests/test_gateway_queue.py"], queue_count = re.subn(
-            r'(\\?"source_commit\\?"\\s*:\\s*\\?")[0-9a-f]{40}(\\?")',
+            r'(\\?"source_commit\\?"\s*:\s*\\?")[0-9a-f]{40}(\\?")',
             rf'\g<1>{old_primary}\g<2>',
             files["tests/test_gateway_queue.py"],
             count=1,
