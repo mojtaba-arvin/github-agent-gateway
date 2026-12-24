@@ -40,7 +40,7 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
         apply = capability["parameters"]["apply"]
         self.assertEqual(apply["permissions"], {
             "contents": "write", "workflows": "write", "issues": "write",
-            "pull_requests": "write", "administration": "read", "checks": "read",
+            "pull_requests": "write", "checks": "read",
         })
         enforcement = apply["branch_enforcement"]
         self.assertEqual(enforcement["bootstrap_policy_source"]["commit"], "7851d6633de8749b8567cd02bcc12e2fa36025fd")
@@ -58,7 +58,7 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
             "idempotency_key":"adoption-run-0001"}))
         self.assertEqual(req.permissions,{
             "contents":"write","workflows":"write","issues":"write","pull_requests":"write",
-            "administration":"read","checks":"read",
+            "checks":"read",
         })
         self.assertTrue(req.spec.high_risk)
 
