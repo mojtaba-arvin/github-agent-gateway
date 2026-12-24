@@ -93,7 +93,7 @@ class BootstrapSelfAdoptionExecutorTests(unittest.TestCase):
 
     def test_engine_checkout_pin_is_separate_from_prior_release_source(self):
         self.assertEqual(BOOTSTRAP_SELF_ADOPTION_ENGINE_COMMIT, "222f4cfe13f1a578d95fa112c4ba5ab5efca501a")
-        self.assertEqual(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, "92b040156a49e87f9dce5b8cb03bfb64d4ae9659")
+        self.assertEqual(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, "7851d6633de8749b8567cd02bcc12e2fa36025fd")
         self.assertNotEqual(BOOTSTRAP_SELF_ADOPTION_ENGINE_COMMIT, BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT)
 
     def test_preview_injects_app_client_and_never_requests_apply(self):
