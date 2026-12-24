@@ -54,21 +54,43 @@ def manifest(name, *, schema=2):
         "schema_version": 2,
         "repository": name,
         "default_branch": "main",
+        "profile": "standard-agent",
+        "creation": {},
+        "bootstrap": {},
         "gateway": {
             "repository": GATEWAY,
             "repository_id": GATEWAY_ID,
             "app_id": APP_ID,
             "visibility": "public",
+            "commit": "b" * 40,
+            "skill_version": "0.3.3",
         },
+        "identity": {},
         "desired_state": {
             "components": {
                 "github-repository-bootstrap": {
+                    "repository": "mojtaba-arvin/github-repository-bootstrap",
                     "version": "1.0.3",
                     "channel": "stable",
                     "commit": COMMIT,
-                }
-            }
+                    "contracts": {},
+                },
+                "github-agent-gateway": {
+                    "repository": GATEWAY,
+                    "version": "0.3.3",
+                    "channel": "stable",
+                    "commit": "b" * 40,
+                    "contracts": {},
+                },
+            },
+            "managed_paths": {},
         },
+        "observed_state": {},
+        "applied_state": {},
+        "migration_state": {},
+        "verification": {},
+        "template_provenance": {},
+        "template_distribution": {},
     }
 
 
@@ -86,6 +108,7 @@ class BootstrapConsumerDiscoveryTests(unittest.TestCase):
             gateway_repository=GATEWAY,
             gateway_repository_id=GATEWAY_ID,
             app_id=APP_ID,
+            repository_id=9,
         )
         self.assertEqual(value["bootstrap_version"], "1.0.3")
         self.assertFalse(value["migration_required"])
@@ -127,6 +150,7 @@ class BootstrapConsumerDiscoveryTests(unittest.TestCase):
                 gateway_repository=GATEWAY,
                 gateway_repository_id=GATEWAY_ID,
                 app_id=APP_ID,
+                repository_id=9,
             ))
 
     def test_installation_pagination_requires_exact_complete_inventory(self):
