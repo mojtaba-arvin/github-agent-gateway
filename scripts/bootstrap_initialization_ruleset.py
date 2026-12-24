@@ -38,15 +38,24 @@ def _read_json(path: str) -> dict[str, Any]:
 def prepare() -> int:
     request_text = Path(os.environ.get("REQUEST_FILE", "gateway-request.txt")).read_text(encoding="utf-8")
     result = _read_json(os.environ.get("RESULT_FILE", "gateway-result.json"))
+    expected_operation = os.environ.get("REQUEST_OPERATION", "")
+    expected_mode = os.environ.get("BOOTSTRAP_MODE", "")
+    expected_apply = expected_operation == "bootstrap.adoption" and expected_mode == "apply"
     try:
-        request_body = request_text.split("\n", 1)[1] if request_text.startswith("gateway-request:v1") else request_text
+        request_body = request_text.split("\\n", 1)[1] if request_text.startswith("gateway-request:v1") else request_text
         request = json.loads(request_body)
-    except Exception as exc:
-        _write_outputs({"required": "false", "prepare_error": "REQUEST_PARSE_FAILED"})
+    except Exception:
+        _write_outputs({
+            "required": "true" if expected_apply else "false",
+            "prepare_error": "REQUEST_PARSE_FAILED",
+        })
         return 0
     params = request.get("params") if isinstance(request.get("params"), dict) else {}
     if request.get("operation") != "bootstrap.adoption" or params.get("operation") != "apply":
-        _write_outputs({"required": "false"})
+        if expected_apply:
+            _write_outputs({"required": "true", "prepare_error": "REQUEST_OPERATION_MISMATCH"})
+        else:
+            _write_outputs({"required": "false"})
         return 0
     data = result.get("data") if isinstance(result.get("data"), dict) else {}
     adoption_status = data.get("adoption_status")
