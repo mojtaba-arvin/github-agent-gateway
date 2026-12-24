@@ -268,7 +268,7 @@ class BootstrapReleaseImpactTests(unittest.TestCase):
 
     def test_additive_update_policy_schema_migration_is_registered_and_path_bound(self):
         old_schema = b'{"schema_version":2,"properties":{}}'
-        new_schema = b'{"schema_version":2,"properties":{"update_policy":{}}}'
+        new_schema = b'{"schema_version":2,"properties":{"update_policy":{"$ref":"#/$defs/update_policy"}},"$defs":{"update_policy":{"type":"object","properties":{"enabled":{"type":"boolean"}}}}}'
         baseline = release_fixture(
             "1.0.3",
             files={"bootstrap-manifest.schema.json": old_schema},
@@ -303,6 +303,122 @@ class BootstrapReleaseImpactTests(unittest.TestCase):
         self.assertFalse(result["blocked"])
         self.assertIn("update-policy-v1", result["migration_ids"])
         self.assertEqual(result["diagnostics"], [])
+
+    def test_update_policy_schema_migration_rejects_breaking_schema_changes(self):
+        old_document = {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+                "schema_version": {"const": 2},
+                "repository": {"type": "string", "maxLength": 128},
+            },
+            "required": ["schema_version", "repository"],
+        }
+        old_schema = json.dumps(old_document, sort_keys=True).encode("utf-8")
+        safe_document = copy.deepcopy(old_document)
+        safe_document["properties"]["update_policy"] = {"$ref": "#/$defs/update_policy"}
+        safe_document["$defs"] = {
+            "update_policy": {
+                "type": "object",
+                "properties": {"enabled": {"type": "boolean"}},
+            }
+        }
+        breaking = []
+        required = copy.deepcopy(safe_document)
+        required["required"].append("update_policy")
+        breaking.append(("required addition", required))
+        removed = copy.deepcopy(safe_document)
+        del removed["properties"]["repository"]
+        breaking.append(("property removal", removed))
+        changed_type = copy.deepcopy(safe_document)
+        changed_type["properties"]["repository"]["type"] = "integer"
+        breaking.append(("existing property change", changed_type))
+        changed_version = copy.deepcopy(safe_document)
+        changed_version["properties"]["schema_version"]["const"] = 3
+        breaking.append(("schema version change", changed_version))
+        tightened = copy.deepcopy(safe_document)
+        tightened["properties"]["repository"]["maxLength"] = 64
+        breaking.append(("tightened constraint", tightened))
+
+        for label, document in breaking:
+            with self.subTest(change=label):
+                target_schema = json.dumps(document, sort_keys=True).encode("utf-8")
+                baseline = release_fixture(
+                    "1.0.3",
+                    files={"bootstrap-manifest.schema.json": old_schema},
+                    managed_paths={
+                        "bootstrap-manifest.schema.json": {
+                            "owner": "bootstrap-managed",
+                            "source_path": "bootstrap-manifest.schema.json",
+                        }
+                    },
+                )
+                target = release_fixture(
+                    "1.0.5",
+                    files={
+                        "bootstrap-manifest.schema.json": target_schema,
+                        "migration-bases/bootstrap-manifest-schema-v2.json": old_schema,
+                    },
+                    managed_paths={
+                        "bootstrap-manifest.schema.json": {
+                            "owner": "bootstrap-managed",
+                            "source_path": "bootstrap-manifest.schema.json",
+                            "reconciliation": {
+                                "version": 1,
+                                "migration_id": "update-policy-v1",
+                                "base_source_path": "migration-bases/bootstrap-manifest-schema-v2.json",
+                                "base_sha256": digest(old_schema),
+                            },
+                        }
+                    },
+                )
+                result = reconciler.classify_release_impact(baseline, target)
+                self.assertEqual(result["classification"], "INCOMPATIBLE_UNSAFE")
+                self.assertTrue(result["blocked"])
+                self.assertIn(
+                    "UPDATE_POLICY_SCHEMA_NOT_ADDITIVE_OPTIONAL",
+                    {item["code"] for item in result["diagnostics"]},
+                )
+
+    def test_update_policy_migration_base_must_equal_the_previous_schema(self):
+        old_schema = b'{"schema_version":2,"properties":{}}'
+        new_schema = b'{"schema_version":2,"properties":{"update_policy":{}}}'
+        wrong_base = b'{"schema_version":2,"properties":{"other":{}}}'
+        baseline = release_fixture(
+            "1.0.3",
+            files={"bootstrap-manifest.schema.json": old_schema},
+            managed_paths={
+                "bootstrap-manifest.schema.json": {
+                    "owner": "bootstrap-managed",
+                    "source_path": "bootstrap-manifest.schema.json",
+                }
+            },
+        )
+        target = release_fixture(
+            "1.0.5",
+            files={
+                "bootstrap-manifest.schema.json": new_schema,
+                "migration-bases/bootstrap-manifest-schema-v2.json": wrong_base,
+            },
+            managed_paths={
+                "bootstrap-manifest.schema.json": {
+                    "owner": "bootstrap-managed",
+                    "source_path": "bootstrap-manifest.schema.json",
+                    "reconciliation": {
+                        "version": 1,
+                        "migration_id": "update-policy-v1",
+                        "base_source_path": "migration-bases/bootstrap-manifest-schema-v2.json",
+                        "base_sha256": digest(wrong_base),
+                    },
+                }
+            },
+        )
+        result = reconciler.classify_release_impact(baseline, target)
+        self.assertEqual(result["classification"], "INCOMPATIBLE_UNSAFE")
+        self.assertIn(
+            "UPDATE_POLICY_SCHEMA_NOT_ADDITIVE_OPTIONAL",
+            {item["code"] for item in result["diagnostics"]},
+        )
 
     def test_update_policy_schema_migration_requires_exact_path_bound_base(self):
         old_schema = b'{"schema_version":2,"properties":{}}'
