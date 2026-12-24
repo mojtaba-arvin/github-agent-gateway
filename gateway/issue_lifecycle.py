@@ -106,11 +106,19 @@ def close_reason_for_result(status: object, result: object = None) -> str | None
         return None
     if adoption_status == "STALE_DESTINATION":
         return "not_planned"
-    if data.get("template_update_mode") != "preview":
-        return None
-    if adoption_status == "BLOCKED":
-        return "completed"
-    if adoption_status == "TEMPLATE_UPDATE_PREVIEW_FAILED" and data.get("retryable") is False:
+    if data.get("template_update_mode") == "preview":
+        if adoption_status == "BLOCKED":
+            return "completed"
+        if adoption_status == "TEMPLATE_UPDATE_PREVIEW_FAILED" and data.get("retryable") is False:
+            return "completed"
+    if (
+        data.get("stage") == "bootstrap_preview"
+        and adoption_status == "PREVIEW_FAILED"
+        and data.get("retryable") is False
+    ):
+        # Initial-adoption Preview is read-only. An explicit no-write result
+        # makes a non-retryable adapter failure terminal for the request
+        # tracker; it does not mean adoption succeeded.
         return "completed"
     return None
 

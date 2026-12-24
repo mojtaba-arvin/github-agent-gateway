@@ -966,6 +966,7 @@ def execute(
             "retryable": exc.retryable,
             "summary": exc.summary,
             "source_commit": source_commit,
+            "no_writes": True,
             "writes_performed": False,
         })
     except Exception as exc:
@@ -978,6 +979,7 @@ def execute(
             "retryable": failure.retryable,
             "summary": failure.summary,
             "source_commit": source_commit,
+            "no_writes": True,
             "writes_performed": False,
         })
 
@@ -1014,6 +1016,7 @@ def execute(
             "summary": failure.summary,
             "preview": _compact_preview(preview),
             "source_commit": source_commit,
+            "no_writes": True,
             "writes_performed": False,
         })
 
