@@ -300,7 +300,7 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn("GATEWAY_CHILD_APP_TOKEN: ${{ steps.child-app-token.outputs.token }}", execute)
 
     def test_self_adoption_skips_gateway_child_token_and_installation_check(self):
-        child = self.apply.split("Mint a separate read-only target-scoped App token for Gateway Child",1)[1].split("Check out the exact public Bootstrap source commit",1)[0]
+        child = self.apply.split("Mint a separate read-only target-scoped App token for Gateway Child",1)[1].split("Check out the exact public Bootstrap engine/source commit",1)[0]
         self.assertIn("steps.validate-request.outputs.operation == 'bootstrap.adoption'", child)
         self.assertNotIn("inputs.operation == 'bootstrap.self_adoption'", child)
         execute = self.apply.split("Execute only the registered GitHub API operation",1)[1].split("Publish the sanitized result",1)[0]
@@ -311,7 +311,7 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn("PARENT_INSTALLATION_ID: ${{ steps.app-token.outputs.installation-id }}", self.apply)
         self.assertIn("CHILD_INSTALLATION_ID: ${{ steps.child-app-token.outputs.installation-id }}", self.apply)
         self.assertIn("GATEWAY_CHILD_INSTALLATION_MISMATCH", self.apply)
-        verification = self.apply.split("Verify Parent and Child tokens share the target installation", 1)[1].split("Check out the exact public Bootstrap source commit", 1)[0]
+        verification = self.apply.split("Verify Parent and Child tokens share the target installation", 1)[1].split("Check out the exact public Bootstrap engine/source commit", 1)[0]
         self.assertIn("tr -d '[:space:]'", verification)
         self.assertIn('[[ "$parent_installation_id" =~ ^[0-9]+$ ]]', verification)
         self.assertIn('[[ "$child_installation_id" =~ ^[0-9]+$ ]]', verification)
@@ -502,7 +502,7 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn("IDEMPOTENCY_KEY: ${{ steps.request.outputs.idempotency_key }}",self.preview)
 
     def test_bootstrap_adoption_checks_out_only_the_gateway_approved_source(self):
-        checkout=self.apply.split("Check out the exact public Bootstrap source commit",1)[1].split("Execute only the registered GitHub API operation",1)[0]
+        checkout=self.apply.split("Check out the exact public Bootstrap engine/source commit",1)[1].split("Execute only the registered GitHub API operation",1)[0]
         self.assertIn("repository: mojtaba-arvin/github-repository-bootstrap",checkout)
         self.assertIn("ref: ${{ steps.bootstrap-source-ref.outputs.ref }}",checkout)
         self.assertIn("fetch-depth: 0",checkout)
