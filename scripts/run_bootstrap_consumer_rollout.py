@@ -20,15 +20,16 @@ sys.path.insert(0, str(ROOT))
 from discover_bootstrap_consumers import GitHub as InventoryGitHub, discover
 from classify_bootstrap_release_impact import classify_latest
 from reconcile_bootstrap_compatibility import GitHub as ReleaseGitHub, ReconcileError
-from gateway.api_contract import BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS, parse_request
-from gateway import bootstrap_template_update
+from gateway.api_contract import (
+    BOOTSTRAP_SOURCE_COMMIT,
+    BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS,
+    parse_request,
+    required_permissions_for_request,
+)
+from gateway import bootstrap_adoption, bootstrap_template_update
 
 API = "https://api.github.com"
-READ_PERMISSIONS = {"metadata": "read", "contents": "read"}
-WRITE_PERMISSIONS = {
-    "metadata": "read", "contents": "write", "workflows": "write",
-    "issues": "write", "pull_requests": "write",
-}
+CHILD_READ_PERMISSIONS = {"metadata": "read", "contents": "read"}
 
 
 class RolloutError(RuntimeError):
@@ -140,16 +141,66 @@ def _request(repository: str, request_id: str, source_commit: str, mode: str,
         raise RolloutError("SYNTHETIC_GATEWAY_REQUEST_REJECTED") from error
 
 
+def _legacy_request(repository: str, request_id: str, mode: str,
+                    binding: dict[str, Any] | None = None):
+    params: dict[str, Any] = {
+        "contract_version": 1,
+        "operation": mode,
+        "source_commit": BOOTSTRAP_SOURCE_COMMIT,
+        "profile": "standard-agent",
+    }
+    if binding:
+        params.update(binding)
+    body = "gateway-request:v1\n" + json.dumps({
+        "schema_version": 1,
+        "request_id": request_id,
+        "operation": "bootstrap.adoption",
+        "target": {"repository": repository},
+        "params": params,
+    }, sort_keys=True, separators=(",", ":"))
+    try:
+        return parse_request(body)
+    except Exception as error:
+        raise RolloutError("SYNTHETIC_LEGACY_ADOPTION_REQUEST_REJECTED") from error
+
+
+def _legacy_idempotency_key(repository: str, base_sha: str, plan_digest: str) -> str:
+    import hashlib
+    payload = "\n".join((repository.casefold(), BOOTSTRAP_SOURCE_COMMIT, base_sha, plan_digest))
+    return "bootstrap-adoption-v1:" + hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def _target_permissions(request: Any) -> dict[str, str]:
+    return {"metadata": "read", **required_permissions_for_request(request)}
+
+
+def _legacy_apply_result_disposition(applied: dict[str, Any]) -> str:
+    data = applied.get("data")
+    if applied.get("status") != "ok" or not isinstance(data, dict):
+        return "failed"
+    result = data.get("apply_result")
+    status = data.get("adoption_status")
+    pull_number = result.get("pull_request_number") if isinstance(result, dict) else None
+    if data.get("read_back_verified") is not True or type(pull_number) is not int or pull_number <= 0:
+        return "failed"
+    if status == "PULL_REQUEST_CREATED":
+        return "updated"
+    if status == "EXISTING_PR":
+        return "no_change"
+    return "failed"
+
+
 def _execute(request: Any, *, target_token: str, child_token: str, gateway_token: str,
              app_id: int, installation_id: int, repository_id: int,
-             source_root: str, actor_id: str, actor_login: str) -> dict[str, Any]:
+             source_root: str, actor_id: str, actor_login: str,
+             adapter: Any = bootstrap_template_update.execute) -> dict[str, Any]:
     os.environ["GH_APP_TOKEN"] = target_token
     os.environ["GH_TOKEN"] = target_token
     os.environ["GATEWAY_CHILD_APP_TOKEN"] = child_token
     os.environ["GATEWAY_ACTOR_ID"] = actor_id
     os.environ["GATEWAY_ACTOR_LOGIN"] = actor_login
     os.environ["BOOTSTRAP_SOURCE_ROOT"] = source_root
-    result = bootstrap_template_update.execute(
+    result = adapter(
         request,
         target_app_token=target_token,
         child_app_token=child_token,
