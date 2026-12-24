@@ -25,7 +25,7 @@ The result was an audit record whose queue state could disagree with the actual 
 - The latest valid workflow-authored `gateway-queue:v1` comment is the authoritative queue state.
 - The `gateway-request` label is only a discovery index; it is not proof of acceptance or execution.
 - Scan both open and closed labeled Issues. Terminal Apply results can close their source Issue before the next queue scan.
-- Keep the scan bounded and paginated. Remove the admission label after a terminal result is reconciled to `completed` or `failed`. A `manual_review` record receives the separate `gateway-manual-review` label and is removed from the admission index only after that review index is persisted.
+- Keep the scan bounded and paginated. Remove the admission label after a terminal result is reconciled to `completed` or `failed`. Legacy `manual_review` records are migrated to closed unconfirmed receipts; new requests never use an open manual-review label.
 
 ### 2. Reconcile terminal results before evaluating leases or retry eligibility
 
@@ -46,9 +46,9 @@ A result comment on another Issue, a different request ID, or a request whose bo
 | `error` / `failed` with an authenticated GH-021 Preview result proving `template_update_mode=preview`, `no_writes=true`, and `writes_performed=false`, with `adoption_status=BLOCKED` or a non-retryable `TEMPLATE_UPDATE_PREVIEW_FAILED` | `failed` queue outcome; close only the request tracker as `completed` after result publication | Never |
 | Other `error` or `failed` | `failed` | Never |
 | `dispatched` | `completed` and close the Gateway request Issue after result publication/reconciliation | Never; target execution has a separate lifecycle and is not part of Gateway completion |
-| `dispatched_unmatched` or `already_dispatched` | `manual_review` | Never; exact target run correlation is missing or ambiguous |
-| `partial` | `manual_review` | Never |
-| Conflicting terminal result comments | `manual_review` | Never |
+| `dispatched_unmatched` or `already_dispatched` | `failed` / closed `not_planned` with `gateway-result-unconfirmed` | Never; exact target run correlation is missing or ambiguous |
+| `partial` | `failed` / closed `not_planned` with `gateway-result-unconfirmed` | Never |
+| Conflicting terminal result comments | `failed` / closed `not_planned` with `gateway-result-unconfirmed` | Never |
 
 The queue records the Apply status, result comment ID/URL, workflow run URL, and publication timestamp. A terminal result is not rewritten into success merely because the enclosing GitHub Actions run completed successfully. A `dispatched` result means only that a target run was accepted and uniquely correlated. That exact correlation completes Gateway delivery and closes the Gateway request Issue; it makes no claim about target workflow success. Target run status/conclusion, target PR/Issue state, tests, and product acceptance never delay or reopen the Gateway request Issue.
 
@@ -75,7 +75,7 @@ When a lease expires:
 - Reconciliation is safe to run repeatedly. Re-reading the same result cannot create another Apply.
 - Conflicting result statuses fail closed to `manual_review`.
 - Queue decisions log only sanitized Issue numbers, state transitions, and result/run references; no request payloads or credentials.
-- A queue marker remains the audit record even after its discovery label is removed. `manual_review` remains discoverable through `gateway-manual-review` until it converges to `completed` or `failed`.
+- A queue marker remains the audit record even after its discovery label is removed. `gateway-result-unconfirmed` remains on the closed source Issue as a searchable audit classification; it does not schedule or authorize work.
 - If the control-plane API cannot persist a marker transition or remove a label, the workflow reports the failure and leaves the record recoverable on a later scan.
 
 ## State model
@@ -96,7 +96,7 @@ validated request
       +---- expired lease + no verifiable result ------> manual_review
 ```
 
-A `manual_review` record may still converge to a terminal state if a matching, digest-validated result is later published. It is never automatically re-dispatched.
+Legacy `manual_review` records may be diagnosed once during migration. After the diagnostic result is recorded, the source Issue is closed and is never automatically re-dispatched.
 
 ## Acceptance and verification
 
