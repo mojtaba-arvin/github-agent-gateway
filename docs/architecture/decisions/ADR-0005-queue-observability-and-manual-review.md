@@ -1,4 +1,4 @@
-# ADR-0005: Measure queue scan cost and preserve operator review visibility
+# ADR-0005: Measure queue scan cost and preserve unresolved outcome auditability
 
 - Status: Accepted
 - Date: 2026-12-11
