@@ -347,7 +347,7 @@ jobs:
           else
             GUIDANCE='The Gateway outcome is unconfirmed. This receipt will be closed without replay; do not retry this mutation. Any later request requires independent evidence review and a new request_id.'
           fi
-          body=$(printf 'gateway-preview:v1\\n\\nStatus: REJECTED\\nstage: %s\\nfield: %s\\ncode: %s\\nmessage: %s\\n\\n%s' "$ERROR_STAGE" "$ERROR_FIELD" "$ERROR_CODE" "$ERROR_MESSAGE" "$GUIDANCE")
+          body=$(printf 'gateway-preview:v1\n\nStatus: REJECTED\nstage: %s\nfield: %s\ncode: %s\nmessage: %s\n\n%s' "$ERROR_STAGE" "$ERROR_FIELD" "$ERROR_CODE" "$ERROR_MESSAGE" "$GUIDANCE")
           gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -f body="$body"
           if [ "$ERROR_STAGE" = "request_validation" ]; then
             gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER" -f state=closed -f state_reason=not_planned >/dev/null
@@ -373,12 +373,12 @@ jobs:
                 "observed_at": datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
             }
             Path("gateway-inbox-diagnosis.txt").write_text(
-                "gateway-inbox:v1\\n" + json.dumps(record, sort_keys=True, indent=2),
+                "gateway-inbox:v1\n" + json.dumps(record, sort_keys=True, indent=2),
                 encoding="utf-8",
             )
             PY
             gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -F body="$(cat gateway-inbox-diagnosis.txt)"
-              gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER" -f state=closed -f state_reason=not_planned >/dev/null
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER" -f state=closed -f state_reason=not_planned >/dev/null
             echo "Admission outcome remains unconfirmed; Gateway receipt closed with no replay authorization."
           fi
           if gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels" --jq '.[].name' | grep -Fxq gateway-request; then
