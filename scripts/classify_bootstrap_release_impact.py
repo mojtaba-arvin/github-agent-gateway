@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 from typing import Any
 
@@ -18,32 +19,57 @@ from reconcile_bootstrap_compatibility import (
 )
 
 
-def accepted_release(gh: GitHub) -> tuple[str, str, str]:
-    content, _ = gh.get_file("docs/reference/gateway/github-app-capabilities.json", "main")
+def rollout_baseline(gh: GitHub) -> dict[str, str]:
+    content, _ = gh.get_file(".github/bootstrap-consumer-rollout-state.json", "main")
     try:
-        catalog = json.loads(content)
-        capability = next(item for item in catalog["capabilities"] if item.get("id") == "GH-021")
-        template = capability["parameters"]["template_update"]
-        version = template["release_version"]
-        tag = template["release_tag"]
-        commit = template["release_commit"]
-    except (json.JSONDecodeError, KeyError, StopIteration, TypeError) as error:
-        raise ReconcileError("Gateway GH-021 accepted Bootstrap release pin is malformed") from error
-    if tag != f"v{version}" or not isinstance(commit, str) or len(commit) != 40:
-        raise ReconcileError("Gateway GH-021 accepted Bootstrap release identity is inconsistent")
-    semver(version)
-    return version, tag, commit
+        state = json.loads(content)
+        baseline = state["baseline_release"]
+        if state.get("schema_version") != 1 or not isinstance(baseline, dict):
+            raise ValueError("unsupported rollout state schema")
+        fields = (
+            "version",
+            "tag",
+            "release_commit",
+            "functional_source_commit",
+            "descriptor_sha256",
+            "release_manifest_sha256",
+            "archive_sha256",
+        )
+        result = {field: baseline[field] for field in fields}
+    except (json.JSONDecodeError, KeyError, TypeError, ValueError) as error:
+        raise ReconcileError("Gateway consumer rollout baseline state is malformed") from error
+    if result["tag"] != f"v{result['version']}":
+        raise ReconcileError("Gateway consumer rollout baseline tag/version identity is inconsistent")
+    semver(result["version"])
+    for field in ("release_commit", "functional_source_commit"):
+        if not isinstance(result[field], str) or not re.fullmatch(r"[0-9a-f]{40}", result[field]):
+            raise ReconcileError(f"Gateway consumer rollout baseline {field} is malformed")
+    for field in ("descriptor_sha256", "release_manifest_sha256", "archive_sha256"):
+        if not isinstance(result[field], str) or not re.fullmatch(r"[0-9a-f]{64}", result[field]):
+            raise ReconcileError(f"Gateway consumer rollout baseline {field} is malformed")
+    return result
 
 
 def classify_latest(gh: GitHub) -> dict[str, Any]:
-    accepted_version, accepted_tag, accepted_commit = accepted_release(gh)
+    baseline_pin = rollout_baseline(gh)
     baseline_payload = gh.api(
         "GET",
-        f"/repos/{BOOTSTRAP_REPOSITORY}/releases/tags/{accepted_tag}",
+        f"/repos/{BOOTSTRAP_REPOSITORY}/releases/tags/{baseline_pin['tag']}",
     )
     baseline = verify_release(gh, baseline_payload)
-    if baseline is None or baseline.get("release_commit") != accepted_commit:
-        raise ReconcileError("Gateway's accepted Bootstrap baseline cannot be verified against its immutable release pin")
+    if baseline is None:
+        raise ReconcileError("Gateway consumer rollout baseline cannot be verified against its immutable release")
+    for field in (
+        "version",
+        "tag",
+        "release_commit",
+        "functional_source_commit",
+        "descriptor_sha256",
+        "release_manifest_sha256",
+        "archive_sha256",
+    ):
+        if baseline.get(field) != baseline_pin[field]:
+            raise ReconcileError(f"Gateway consumer rollout baseline provenance mismatch: {field}")
 
     newer_payloads = []
     for release in gh.pages(f"/repos/{BOOTSTRAP_REPOSITORY}/releases"):
@@ -54,7 +80,7 @@ def classify_latest(gh: GitHub) -> dict[str, Any]:
             continue
         version = tag[1:]
         try:
-            newer = semver(version) > semver(accepted_version)
+            newer = semver(version) > semver(baseline_pin["version"])
         except ReconcileError:
             raise ReconcileError(f"Newer stable Bootstrap release has an unsupported tag: {tag}")
         if newer:
@@ -66,7 +92,15 @@ def classify_latest(gh: GitHub) -> dict[str, Any]:
             "classification": "NO_NEWER_VERIFIED_RELEASE",
             "consumer_update_required": False,
             "blocked": False,
-            "baseline": {"version": accepted_version, "tag": accepted_tag, "release_commit": accepted_commit},
+            "baseline": {
+                "version": baseline["version"],
+                "tag": baseline["tag"],
+                "release_commit": baseline["release_commit"],
+                "functional_source_commit": baseline["functional_source_commit"],
+                "descriptor_sha256": baseline["descriptor_sha256"],
+                "release_manifest_sha256": baseline["release_manifest_sha256"],
+                "archive_sha256": baseline["archive_sha256"],
+            },
             "target": None,
             "changed_archive_paths": [],
             "managed_destination_paths": [],
@@ -86,7 +120,7 @@ def classify_latest(gh: GitHub) -> dict[str, Any]:
     target = max(verified, key=lambda item: semver(item["version"]))
     result = classify_release_impact(baseline, target)
     result["gateway_repository"] = GATEWAY_REPOSITORY
-    result["accepted_bootstrap_version"] = accepted_version
+    result["rollout_baseline_version"] = baseline_pin["version"]
     return result
 
 
@@ -106,6 +140,8 @@ def main() -> int:
                 handle.write("classification_json=" + encoded + "\n")
                 handle.write("classification=" + result["classification"] + "\n")
                 handle.write("consumer_update_required=" + str(result["consumer_update_required"]).lower() + "\n")
+                handle.write("source_commit=" + (result.get("target") or {}).get("release_commit", "") + "\n")
+                handle.write("target_version=" + (result.get("target") or {}).get("version", "") + "\n")
         summary = os.environ.get("GITHUB_STEP_SUMMARY")
         if summary:
             with open(summary, "a", encoding="utf-8") as handle:

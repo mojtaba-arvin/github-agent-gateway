@@ -12,6 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import reconcile_bootstrap_compatibility as reconciler
+import classify_bootstrap_release_impact as impact
 
 
 BOOTSTRAP = reconciler.BOOTSTRAP_REPOSITORY
@@ -106,11 +107,43 @@ def release_fixture(version, *, files=None, managed_paths=None, manifest_schemas
         "version": version,
         "tag": "v" + version,
         "release_commit": COMMIT,
+        "functional_source_commit": COMMIT,
+        "descriptor_sha256": "c" * 64,
+        "release_manifest_sha256": "d" * 64,
+        "archive_sha256": digest(payload),
         **reconciler.inspect_bootstrap_archive(payload, version),
     }
 
 
+class FakeStateGitHub:
+    def __init__(self, content):
+        self.content = content
+        self.requested_path = None
+
+    def get_file(self, path, ref):
+        self.requested_path = path
+        return self.content, "state-sha"
+
+
 class BootstrapReleaseImpactTests(unittest.TestCase):
+    def test_rollout_baseline_uses_independent_state_not_gh021_pin(self):
+        state_path = ROOT / ".github/bootstrap-consumer-rollout-state.json"
+        state_content = state_path.read_text(encoding="utf-8")
+        fake = FakeStateGitHub(state_content)
+        baseline = impact.rollout_baseline(fake)
+        self.assertEqual(fake.requested_path, ".github/bootstrap-consumer-rollout-state.json")
+        self.assertEqual(baseline["version"], "1.0.0")
+        self.assertEqual(baseline["tag"], "v1.0.0")
+        self.assertEqual(baseline["release_commit"], "4aef0587d5adb5b06a1f2405c0f9f803ea65346d")
+        self.assertEqual(baseline["functional_source_commit"], "07874c14f74a2ab5cfb216a7b940dd4113bb22fd")
+
+    def test_rollout_baseline_rejects_unverified_digest_shape(self):
+        state = json.loads((ROOT / ".github/bootstrap-consumer-rollout-state.json").read_text(encoding="utf-8"))
+        state["baseline_release"]["archive_sha256"] = "not-a-sha256"
+        fake = FakeStateGitHub(json.dumps(state))
+        with self.assertRaisesRegex(reconciler.ReconcileError, "archive_sha256 is malformed"):
+            impact.rollout_baseline(fake)
+
     def test_internal_only_changes_do_not_trigger_consumer_updates(self):
         baseline = release_fixture("1.0.0", files={"README.md": b"old"})
         target = release_fixture("1.0.3", files={"README.md": b"new"})
@@ -118,6 +151,10 @@ class BootstrapReleaseImpactTests(unittest.TestCase):
         self.assertEqual(result["classification"], "GATEWAY_INTERNAL_ONLY")
         self.assertFalse(result["consumer_update_required"])
         self.assertEqual(result["internal_changed_paths"], ["README.md"])
+        self.assertEqual(result["baseline"]["archive_sha256"], baseline["archive_sha256"])
+        self.assertEqual(result["target"]["archive_sha256"], target["archive_sha256"])
+        self.assertEqual(result["baseline"]["release_manifest_sha256"], baseline["release_manifest_sha256"])
+        self.assertEqual(result["target"]["release_manifest_sha256"], target["release_manifest_sha256"])
 
     def test_bootstrap_managed_source_content_change_requires_consumer_update(self):
         old = b"old managed workflow"
@@ -230,6 +267,9 @@ class BootstrapReleaseImpactTests(unittest.TestCase):
         self.assertIn("permission-contents: read", workflow)
         self.assertNotIn("permission-contents: write", workflow)
         self.assertIn("scripts/classify_bootstrap_release_impact.py", workflow)
+        classifier = (ROOT / "scripts/classify_bootstrap_release_impact.py").read_text(encoding="utf-8")
+        self.assertIn('".github/bootstrap-consumer-rollout-state.json"', classifier)
+        self.assertIn('handle.write("source_commit="', classifier)
 
 
 if __name__ == "__main__":

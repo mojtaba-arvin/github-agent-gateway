@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Read-only discovery of Bootstrap consumers enrolled in this Gateway App installation.
 
-Only repositories returned by /installation/repositories are considered. Private,
-internal, unknown, archived, and disabled repositories are never inspected or
-included in output. A valid Bootstrap manifest is the enrollment signal.
+Only repositories returned by /installation/repositories are considered. All
+visibility classes granted to the App are inspected; the manifest, not repository
+name or visibility, is the enrollment signal. Archived and disabled repositories
+are inventoried but not eligible for mutation.
 """
 from __future__ import annotations
 
@@ -130,17 +131,19 @@ class GitHub:
         return manifest
 
 
-def _valid_repository_record(item: dict[str, Any]) -> tuple[str, str] | None:
-    if item.get("visibility") != "public" or item.get("private") is not False:
-        return None
-    if item.get("archived") is True or item.get("disabled") is True:
-        return None
+def _valid_repository_record(item: dict[str, Any]) -> tuple[str, str, str] | None:
+    visibility = item.get("visibility")
+    private = item.get("private")
+    if visibility not in {"public", "private", "internal"} or type(private) is not bool:
+        raise DiscoveryError("installation repository visibility metadata is malformed")
+    if (visibility == "public") == private:
+        raise DiscoveryError("installation repository visibility/private flags conflict")
     full_name = item.get("full_name")
     default_branch = item.get("default_branch")
     if (not isinstance(full_name, str) or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", full_name)
             or not isinstance(default_branch, str) or not default_branch or len(default_branch) > 255):
-        raise DiscoveryError("public installation repository metadata is malformed")
-    return full_name, default_branch
+        raise DiscoveryError("installation repository metadata is malformed")
+    return full_name, default_branch, visibility
 
 
 def classify_manifest(
@@ -157,12 +160,15 @@ def classify_manifest(
     schema_version = manifest.get("schema_version")
     if type(schema_version) is not int or schema_version not in {1, 2} or manifest.get("repository") != repository:
         return None
+    owner, repository_name = repository.split("/", 1)
     declared_branch = manifest.get("default_branch")
     if declared_branch is not None and declared_branch != default_branch:
         return None
     if schema_version == 1:
         return {
             "repository": repository,
+            "owner": owner,
+            "repository_name": repository_name,
             "default_branch": default_branch,
             "manifest_schema_version": 1,
             "repository_id": repository_id,
@@ -222,6 +228,8 @@ def classify_manifest(
             return None
     return {
         "repository": repository,
+        "owner": owner,
+        "repository_name": repository_name,
         "repository_id": repository_id,
         "default_branch": default_branch,
         "manifest_schema_version": schema_version,
@@ -240,7 +248,9 @@ def discover(gh: GitHub, *, gateway_repository: str, gateway_repository_id: int,
         candidate = _valid_repository_record(item)
         if candidate is None:
             continue
-        repository, default_branch = candidate
+        repository, default_branch, visibility = candidate
+        if item.get("archived") is True or item.get("disabled") is True:
+            continue
         inspected_public += 1
         manifest = gh.manifest(repository, default_branch)
         if manifest is None:
@@ -256,6 +266,7 @@ def discover(gh: GitHub, *, gateway_repository: str, gateway_repository_id: int,
         )
         if record is None:
             continue
+        record["visibility"] = visibility
         (legacy if record["migration_required"] else enrolled).append(record)
     enrolled.sort(key=lambda item: item["repository"].casefold())
     legacy.sort(key=lambda item: item["repository"].casefold())
@@ -266,7 +277,7 @@ def discover(gh: GitHub, *, gateway_repository: str, gateway_repository_id: int,
         "app_id": app_id,
         "inventory_complete": True,
         "pagination_exhausted": True,
-        "inspected_public_repository_count": inspected_public,
+        "inspected_active_repository_count": inspected_public,
         "enrolled": enrolled,
         "legacy_migration_candidates": legacy,
     }
@@ -297,12 +308,18 @@ def main() -> int:
         encoded = json.dumps(result, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
         output = os.environ.get("GITHUB_OUTPUT")
         if output:
-            matrix = result["enrolled"] + result["legacy_migration_candidates"]
+            # Repository IDs are the only inventory data passed between public
+            # workflow jobs. Names and manifests for private/internal consumers
+            # remain in-process and are never emitted into Actions matrices.
+            matrix = [{"repository_id": item["repository_id"]} for item in result["enrolled"]] or [{"skip": True}]
+            legacy_matrix = [{"repository_id": item["repository_id"]} for item in result["legacy_migration_candidates"]]
             matrix_json = json.dumps(matrix, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+            legacy_json = json.dumps(legacy_matrix, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
             if len(matrix_json.encode("utf-8")) > 800_000:
-                raise DiscoveryError("public consumer matrix exceeds the bounded workflow-output limit")
+                raise DiscoveryError("consumer ID matrix exceeds the bounded workflow-output limit")
             with open(output, "a", encoding="utf-8") as handle:
                 handle.write("consumer_matrix=" + matrix_json + "\n")
+                handle.write("legacy_matrix=" + legacy_json + "\n")
                 handle.write("eligible_count=" + str(len(result["enrolled"])) + "\n")
                 handle.write("legacy_count=" + str(len(result["legacy_migration_candidates"])) + "\n")
         summary = os.environ.get("GITHUB_STEP_SUMMARY")
@@ -310,10 +327,10 @@ def main() -> int:
             with open(summary, "a", encoding="utf-8") as handle:
                 handle.write("## Bootstrap consumer inventory\n\n")
                 handle.write("- Complete App installation inventory pagination verified.\n")
-                handle.write(f"- Public repositories inspected: {result['inspected_public_repository_count']}\n")
+                handle.write(f"- Active installation repositories inspected across all granted visibility classes: {result['inspected_active_repository_count']}\n")
                 handle.write(f"- Valid enrolled consumers: {len(result['enrolled'])}\n")
                 handle.write(f"- Legacy migration candidates: {len(result['legacy_migration_candidates'])}\n")
-                handle.write("- Private, internal, unknown, archived, and disabled repositories were not inspected or emitted.\n")
+                handle.write("- Enrollment is based only on a valid Bootstrap manifest within the App installation scope.\n")
         print(json.dumps({
             "inventory_complete": result["inventory_complete"],
             "eligible_count": len(result["enrolled"]),

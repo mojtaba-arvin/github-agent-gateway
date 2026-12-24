@@ -579,12 +579,18 @@ def classify_release_impact(baseline: dict[str, Any], target: dict[str, Any]) ->
             "version": baseline["version"],
             "tag": baseline["tag"],
             "release_commit": baseline["release_commit"],
+            "functional_source_commit": baseline["functional_source_commit"],
+            "descriptor_sha256": baseline["descriptor_sha256"],
+            "release_manifest_sha256": baseline["release_manifest_sha256"],
             "archive_sha256": baseline["archive_sha256"],
         },
         "target": {
             "version": target["version"],
             "tag": target["tag"],
             "release_commit": target["release_commit"],
+            "functional_source_commit": target["functional_source_commit"],
+            "descriptor_sha256": target["descriptor_sha256"],
+            "release_manifest_sha256": target["release_manifest_sha256"],
             "archive_sha256": target["archive_sha256"],
         },
         "changed_archive_paths": changed,
@@ -670,6 +676,8 @@ def verify_release(gh: GitHub, release: dict[str, Any]) -> dict[str, Any] | None
         "release_commit": tag_commit,
         "functional_source_commit": functional,
         "descriptor_sha256": sha256(payloads["descriptor"]),
+        "release_manifest_sha256": sha256(payloads["manifest"]),
+        "archive_sha256": sha256(payloads["archive"]),
         "manifest_schema_versions": descriptor["manifest_schema_versions"],
         "gateway_child": gateway_child,
         **impact_data,
@@ -759,10 +767,7 @@ def render_updates(files: dict[str, str], releases: list[dict[str, Any]]) -> dic
         f'assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "{old_sha}")',
         f'assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "{newest["release_commit"]}")',
     )
-    files["VERSION"] = bump_patch(files["VERSION"])
-    new_gateway_version = files["VERSION"].strip()
-    files["templates/target-agent-skill.json"] = set_json_value(files["templates/target-agent-skill.json"], "version", new_gateway_version)
-    files["CHANGELOG.md"] = update_changelog(files["CHANGELOG.md"], new_gateway_version, newest)
+    # Bootstrap source compatibility is reconciled independently of Gateway product releases.
     return files
 
 

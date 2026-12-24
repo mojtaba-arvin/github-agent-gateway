@@ -111,6 +111,8 @@ class BootstrapConsumerDiscoveryTests(unittest.TestCase):
             repository_id=9,
         )
         self.assertEqual(value["bootstrap_version"], "1.0.3")
+        self.assertEqual(value["owner"], "owner")
+        self.assertEqual(value["repository_name"], "consumer")
         self.assertFalse(value["migration_required"])
 
     def test_rejects_manifest_for_another_gateway_instance(self):
@@ -182,16 +184,19 @@ class BootstrapConsumerDiscoveryTests(unittest.TestCase):
             with self.assertRaises(DiscoveryError):
                 gh.installation_repositories()
 
-    def test_discovery_inspects_only_active_public_installation_repositories(self):
+    def test_discovery_uses_manifest_enrollment_across_all_installation_visibility_classes(self):
         inventory = [
             repo(1, "owner/consumer"),
             repo(2, "owner/private", visibility="private", private=True),
-            repo(3, "owner/archived", archived=True),
-            repo(4, "owner/legacy"),
+            repo(3, "owner/internal", visibility="internal", private=True),
+            repo(4, "owner/archived", archived=True),
+            repo(5, "owner/legacy"),
         ]
         payloads = iter([
             Response({"total_count": len(inventory), "repositories": inventory}),
             Response(manifest_response(manifest("owner/consumer"))),
+            Response(manifest_response(manifest("owner/private"))),
+            Response(manifest_response(manifest("owner/internal"))),
             Response(manifest_response(manifest("owner/legacy", schema=1))),
         ])
         requested = []
@@ -206,10 +211,20 @@ class BootstrapConsumerDiscoveryTests(unittest.TestCase):
             gateway_repository_id=GATEWAY_ID,
             app_id=APP_ID,
         )
-        self.assertEqual([x["repository"] for x in result["enrolled"]], ["owner/consumer"])
+        self.assertEqual([x["repository"] for x in result["enrolled"]], [
+            "owner/consumer", "owner/internal", "owner/private",
+        ])
+        self.assertEqual(result["enrolled"][0]["owner"], "owner")
+        self.assertEqual(result["enrolled"][0]["repository_name"], "consumer")
+        self.assertEqual(
+            {x["repository"]: x["visibility"] for x in result["enrolled"]},
+            {"owner/consumer": "public", "owner/private": "private", "owner/internal": "internal"},
+        )
         self.assertEqual([x["repository"] for x in result["legacy_migration_candidates"]], ["owner/legacy"])
-        self.assertEqual(result["inspected_public_repository_count"], 2)
-        self.assertFalse(any("private" in url or "archived" in url for url in requested))
+        self.assertEqual(result["inspected_active_repository_count"], 4)
+        self.assertTrue(any("owner/private" in url for url in requested))
+        self.assertTrue(any("owner/internal" in url for url in requested))
+        self.assertFalse(any("owner/archived" in url for url in requested))
 
     def test_missing_manifest_is_not_an_enrollment_signal(self):
         inventory = [repo(1, "owner/no-manifest")]

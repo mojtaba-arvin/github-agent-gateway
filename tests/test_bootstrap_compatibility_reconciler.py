@@ -240,7 +240,10 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
         self.assertEqual(assertion_count, 1)
         files["tests/test_bootstrap_adoption_contract.py"] = contract_test
         files["VERSION"] = "0.3.5\n"
-        # The fixture resets to 0.3.5 so render_updates must add 0.3.6.
+        original_version = files["VERSION"]
+        original_target_skill = files["templates/target-agent-skill.json"]
+        original_changelog = files["CHANGELOG.md"]
+        # Bootstrap compatibility updates must not publish or version-bump Gateway.
         before_schema = json.loads(files["schemas/gateway-request-v1.schema.json"])
         adoption = next(item for item in before_schema["allOf"] if item.get("if", {}).get("properties", {}).get("operation", {}).get("const") == "bootstrap.adoption")
         initial_adoption_preview = next(item for item in adoption["then"]["properties"]["params"]["oneOf"] if item.get("properties", {}).get("operation", {}).get("const") == "preview")
@@ -255,7 +258,7 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
         }
 
         rendered = reconciler.render_updates(files, [release])
-        self.assertEqual(rendered["VERSION"], "0.3.6\n")
+        self.assertEqual(rendered["VERSION"], original_version)
         catalog = json.loads(rendered["docs/reference/gateway/github-app-capabilities.json"])
         capability = next(item for item in catalog["capabilities"] if item["id"] == "GH-021")
         template = capability["parameters"]["template_update"]
@@ -282,10 +285,10 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
         code = rendered["gateway/api_contract.py"]
         self.assertIn('BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT = "' + "5ee42534d48b3a4ce0ded5daf30e669754735dee" + '"', code)
         self.assertIn('"' + old_primary + '"', code)
-        self.assertIn('"0.3.6"', rendered["templates/target-agent-skill.json"])
+        self.assertEqual(rendered["templates/target-agent-skill.json"], original_target_skill)
         self.assertIn("Bootstrap 0.2.25", rendered["skills/github-agent-gateway/SKILL.md"])
         self.assertIn("Bootstrap v0.2.25", rendered[".github/agent-capabilities.md"])
-        self.assertIn("0.3.5", rendered["CHANGELOG.md"])
+        self.assertEqual(rendered["CHANGELOG.md"], original_changelog)
 
 
 if __name__ == "__main__":
