@@ -52,12 +52,17 @@ def main() -> int:
                 raise SystemExit("targeted reconciliation issue list must contain 1-25 positive Issue numbers")
             if len(set(numbers)) != len(numbers):
                 raise SystemExit("targeted reconciliation issue list contains duplicates")
-            os.environ["QUEUE_SCAN_MODE"] = "targeted_reconcile"
+            # Explicit workflow-dispatch batches are manual-review diagnoses, not
+            # terminal-result reconciliation. Select exactly one Issue per pass so
+            # the queue processor performs the bounded read-only diagnosis for it.
+            os.environ["QUEUE_SCAN_MODE"] = "manual_review"
+            os.environ.pop("GATEWAY_RECONCILE_ISSUE_NUMBER", None)
             for issue_number in numbers:
-                os.environ["GATEWAY_RECONCILE_ISSUE_NUMBER"] = issue_number
+                os.environ["GATEWAY_MANUAL_REVIEW_ISSUE_NUMBER"] = issue_number
                 result = queue_main()
                 if result != 0:
                     return result
+            os.environ.pop("GATEWAY_MANUAL_REVIEW_ISSUE_NUMBER", None)
             return 0
         os.environ.pop("GATEWAY_RECONCILE_ISSUE_NUMBER", None)
     elif event_name == "schedule":
