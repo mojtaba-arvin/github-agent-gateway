@@ -29,8 +29,11 @@ Registered verifiers:
 - **Branch deletion** — for rest.refs.delete, first verify the pinned default-branch SHA, then GET the exact branch ref. A 404 proves deletion; the exact pre-request SHA proves no deletion occurred; a different SHA or moved default branch remains unresolved.
 - **Bootstrap blob-only partial write** — require every accepted mutation to be a POST to /git/blobs, then GET the exact default-branch ref and compare it with destination_base_sha. Only an unchanged default branch proves no reachable change. Any tree, commit, ref, or other write remains a reachable partial outcome.
 - **Pre-dispatch identity mismatch** — only an immutable marker with attempt=0, no queue run, no terminal result, no mutation evidence, and dispatch_authorized=true can be closed as no target mutation.
+- **Malformed branch-batch authorization** — only the exact invalid-authorization failure with attempt=0, no queue run, no terminal result, and zero mutation evidence can be closed as not planned. A preview run is not an Apply run.
+- **Workflow dispatch** — validate the request-bound run ID, run URL, workflow ID/path, event, target ref, and request ID in the run name. Read the exact run through a short-lived target-repository Actions:read App token. Only a correlated completed/success run is closed as completed; failed, cancelled, mismatched, or unreadable runs remain blocked.
+- **Pull-request update-branch rejection** — close as not planned only when the exact registered PUT path has one rejected HTTP 422 mutation record, accepted=false, retry_safe=true, and the typed UPDATE_REJECTED error.
 
-Private or visibility-unknown targets are not probed from the public inbox. Unsupported operations remain owner-assigned and unresolved.
+Target Actions read tokens are minted only for the exact public target repositories named by a bounded targeted reconciliation batch, and are never reused outside that repository set. Private or visibility-unknown targets are not probed from the public inbox. Unsupported operations remain owner-assigned and unresolved.
 
 ## Notice idempotency
 
