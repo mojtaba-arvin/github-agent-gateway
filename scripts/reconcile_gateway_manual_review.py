@@ -43,9 +43,27 @@ def main() -> int:
         os.environ["GATEWAY_RECONCILE_ISSUE_NUMBER"] = str(issue_number)
         os.environ.pop("GATEWAY_MANUAL_REVIEW_ISSUE_NUMBER", None)
         scan_mode = "targeted_reconcile"
-    elif event_name in {"schedule", "workflow_dispatch"}:
+    elif event_name == "workflow_dispatch":
+        os.environ.pop("GATEWAY_MANUAL_REVIEW_ISSUE_NUMBER", None)
+        raw_numbers = os.environ.get("GATEWAY_RECONCILE_ISSUE_NUMBERS", "").strip()
+        if raw_numbers:
+            numbers = [item.strip() for item in raw_numbers.split(",") if item.strip()]
+            if not numbers or len(numbers) > 25 or any(not item.isdigit() or int(item) <= 0 for item in numbers):
+                raise SystemExit("targeted reconciliation issue list must contain 1-25 positive Issue numbers")
+            if len(set(numbers)) != len(numbers):
+                raise SystemExit("targeted reconciliation issue list contains duplicates")
+            os.environ["QUEUE_SCAN_MODE"] = "targeted_reconcile"
+            for issue_number in numbers:
+                os.environ["GATEWAY_RECONCILE_ISSUE_NUMBER"] = issue_number
+                result = queue_main()
+                if result != 0:
+                    return result
+            return 0
+        os.environ.pop("GATEWAY_RECONCILE_ISSUE_NUMBER", None)
+    elif event_name == "schedule":
         os.environ.pop("GATEWAY_MANUAL_REVIEW_ISSUE_NUMBER", None)
         os.environ.pop("GATEWAY_RECONCILE_ISSUE_NUMBER", None)
+        os.environ.pop("GATEWAY_RECONCILE_ISSUE_NUMBERS", None)
     else:
         print("Gateway result reconciliation ignored: unsupported event.")
         return 0
