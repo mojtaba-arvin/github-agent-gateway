@@ -29,9 +29,9 @@ class BranchNameTests(unittest.TestCase):
     def test_invalid_branch_names(self):
         invalid = [
             "master", "develop", "agent/issue-1-agent-task", "feature/issue-1-new-feature",
-            "feat/no-issue-marker", "feat/issue-x-no-number", "feat/issue-1", "feat/issue-01", "feat/issue-0", "Feat/issue-1",
+            "feat/no-issue-marker", "feat/issue-x-no-number", "feat/issue-01", "feat/issue-0", "Feat/issue-1",
             "feat/issue-1/extra/path", "feat/issue-1-add__tests", "feat/issue-1--double",
-            "docs/issue-123-add-policy-tests", "fix/issue-123-recovery-0",
+            "docs/issue-123-add-policy-tests", "feat/issue-123-extra", "fix/issue-123-recovery-0", "fix/issue-123-recovery-1-extra",
             "feat/issue-1-add-task\n",
         ]
         for branch in invalid:
