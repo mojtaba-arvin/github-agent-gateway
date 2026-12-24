@@ -3790,12 +3790,16 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
                     # Verified absence is preserved absence; there is no content to discard.
                     continue
                 if default_entry != branch_entry:
-                    if branch_content_is_preserved(branch_entry, default_entry, path):
-                        # A file may differ at the blob level because the default branch
-                        # added lines while retaining every branch line in order.
-                        continue
                     if archive_tag_proof is not None:
+                        # The verified annotated tag preserves the exact branch commit.
+                        # Do not download potentially oversized blob contents just to
+                        # prove line-subset preservation when this recovery proof exists.
                         archive_tag_used = True
+                    elif branch_content_is_preserved(branch_entry, default_entry, path):
+                        # Without an archive proof, a file may differ at the blob level
+                        # because the default branch added lines while retaining every
+                        # branch line in order.
+                        continue
                     elif p.get("lifecycle_disposition") == "DISCARD" and p.get("confirm_unique_content_discard") is True:
                         unique_paths_discarded.append(path)
                     else:

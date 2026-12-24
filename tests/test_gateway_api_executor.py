@@ -2148,6 +2148,7 @@ class P1RestCapabilityTests(unittest.TestCase):
         self.assertEqual(result["data"]["archive_tag"], tag)
         self.assertEqual(result["data"]["archive_tag_object_sha"], tag_sha)
         self.assertEqual(result["data"]["archive_target_commit_sha"], branch_sha)
+        self.assertFalse(any("/git/blobs/" in path for path in client.get_calls))
 
     def test_ref_delete_rejects_lightweight_or_mismatched_archive_tags(self):
         tag = "archive/issue-654"
