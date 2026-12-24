@@ -356,27 +356,27 @@ jobs:
             gh api --method POST "repos/$GITHUB_REPOSITORY/labels" -f name=gateway-result-unconfirmed -f color=b60205 -f description="Closed Gateway request receipt with an unconfirmed outcome; no automatic replay or open manual-review task." >/dev/null 2>&1 || true
             gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels" -f "labels[]=gateway-result-unconfirmed" >/dev/null
             python - <<'PY'
-            import json, os
-            from datetime import datetime, timezone
-            from pathlib import Path
-            record = {
-                "schema_version": 1,
-                "issue_number": int(os.environ["ISSUE_NUMBER"]),
-                "request_id": os.environ.get("REQUEST_ID", ""),
-                "request_digest": os.environ.get("REQUEST_DIGEST", ""),
-                "repository": os.environ.get("TARGET_REPOSITORY", ""),
-                "operation": os.environ.get("OPERATION", ""),
-                "status": "RESULT_UNCONFIRMED",
-                "failure_code": os.environ["ERROR_CODE"],
-                "reason": " ".join(os.environ.get("ERROR_MESSAGE", "Gateway admission outcome could not be verified.").split())[:500],
-                "retry_authorized": False,
-                "observed_at": datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
-            }
-            Path("gateway-inbox-diagnosis.txt").write_text(
-                "gateway-inbox:v1\n" + json.dumps(record, sort_keys=True, indent=2),
-                encoding="utf-8",
-            )
-            PY
+          import json, os
+          from datetime import datetime, timezone
+          from pathlib import Path
+          record = {
+              "schema_version": 1,
+              "issue_number": int(os.environ["ISSUE_NUMBER"]),
+              "request_id": os.environ.get("REQUEST_ID", ""),
+              "request_digest": os.environ.get("REQUEST_DIGEST", ""),
+              "repository": os.environ.get("TARGET_REPOSITORY", ""),
+              "operation": os.environ.get("OPERATION", ""),
+              "status": "RESULT_UNCONFIRMED",
+              "failure_code": os.environ["ERROR_CODE"],
+              "reason": " ".join(os.environ.get("ERROR_MESSAGE", "Gateway admission outcome could not be verified.").split())[:500],
+              "retry_authorized": False,
+              "observed_at": datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
+          }
+          Path("gateway-inbox-diagnosis.txt").write_text(
+              "gateway-inbox:v1\\n" + json.dumps(record, sort_keys=True, indent=2),
+              encoding="utf-8",
+          )
+          PY
             gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -F body="$(cat gateway-inbox-diagnosis.txt)"
             gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER" -f state=closed -f state_reason=not_planned >/dev/null
             echo "Admission outcome remains unconfirmed; Gateway receipt closed with no replay authorization."
