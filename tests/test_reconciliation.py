@@ -215,6 +215,122 @@ class ReadOnlyReconciliationTests(unittest.TestCase):
         self.assertEqual(decision["close_reason"], "completed")
         self.assertIs(decision["retry_authorized"], False)
 
+    def _update_branch_fixture(
+        self, *, old_head, head, observed_base, current_base=None,
+        ahead_by=12, behind_by=0, parents=None, labels=None, author="mojtaba-repository-automation[bot]",
+    ):
+        repository = "mojtaba-arvin/ai-service-marketplace"
+        pull_number = 1055
+        current_base = current_base or observed_base
+        head_ref = "fix/issue-15040"
+        compare_path = f"/repos/{repository}/compare/{observed_base}...{head}"
+        request = SimpleNamespace(
+            repository=repository,
+            operation="rest.pull_requests.update_branch",
+            params={"pull_number": pull_number, "expected_head_sha": old_head},
+        )
+        record = {
+            "request_id": "r-update-branch-15040",
+            "request_digest": "b" * 64,
+            "repository": repository,
+            "operation": "rest.pull_requests.update_branch",
+        }
+        result = {
+            "status": "RESULT_UNCONFIRMED",
+            "payload": {"mutation_evidence": [{
+                "accepted": True,
+                "method": "PUT",
+                "http_status": 202,
+                "path": f"/repos/{repository}/pulls/{pull_number}/update-branch",
+                "outcome": "accepted",
+                "retry_safe": False,
+                "readbacks": [
+                    {"method": "GET", "http_status": 200, "path": f"/repos/{repository}/pulls/{pull_number}"},
+                    {"method": "GET", "http_status": 200, "path": f"/repos/{repository}/git/ref/heads/main"},
+                    {"method": "GET", "http_status": 200, "path": compare_path},
+                ],
+            }]},
+        }
+        responses = {
+            f"/repos/{repository}": (200, {"private": False, "default_branch": "main"}),
+            f"/repos/{repository}/pulls/{pull_number}": (200, {
+                "state": "open",
+                "head": {"ref": head_ref, "sha": head, "repo": {"full_name": repository}},
+                "base": {"ref": "main", "sha": current_base, "repo": {"full_name": repository}},
+                "labels": [{"name": name} for name in (labels if labels is not None else ["allow-automation-commits"])],
+            }),
+            f"/repos/{repository}/git/ref/heads/{head_ref}": (200, {"object": {"sha": head}}),
+            f"/repos/{repository}/git/ref/heads/main": (200, {"object": {"sha": current_base}}),
+            compare_path: (200, {
+                "ahead_by": ahead_by,
+                "behind_by": behind_by,
+                "merge_base_commit": {"sha": observed_base},
+            }),
+            f"/repos/{repository}/commits/{head}": (200, {
+                "parents": [{"sha": value} for value in (parents if parents is not None else [old_head, observed_base])],
+                "author": {"login": author},
+            }),
+        }
+        calls = []
+        def read_public(repo_name, path):
+            calls.append(path)
+            return responses.get(path, (404, {}))
+        return diagnose_read_only(request, record, result, read_public), calls
+
+    def test_accepted_update_branch_resolves_from_exact_two_parent_commit_and_live_refs(self):
+        old_head, base, head = "a" * 40, "b" * 40, "c" * 40
+        decision, calls = self._update_branch_fixture(old_head=old_head, head=head, observed_base=base)
+        self.assertEqual(decision["status"], "resolved")
+        self.assertEqual(decision["reason_code"], ReasonCode.SEMANTIC_POSTCONDITION_VERIFIED.value)
+        self.assertEqual(decision["close_reason"], "completed")
+        self.assertEqual(decision["evidence"]["commit_parents"], [old_head, base])
+        self.assertEqual(decision["evidence"]["commit_author_login"], "mojtaba-repository-automation[bot]")
+        self.assertTrue(decision["evidence"]["automation_authorization_label"])
+        self.assertIn(f"/repos/mojtaba-arvin/ai-service-marketplace/commits/{head}", calls)
+        self.assertIs(decision["retry_authorized"], False)
+
+    def test_update_branch_reconciles_operation_even_if_base_moves_after_update(self):
+        old_head, observed_base, current_base, head = "a" * 40, "b" * 40, "d" * 40, "c" * 40
+        decision, _ = self._update_branch_fixture(
+            old_head=old_head, head=head, observed_base=observed_base, current_base=current_base,
+        )
+        self.assertEqual(decision["status"], "resolved")
+        self.assertEqual(decision["reason_code"], ReasonCode.SEMANTIC_POSTCONDITION_VERIFIED.value)
+        self.assertTrue(decision["evidence"]["base_moved_since_update"])
+        self.assertEqual(decision["evidence"]["observed_base_sha"], observed_base)
+        self.assertEqual(decision["evidence"]["current_base_sha"], current_base)
+
+    def test_update_branch_does_not_resolve_without_automation_authorization_label(self):
+        old_head, base, head = "a" * 40, "b" * 40, "c" * 40
+        decision, _ = self._update_branch_fixture(old_head=old_head, head=head, observed_base=base, labels=[])
+        self.assertEqual(decision["status"], "unresolved")
+        self.assertIs(decision["retry_authorized"], False)
+
+    def test_update_branch_does_not_resolve_wrong_commit_ancestry(self):
+        old_head, base, head = "a" * 40, "b" * 40, "c" * 40
+        decision, _ = self._update_branch_fixture(old_head=old_head, head=head, observed_base=base, parents=[old_head, "d" * 40])
+        self.assertEqual(decision["status"], "unresolved")
+
+    def test_update_branch_does_not_resolve_behind_compare(self):
+        old_head, base, head = "a" * 40, "b" * 40, "c" * 40
+        decision, _ = self._update_branch_fixture(old_head=old_head, head=head, observed_base=base, behind_by=1)
+        self.assertEqual(decision["status"], "unresolved")
+
+    def test_update_branch_noop_is_semantically_verified_when_already_up_to_date(self):
+        old_head, base = "a" * 40, "b" * 40
+        decision, _ = self._update_branch_fixture(old_head=old_head, head=old_head, observed_base=base, ahead_by=0)
+        self.assertEqual(decision["status"], "resolved")
+        self.assertEqual(decision["reason_code"], ReasonCode.SEMANTIC_POSTCONDITION_VERIFIED.value)
+        self.assertTrue(decision["evidence"]["no_update_needed"])
+
+    def test_update_branch_unchanged_behind_head_proves_no_reachable_change(self):
+        old_head, base = "a" * 40, "b" * 40
+        decision, _ = self._update_branch_fixture(old_head=old_head, head=old_head, observed_base=base, ahead_by=1, behind_by=2)
+        self.assertEqual(decision["status"], "resolved")
+        self.assertEqual(decision["reason_code"], ReasonCode.NO_REACHABLE_CHANGE.value)
+        self.assertEqual(decision["close_reason"], "not_planned")
+        self.assertIs(decision["retry_authorized"], False)
+
     def test_private_or_unavailable_target_is_never_probed_beyond_metadata(self):
         request = SimpleNamespace(repository=self.repository, operation="rest.request",
             params={"method": "PUT", "path": "/immutable-releases", "body": None})
