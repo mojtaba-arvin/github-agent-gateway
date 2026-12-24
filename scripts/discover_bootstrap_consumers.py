@@ -308,11 +308,15 @@ def main() -> int:
         encoded = json.dumps(result, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
         output = os.environ.get("GITHUB_OUTPUT")
         if output:
-            matrix = result["enrolled"] or [{"skip": True}]
+            # Repository IDs are the only inventory data passed between public
+            # workflow jobs. Names and manifests for private/internal consumers
+            # remain in-process and are never emitted into Actions matrices.
+            matrix = [{"repository_id": item["repository_id"]} for item in result["enrolled"]] or [{"skip": True}]
+            legacy_matrix = [{"repository_id": item["repository_id"]} for item in result["legacy_migration_candidates"]]
             matrix_json = json.dumps(matrix, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-            legacy_json = json.dumps(result["legacy_migration_candidates"], sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+            legacy_json = json.dumps(legacy_matrix, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
             if len(matrix_json.encode("utf-8")) > 800_000:
-                raise DiscoveryError("consumer matrix exceeds the bounded workflow-output limit")
+                raise DiscoveryError("consumer ID matrix exceeds the bounded workflow-output limit")
             with open(output, "a", encoding="utf-8") as handle:
                 handle.write("consumer_matrix=" + matrix_json + "\n")
                 handle.write("legacy_matrix=" + legacy_json + "\n")
