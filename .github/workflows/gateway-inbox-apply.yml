@@ -133,7 +133,6 @@ jobs:
           private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
           repositories: ${{ github.event.repository.name }}
-          permission-metadata: read
           permission-issues: read
 
       - name: Re-fetch and authenticate the exact source Issue
