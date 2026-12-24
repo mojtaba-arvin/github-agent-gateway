@@ -74,7 +74,7 @@ class GatewayApplyIssueLifecycleTests(unittest.TestCase):
             "\n      - name:", 1
         )[0]
         self.assertIn("close_reason_for_result", step)
-        self.assertIn("gateway-reconciliation-required", step)
+        self.assertNotIn("gateway-reconciliation-required", step)
         self.assertIn("gateway-request", step)
 
     def test_publication_failure_cannot_trigger_terminal_close(self):
