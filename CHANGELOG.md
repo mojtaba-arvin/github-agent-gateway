@@ -7,6 +7,12 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ## [Unreleased]
 
+## [0.3.8] - 2026-12-24
+
+### Fixed
+- Reconcile existing-consumer Template Update to Bootstrap 0.3.0 from its verified release descriptor; preserve older immutable sources only for bound compatibility.
+
+
 ### Documentation
 - Document the opt-in GH-008 workflow/source SHA binding and its provenance/manifest verification requirements in the canonical Gateway Skill.
 
