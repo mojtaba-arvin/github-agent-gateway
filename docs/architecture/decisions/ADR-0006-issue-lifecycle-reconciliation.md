@@ -50,11 +50,11 @@ The observer must revalidate the exact source Issue, request digest, actor, targ
 
 | Verified target state | Tracker Issue disposition | Automatic replay |
 |---|---|---|
-| `target_running` | Keep the Gateway receipt closed; retain `gateway-target-run` only as an observer index | Never |
+| `target_running` | Close the Gateway receipt as `completed`; retain `gateway-target-run` only as a read-only observer index | Never |
 | `target_succeeded` | Close as `completed`; remove `gateway-target-run` | Never |
 | `target_failed` | Add `gateway-target-failed`; close as `completed`; remove `gateway-target-run` | Never |
 | `target_cancelled` | Add `gateway-target-cancelled`; close as `completed`; remove `gateway-target-run` | Never |
-| `target_unavailable` for under 60 minutes | Keep the Gateway receipt closed and continue bounded observation through `gateway-target-run` | Never |
+| `target_unavailable` for under 60 minutes | Close the Gateway receipt as `completed`; continue bounded observation through `gateway-target-run` | Never |
 | `target_unavailable` for 60 minutes or more | Add `gateway-target-unavailable`; keep/close receipt as `completed`; remove `gateway-target-run` | Never |
 
 Closing a successful tracker Issue means the observation task is complete; it does not rewrite or imply anything about a separate engineering backlog Issue. A failed/cancelled target tracker closes because its observation task has reached a verified terminal outcome; the outcome label remains as audit metadata. If remediation is warranted, it must be represented by a separate engineering Issue in the owning repository and must not be conflated with the closed Gateway request tracker.
