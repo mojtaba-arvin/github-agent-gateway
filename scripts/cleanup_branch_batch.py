@@ -218,7 +218,10 @@ def validate_inventory(record: dict[str, Any], inventory: dict[str, Any]) -> lis
                 for pr in proofs
             )
             if not proof:
-                raise CleanupError(f"DELETE requires exact merged-PR content proof for {ref}")
+                replacement = inventory.get("replacement_tree_proofs", {}).get(expected_sha)
+                if not isinstance(replacement, dict) or replacement.get("equivalent") is not True:
+                    reason = replacement.get("reason") if isinstance(replacement, dict) else "replacement-tree proof is unavailable"
+                    raise CleanupError(f"DELETE requires exact merged-PR proof or replacement-tree equivalence for {ref}: {reason}")
         elif entry.get("confirm_unique_content_discard") is not True:
             raise CleanupError(f"DISCARD was not explicitly confirmed for {ref}")
         plan.append({
@@ -576,6 +579,97 @@ def _merged_pr_proofs(
     return proofs, last_rate, query_count
 
 
+def _tree_snapshot(token: str, repo: str, commit_sha: str, cache: dict[str, dict[str, tuple[str, str, str]]]) -> dict[str, tuple[str, str, str]]:
+    """Read a complete recursive Git tree, rejecting truncated or malformed snapshots."""
+    if commit_sha in cache:
+        return cache[commit_sha]
+    response = _run_gh(token, f"repos/{repo}/git/trees/{commit_sha}?recursive=1")
+    entries = response.get("tree")
+    if response.get("truncated") is not False or not isinstance(entries, list):
+        raise CleanupError("replacement-tree proof received a truncated or incomplete Git tree")
+    snapshot: dict[str, tuple[str, str, str]] = {}
+    for entry in entries:
+        if not isinstance(entry, dict):
+            raise CleanupError("replacement-tree proof received a malformed Git tree entry")
+        path, kind, mode, sha = (entry.get("path"), entry.get("type"), entry.get("mode"), entry.get("sha"))
+        if (
+            not isinstance(path, str) or not path or path in snapshot
+            or kind not in {"blob", "tree", "commit"}
+            or not isinstance(mode, str) or not re.fullmatch(r"[0-7]{6}", mode)
+            or not isinstance(sha, str) or not SHA_RE.fullmatch(sha)
+        ):
+            raise CleanupError("replacement-tree proof received a malformed or duplicate Git tree entry")
+        snapshot[path] = (kind, mode, sha)
+    cache[commit_sha] = snapshot
+    return snapshot
+
+
+def _replacement_tree_proofs(
+    token: str,
+    repo: str,
+    refs: list[dict[str, Any]],
+    default_sha: str,
+) -> dict[str, dict[str, Any]]:
+    """Prove changed candidate paths already have identical entries on the exact default tree."""
+    cache: dict[str, dict[str, tuple[str, str, str]]] = {}
+    default_tree = _tree_snapshot(token, repo, default_sha, cache)
+    proofs: dict[str, dict[str, Any]] = {}
+    for entry in refs:
+        if entry.get("disposition") != "DELETE":
+            continue
+        candidate_sha = entry["expected_sha"]
+        try:
+            comparison = _run_gh(token, f"repos/{repo}/compare/{default_sha}...{candidate_sha}")
+            merge_base = (comparison.get("merge_base_commit") or {}).get("sha")
+            changed_files = comparison.get("files")
+            if (
+                comparison.get("too_large") is True
+                or not isinstance(merge_base, str) or not SHA_RE.fullmatch(merge_base)
+                or not isinstance(changed_files, list)
+                or len(changed_files) >= 300
+            ):
+                proofs[candidate_sha] = {"equivalent": False, "reason": "GitHub Compare evidence is missing, oversized, or potentially truncated"}
+                continue
+            changed_paths: set[str] = set()
+            complete = True
+            for item in changed_files:
+                if not isinstance(item, dict):
+                    complete = False
+                    break
+                filename = item.get("filename")
+                previous = item.get("previous_filename")
+                if not isinstance(filename, str) or not filename:
+                    complete = False
+                    break
+                changed_paths.add(filename)
+                if previous is not None:
+                    if not isinstance(previous, str) or not previous:
+                        complete = False
+                        break
+                    changed_paths.add(previous)
+            if not complete:
+                proofs[candidate_sha] = {"equivalent": False, "reason": "GitHub Compare returned malformed changed-path evidence"}
+                continue
+            base_tree = _tree_snapshot(token, repo, merge_base, cache)
+            candidate_tree = _tree_snapshot(token, repo, candidate_sha, cache)
+            mismatches = [
+                path for path in sorted(changed_paths)
+                if candidate_tree.get(path) != default_tree.get(path)
+            ]
+            proofs[candidate_sha] = {
+                "equivalent": not mismatches,
+                "merge_base_sha": merge_base,
+                "changed_paths": len(changed_paths),
+                "mismatched_paths": mismatches[:20],
+                "reason": "all candidate-changed paths match the exact default tree" if not mismatches else "candidate-changed paths differ from the exact default tree",
+            }
+        except CleanupError:
+            raise
+        except Exception as exc:
+            raise CleanupError("replacement-tree proof could not obtain complete GitHub API evidence") from exc
+    return proofs
+
+
 def _get_inventory(repo: str, github_token: str, app_token: str, record: dict[str, Any]) -> dict[str, Any]:
     owner, name = repo.split("/", 1)
     requested_refs = [entry["ref"] for entry in record["refs"]]
@@ -605,6 +699,9 @@ def _get_inventory(repo: str, github_token: str, app_token: str, record: dict[st
     merged_prs_by_sha, proof_rate, proof_query_count = _merged_pr_proofs(app_token, owner, name, record["refs"])
     if proof_rate:
         rate = proof_rate
+    replacement_tree_proofs = _replacement_tree_proofs(
+        app_token, repo, record["refs"], graph["default_branch"]["sha"]
+    )
     ruleset_summaries = _paginated(
         app_token, f"repos/{repo}/rulesets?includes_parents=true&per_page=100"
     )
@@ -620,6 +717,7 @@ def _get_inventory(repo: str, github_token: str, app_token: str, record: dict[st
         "active_runs": active_runs,
         "rulesets": rulesets,
         "merged_prs_by_sha": merged_prs_by_sha,
+        "replacement_tree_proofs": replacement_tree_proofs,
         "graphql_proof_query_count": proof_query_count,
         "graphql_rate_limit": rate,
     })
