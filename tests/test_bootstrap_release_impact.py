@@ -266,6 +266,66 @@ class BootstrapReleaseImpactTests(unittest.TestCase):
         with self.assertRaisesRegex(reconciler.ReconcileError, "source digest mismatch"):
             release_fixture("1.0.3", files=files, managed_paths=managed)
 
+    def test_additive_update_policy_schema_migration_is_registered_and_path_bound(self):
+        old_schema = b'{"schema_version":2,"properties":{}}'
+        new_schema = b'{"schema_version":2,"properties":{"update_policy":{}}}'
+        baseline = release_fixture(
+            "1.0.3",
+            files={"bootstrap-manifest.schema.json": old_schema},
+            managed_paths={
+                "bootstrap-manifest.schema.json": {
+                    "owner": "bootstrap-managed",
+                    "source_path": "bootstrap-manifest.schema.json",
+                }
+            },
+        )
+        target = release_fixture(
+            "1.0.5",
+            files={
+                "bootstrap-manifest.schema.json": new_schema,
+                "migration-bases/bootstrap-manifest-schema-v2.json": old_schema,
+            },
+            managed_paths={
+                "bootstrap-manifest.schema.json": {
+                    "owner": "bootstrap-managed",
+                    "source_path": "bootstrap-manifest.schema.json",
+                    "reconciliation": {
+                        "version": 1,
+                        "migration_id": "update-policy-v1",
+                        "base_source_path": "migration-bases/bootstrap-manifest-schema-v2.json",
+                        "base_sha256": digest(old_schema),
+                    },
+                }
+            },
+        )
+        result = reconciler.classify_release_impact(baseline, target)
+        self.assertEqual(result["classification"], "CONSUMER_PROTOCOL_SCHEMA_MIGRATION")
+        self.assertFalse(result["blocked"])
+        self.assertIn("update-policy-v1", result["migration_ids"])
+        self.assertEqual(result["diagnostics"], [])
+
+    def test_update_policy_schema_migration_requires_exact_path_bound_base(self):
+        old_schema = b'{"schema_version":2,"properties":{}}'
+        new_schema = b'{"schema_version":2,"properties":{"update_policy":{}}}'
+        managed = {
+            "bootstrap-manifest.schema.json": {
+                "owner": "bootstrap-managed",
+                "source_path": "bootstrap-manifest.schema.json",
+                "reconciliation": {
+                    "version": 1,
+                    "migration_id": "update-policy-v1",
+                    "base_source_path": "migration-bases/bootstrap-manifest-schema-v2.json",
+                    "base_sha256": digest(old_schema),
+                },
+            }
+        }
+        with self.assertRaisesRegex(reconciler.ReconcileError, "Migration base source digest mismatch"):
+            release_fixture(
+                "1.0.5",
+                files={"bootstrap-manifest.schema.json": new_schema},
+                managed_paths=managed,
+            )
+
     def test_archive_rejects_unsupported_migration_metadata(self):
         files = {MIGRATION_BASE: b"base"}
         managed = {
