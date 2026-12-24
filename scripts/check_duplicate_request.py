@@ -186,7 +186,7 @@ def validate_duplicate_request(
                     continue
                 if not isinstance(body, str) or not body.startswith("gateway-result:v1"):
                     continue
-                if not re.search(r"(?m)^Request: " + re.escape(retry_request_id) + r"\\s*$", body):
+                if not re.search(r"(?m)^Request: " + re.escape(retry_request_id) + r"\s*$", body):
                     continue
                 lines = {
                     line.partition(":")[0].strip(): line.partition(":")[2].strip()
