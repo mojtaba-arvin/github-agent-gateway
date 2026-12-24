@@ -1,0 +1,61 @@
+name: Bootstrap consumer release impact classification
+
+run-name: Bootstrap release impact / ${{ github.run_id }}
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bootstrap-consumer-release-impact
+  cancel-in-progress: false
+
+jobs:
+  classify:
+    name: Verify and classify latest Bootstrap release impact (read-only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Check out protected Gateway source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.12"
+
+      - name: Mint read-only Bootstrap source token
+        id: bootstrap-source-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.GATEWAY_APP_ID }}
+          private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: github-repository-bootstrap
+          permission-contents: read
+
+      - name: Mint read-only Gateway contract token
+        id: gateway-read-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.GATEWAY_APP_ID }}
+          private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: github-agent-gateway
+          permission-contents: read
+
+      - name: Verify immutable release provenance and classify exact archive impact
+        id: classify
+        env:
+          BOOTSTRAP_GITHUB_TOKEN: ${{ steps.bootstrap-source-token.outputs.token }}
+          GATEWAY_GITHUB_TOKEN: ${{ steps.gateway-read-token.outputs.token }}
+        run: python scripts/classify_bootstrap_release_impact.py
