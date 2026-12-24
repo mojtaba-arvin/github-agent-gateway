@@ -151,6 +151,7 @@ def classify_manifest(
     gateway_repository: str,
     gateway_repository_id: int,
     app_id: int,
+    repository_id: int,
 ) -> dict[str, Any] | None:
     """Return a sanitized enrollment record, or None for a non-enrolled repository."""
     schema_version = manifest.get("schema_version")
@@ -170,6 +171,16 @@ def classify_manifest(
         }
     gateway = manifest.get("gateway")
     if schema_version == 2:
+        required = {
+            "profile", "creation", "bootstrap", "gateway", "identity",
+            "desired_state", "observed_state", "applied_state", "migration_state",
+            "verification", "template_provenance", "template_distribution",
+        }
+        if not required.issubset(manifest):
+            return None
+        if (not isinstance(manifest.get("profile"), str) or not manifest["profile"]
+                or any(not isinstance(manifest.get(key), dict) for key in required - {"profile"})):
+            return None
         if not isinstance(gateway, dict):
             return None
         if (gateway.get("repository") != gateway_repository
@@ -180,16 +191,33 @@ def classify_manifest(
     desired = manifest.get("desired_state")
     components = desired.get("components") if isinstance(desired, dict) else None
     bootstrap = components.get("github-repository-bootstrap") if isinstance(components, dict) else None
+    gateway_component = components.get("github-agent-gateway") if isinstance(components, dict) else None
     if not isinstance(bootstrap, dict):
         return None
     version = bootstrap.get("version")
     commit = bootstrap.get("commit")
-    if not isinstance(version, str) or not VERSION_RE.fullmatch(version) or bootstrap.get("channel") != "stable":
+    if (not isinstance(version, str) or not VERSION_RE.fullmatch(version)
+            or bootstrap.get("channel") != "stable"
+            or bootstrap.get("repository") != "mojtaba-arvin/github-repository-bootstrap"):
         return None
     if not isinstance(commit, str) or not SHA_RE.fullmatch(commit):
         return None
+    if schema_version == 2:
+        gateway_commit = gateway.get("commit")
+        gateway_version = gateway.get("skill_version")
+        if (not isinstance(gateway_component, dict)
+                or gateway_component.get("repository") != gateway_repository
+                or gateway_component.get("channel") != "stable"
+                or not isinstance(gateway_component.get("commit"), str)
+                or not SHA_RE.fullmatch(gateway_component["commit"])
+                or not isinstance(gateway_component.get("version"), str)
+                or not VERSION_RE.fullmatch(gateway_component["version"])
+                or gateway_commit != gateway_component["commit"]
+                or gateway_version != gateway_component["version"]):
+            return None
     return {
         "repository": repository,
+        "repository_id": repository_id,
         "default_branch": default_branch,
         "manifest_schema_version": schema_version,
         "bootstrap_version": version,
@@ -219,6 +247,7 @@ def discover(gh: GitHub, *, gateway_repository: str, gateway_repository_id: int,
             gateway_repository=gateway_repository,
             gateway_repository_id=gateway_repository_id,
             app_id=app_id,
+            repository_id=item["id"],
         )
         if record is None:
             continue
