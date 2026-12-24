@@ -874,7 +874,7 @@ jobs:
               raise SystemExit(0)
           repository=os.environ["GITHUB_REPOSITORY"]
           issue=os.environ["ISSUE_NUMBER"]
-          # Keep the active queue index until the durable queue processor
+          # Keep gateway-request active until the durable queue processor
           # publishes the unresolved audit notice and closes the request receipt.
           if status == "result_unconfirmed":
               evidence=result.get("mutation_evidence") if isinstance(result.get("mutation_evidence"),list) else []
