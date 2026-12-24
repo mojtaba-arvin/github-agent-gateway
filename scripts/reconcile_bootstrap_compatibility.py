@@ -495,10 +495,6 @@ def classify_release_impact(baseline: dict[str, Any], target: dict[str, Any]) ->
     new_matrix = target["component_compatibility"]
     old_supported = {item.get("id"): item for item in old_matrix.get("supported_combinations", []) if isinstance(item, dict)}
     new_supported = {item.get("id"): item for item in new_matrix.get("supported_combinations", []) if isinstance(item, dict)}
-    old_unsupported = {
-        json.dumps(item.get("components"), sort_keys=True): item
-        for item in old_matrix.get("unsupported_combinations", []) if isinstance(item, dict)
-    }
     new_unsupported = {
         json.dumps(item.get("components"), sort_keys=True): item
         for item in new_matrix.get("unsupported_combinations", []) if isinstance(item, dict)
