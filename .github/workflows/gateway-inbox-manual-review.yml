@@ -9,6 +9,21 @@ on:
         description: Correlation ID injected by the protected Gateway
         type: string
         required: true
+      source_issue_number:
+        description: Gateway-injected source Issue number for request correlation
+        type: string
+        required: false
+        default: ""
+      actor_id:
+        description: Gateway-injected authenticated actor ID
+        type: string
+        required: false
+        default: ""
+      actor_login:
+        description: Gateway-injected authenticated actor login
+        type: string
+        required: false
+        default: ""
       scan_mode:
         description: Select open manual-review reconciliation or closed terminal recovery
         type: choice
