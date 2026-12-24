@@ -15,6 +15,18 @@ class CleanupFinalizedReceiptsTests(unittest.TestCase):
             {"labels": ["gateway-result-unconfirmed", "bug"], "assignees": []},
         )
 
+    def test_patch_does_not_change_closed_state_or_close_reason(self):
+        issue = {
+            "state": "closed",
+            "state_reason": "not_planned",
+            "labels": [{"name": LABEL}],
+            "assignees": [],
+        }
+        patch = patch_for_issue(issue)
+        self.assertEqual(patch, {"labels": [], "assignees": []})
+        self.assertNotIn("state", patch)
+        self.assertNotIn("state_reason", patch)
+
     def test_skips_closed_receipt_without_stale_metadata(self):
         issue = {"state": "closed", "labels": [{"name": "bug"}], "assignees": []}
         self.assertIsNone(patch_for_issue(issue))
