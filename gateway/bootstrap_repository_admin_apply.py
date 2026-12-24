@@ -13,6 +13,8 @@ from .api_executor import TaskError
 
 BOOTSTRAP_RULESET_SOURCE_REPOSITORY = "mojtaba-arvin/github-repository-bootstrap"
 BOOTSTRAP_RULESET_SOURCE_SHA = "7851d6633de8749b8567cd02bcc12e2fa36025fd"
+BRANCH_NAME_POLICY_WORKFLOW_BLOB_SHA = "9c815d0f3c0095ce833e3f70ac67fcf4feaa782b"
+BRANCH_NAME_POLICY_VALIDATOR_BLOB_SHA = "4f9001029885575760609c3309330a7c1e75cafa"
 BRANCH_RULESET_NAME = "canonical-branch-naming"
 BRANCH_NAME_PATTERN = (
     r"^(main|(feat|fix|test|docs|refactor|perf|ci|build|chore|audit|quality)/"
