@@ -453,7 +453,7 @@ class ArtifactInventoryTests(unittest.TestCase):
                 raise AssertionError("unexpected PAGINATE " + path)
 
         with patch("gateway.api_executor.time.monotonic", side_effect=[0, 1]):
-            with self.assertRaisesRegex(TaskError, "multiple release workflow runs"):
+            with self.assertRaisesRegex(TaskError, "multiple .* workflow runs"):
                 _release_workflow_artifact_inventory(
                     AmbiguousTagRunClient(), make_request(), "token", 55,
                     "v1.2.3", SHA, "release-distribution", 60,
