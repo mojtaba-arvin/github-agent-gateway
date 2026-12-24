@@ -501,8 +501,8 @@ def classify_release_impact(baseline: dict[str, Any], target: dict[str, Any]) ->
 
     old_component = _component_manifest(old_manifest)
     new_component = _component_manifest(new_manifest)
-    old_schema_versions = old_component.get("contracts", {}).get("manifest_schemas")
-    new_schema_versions = new_component.get("contracts", {}).get("manifest_schemas")
+    old_schema_versions = set(old_component.get("contracts", {}).get("manifest_schemas", []))
+    new_schema_versions = set(new_component.get("contracts", {}).get("manifest_schemas", []))
     old_matrix = baseline["component_compatibility"]
     new_matrix = target["component_compatibility"]
     old_supported = {item.get("id"): item for item in old_matrix.get("supported_combinations", []) if isinstance(item, dict)}
@@ -521,26 +521,41 @@ def classify_release_impact(baseline: dict[str, Any], target: dict[str, Any]) ->
         json.dumps(item.get("components"), sort_keys=True)
         for item in old_supported.values()
     }
-    new_supported_components = {
-        json.dumps(item.get("components"), sort_keys=True)
-        for item in new_supported.values()
-    }
     newly_unsupported_old_support = bool(old_supported_components & set(new_unsupported))
-    protocol_changed = (
+    removed_supported_combination = any(
+        key not in new_supported or old_supported[key] != new_supported[key]
+        for key in old_supported
+    )
+    manifest_schema_break = (
         old_manifest.get("schema_version") != new_manifest.get("schema_version")
-        or old_schema_versions != new_schema_versions
-        or any(key not in new_supported or old_supported[key] != new_supported[key] for key in old_supported)
-        or newly_unsupported_old_support
-        or component_contracts_changed
+        or bool(old_schema_versions - new_schema_versions)
     )
     schema_paths = sorted(
         path for path in set(old_files) | set(new_files)
         if path.endswith(".schema.json") and old_files.get(path) != new_files.get(path)
     )
-    if schema_paths:
-        protocol_changed = True
-    if protocol_changed and not migration_ids:
-        unsafe.append({"code": "PROTOCOL_OR_SCHEMA_CHANGED_WITHOUT_REGISTERED_MIGRATION", "path": "bootstrap-manifest.json"})
+    compatibility_contract_break = (
+        removed_supported_combination or newly_unsupported_old_support or component_contracts_changed
+    )
+    protocol_changed = manifest_schema_break or compatibility_contract_break or bool(schema_paths)
+    protocol_migration_ids: set[str] = set()
+    for path in schema_paths:
+        source_owner = source_owners.get(path)
+        destination = source_owner[0] if source_owner else None
+        migration = new_managed.get(destination, {}).get("reconciliation") if destination else None
+        if migration and migration["migration_id"] in {"gateway-capabilities-v1", "gateway-capabilities-v2"}:
+            protocol_migration_ids.add(migration["migration_id"])
+        else:
+            unsafe.append({"code": "SCHEMA_FILE_CHANGED_WITHOUT_PATH_BOUND_MIGRATION", "path": path})
+    if compatibility_contract_break:
+        protocol_migration_ids.update(
+            migration_id for migration_id in migration_ids
+            if migration_id in {"gateway-capabilities-v1", "gateway-capabilities-v2"}
+        )
+        if not protocol_migration_ids:
+            unsafe.append({"code": "COMPATIBILITY_CONTRACT_CHANGED_WITHOUT_REGISTERED_MIGRATION", "path": "component-compatibility.json"})
+    if manifest_schema_break:
+        unsafe.append({"code": "MANIFEST_SCHEMA_VERSION_CHANGED_WITHOUT_EXPLICIT_SCHEMA_MIGRATION", "path": "bootstrap-manifest.json"})
 
     if unsafe:
         classification = "INCOMPATIBLE_UNSAFE"
