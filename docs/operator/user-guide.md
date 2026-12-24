@@ -311,25 +311,25 @@ After reviewing the result and verifying any target-side effect, the original re
 
 Request Issues are never automatically deleted. The Issue body, result, workflow links, and optional acknowledgement are the audit trail. If a request needs more work, create a new Issue with a new request ID and link it to the previous one.
 
-## Recover a manual-review request
+## Unconfirmed Gateway outcome receipts
 
-The `gateway-manual-review` label is an operator index, not permission to retry. A manual-review record is deliberately excluded from automatic Apply selection. The dedicated manual-review workflow wakes on a GitHub Actions bot `gateway-result:v1` comment, performs a 30-minute recovery sweep, and supports an immediate full sweep through an authorized Gateway `workflow.dispatch` request. The event is only a wake-up signal: the workflow re-reads the exact Issue, queue marker, request digest, result comment, and correlated run before changing any marker or label. Scheduled and operator-dispatched sweeps reconcile the complete manual-review index; neither path redispatches an operation.
+A Gateway request Issue records only the Gateway operation. If Gateway cannot prove whether a mutation or dispatch took effect after its bounded checks, it publishes the available evidence and a structured `gateway-reconciliation:v1` notice, applies the `gateway-result-unconfirmed` audit label, and closes the source Issue as `not_planned`. The label is a search/filter index on a closed receipt, not an open task queue. Gateway does not assign an owner, set a due date, wait for an agent, or automatically replay an ambiguous operation.
 
-1. Open the Issue and verify the exact `gateway-queue:v1` marker, request ID, body digest, actor ID, attempt, queue run ID, and lease history.
-2. Read every Gateway-authored `gateway-result:v1` comment for that request. Conflicting statuses are an ambiguity, not a basis for choosing the newest comment.
-3. Verify the exact Gateway queue run in this repository and confirm its workflow path, run ID, and final conclusion.
-4. For `workflow.dispatch`, inspect the separate `gateway-target-run:v1` marker and the target Actions run. Match target repository, workflow ID/path, run ID/URL, resolved head SHA, and requested ref. Use the observer's terminal status only after its identity checks pass.
-5. If the run or target resource is inaccessible, mismatched, or ambiguous, leave the Issue in manual review. Do not redispatch and do not edit Gateway-authored markers.
-6. If the target-side effect is proven complete, add a human audit note with the evidence URL. If the effect is proven absent and a retry is independently safe, create a new request Issue with a new request ID and link the original Issue. Never edit the original request body or reuse its request ID.
-7. Keep the original manual-review label until a verifiable terminal result is reconciled. `/gateway ack` records requester acknowledgement and closes an Issue; it is not a technical resolution or authorization to retry.
+An unresolved receipt means exactly that: Gateway could not safely establish the target-side effect. It does not claim that the operation definitely did not happen, and it does not claim target success. The mutation journal, request identity/digest, result comments, and workflow-run references remain available for an explicitly requested later investigation.
 
-The current Gateway intentionally has no manual override that can convert an ambiguous record directly to success. This is a fail-closed control: the queue marker and operator label remain the audit trail until a verifiable result or a separately reviewed recovery procedure resolves the ambiguity.
+1. If an agent is explicitly asked to investigate, start from the closed Issue carrying `gateway-result-unconfirmed`.
+2. Verify the immutable request ID/digest, Gateway queue marker, mutation journal, result comments, and exact workflow identity.
+3. For `workflow.dispatch`, inspect the target run only to determine whether the Gateway dispatch occurred; target workflow execution, tests, PRs, and product acceptance remain the target agent's responsibility.
+4. Never redispatch an ambiguous mutation. If evidence later proves a safe repeat is needed, create a new Gateway request with a new request ID and a fresh idempotency key, linking the original receipt.
+5. Do not reopen the Gateway receipt to track target work. Any follow-up implementation or remediation belongs in the target repository.
+
+Legacy open `gateway-manual-review` / `gateway-reconciliation-required` Issues are migrated by the bounded legacy sweep: it records a final disposition, removes the old open-review labels, and closes the receipt. New requests must not create those open review tasks.
 
 ## Workflow dispatch idempotency
 
 `workflow.dispatch` may include an optional `params.idempotency_key` (8–128 safe characters). Without an explicit key, Gateway derives a semantic key from the exact target repository, workflow, ref, and canonical inputs. Identical requests with different `request_id` values are rejected, including concurrent submissions. Supply a new unique explicit key only for an intentional repeat of the same workflow/ref/inputs. Reusing an explicit key is rejected. Gateway acquires the durable atomic claim before minting the target token or dispatching. Claims are durable and are not automatically released after success, failure, or cancellation.
 
-The Gateway result remains `dispatched` to distinguish dispatch acceptance from target execution. After the target observer verifies a terminal run, it adds `data.target_workflow` with the exact run ID, URL, terminal status, conclusion, and observation time to the original result comment. Successful target runs close the tracker; failures and cancellations remain open as follow-up work.
+The Gateway result remains `dispatched` to distinguish dispatch acceptance from target execution. Exact run correlation closes the Gateway receipt immediately, regardless of whether the target run is queued, in progress, successful, failed, or cancelled. A later target observer may add `data.target_workflow` with the exact run ID, URL, terminal status, conclusion, and observation time as audit evidence; it never reopens the Gateway receipt. Target failures and cancellations are followed up in the target repository.
 
 ## Guarded branch deletion request contract
 
