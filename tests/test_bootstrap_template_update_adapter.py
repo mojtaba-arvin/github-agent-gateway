@@ -34,7 +34,7 @@ class BootstrapTemplateUpdateAdapterTests(unittest.TestCase):
         with patch.dict("sys.modules", {"adoption": adoption}):
             result = _call_with_template_update_source_compat(
                 lambda: adoption.load_gateway_source_contract("root", "a" * 40),
-                source_commit=BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
+                compat_source_commit=BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
             )
         self.assertEqual(result, (source, capabilities, routing))
         self.assertIs(adoption.load_gateway_source_contract, original)
@@ -49,7 +49,7 @@ class BootstrapTemplateUpdateAdapterTests(unittest.TestCase):
         with patch.dict("sys.modules", {"adoption": adoption}):
             result = _call_with_template_update_source_compat(
                 lambda: adoption.load_gateway_source_contract("root", "a" * 40),
-                source_commit="f15d9003f51495a3998a972b7306a77f71852492",
+                compat_source_commit="f15d9003f51495a3998a972b7306a77f71852492",
             )
         self.assertEqual(result, (source, capabilities))
         self.assertIs(adoption.load_gateway_source_contract, original)
