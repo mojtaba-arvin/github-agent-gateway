@@ -8,12 +8,14 @@ import io
 import json
 import os
 import re
+import stat
 import sys
 import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
 from datetime import date
+from pathlib import PurePosixPath
 from typing import Any
 
 BOOTSTRAP_REPOSITORY = "mojtaba-arvin/github-repository-bootstrap"
@@ -266,6 +268,332 @@ def qualify_gateway_child_for_release(archive_payload: bytes, version: str) -> d
         return None
 
 
+
+SUPPORTED_MIGRATION_IDS = {
+    "legacy-agent-policy-v1",
+    "legacy-agent-workflow-v1",
+    "legacy-inspect-v1",
+    "gateway-capabilities-v1",
+    "gateway-capabilities-v2",
+    "legacy-inspect-preserve-v1",
+}
+MANAGED_OWNERS = {"bootstrap-managed", "repository-owned", "owner-managed", "externally-managed"}
+
+
+def safe_archive_path(value: Any, *, allow_directory: bool = False) -> str:
+    if not isinstance(value, str) or not value or "\\" in value or "\x00" in value or value.startswith("/"):
+        raise ReconcileError("Bootstrap archive contains an invalid relative path")
+    normalized = value.rstrip("/") if allow_directory else value
+    path = PurePosixPath(normalized)
+    if (not normalized or path.is_absolute() or any(part in {"", ".", ".."} for part in path.parts)
+            or path.as_posix() != normalized):
+        raise ReconcileError(f"Bootstrap archive contains an unsafe path: {value!r}")
+    return normalized
+
+
+def inspect_bootstrap_archive(payload: bytes, version: str) -> dict[str, Any]:
+    """Index exact archive file content and validate its declared consumer ownership metadata."""
+    prefix = f"github-repository-bootstrap-{version}/"
+    files: dict[str, str] = {}
+    manifest: dict[str, Any] | None = None
+    compatibility: dict[str, Any] | None = None
+    total_uncompressed = 0
+    try:
+        with zipfile.ZipFile(io.BytesIO(payload)) as archive:
+            if len(archive.infolist()) > 20_000:
+                raise ReconcileError("Bootstrap archive exceeds the file-count safety limit")
+            for info in archive.infolist():
+                if info.is_dir():
+                    continue
+                mode = info.external_attr >> 16
+                if mode and (stat.S_ISLNK(mode) or not stat.S_ISREG(mode)):
+                    raise ReconcileError("Bootstrap archive contains a non-regular file")
+                if info.file_size < 0 or info.file_size > 20_000_000:
+                    raise ReconcileError("Bootstrap archive member exceeds the size safety limit")
+                total_uncompressed += info.file_size
+                if total_uncompressed > 100_000_000:
+                    raise ReconcileError("Bootstrap archive exceeds the total uncompressed size limit")
+                if not info.filename.startswith(prefix):
+                    raise ReconcileError("Bootstrap archive contains a path outside its exact release root")
+                relative = safe_archive_path(info.filename[len(prefix):])
+                if relative in files:
+                    raise ReconcileError(f"Bootstrap archive contains a duplicate path: {relative}")
+                content = archive.read(info)
+                files[relative] = sha256(content)
+                if relative in {"bootstrap-manifest.json", "component-compatibility.json"}:
+                    try:
+                        value = json.loads(content.decode("utf-8"))
+                    except (UnicodeError, json.JSONDecodeError) as error:
+                        raise ReconcileError(f"Bootstrap archive has invalid {relative}") from error
+                    if not isinstance(value, dict):
+                        raise ReconcileError(f"Bootstrap archive {relative} must be a JSON object")
+                    if relative == "bootstrap-manifest.json":
+                        manifest = value
+                    else:
+                        compatibility = value
+    except (zipfile.BadZipFile, OSError) as error:
+        raise ReconcileError("Bootstrap release archive is not a readable ZIP") from error
+
+    if not isinstance(manifest, dict) or not isinstance(compatibility, dict):
+        raise ReconcileError("Bootstrap archive must contain its manifest and component compatibility matrix")
+    if manifest.get("schema_version") != 2 or manifest.get("repository") != BOOTSTRAP_REPOSITORY:
+        raise ReconcileError("Bootstrap archive manifest identity or schema is unsupported")
+    desired = manifest.get("desired_state")
+    components = desired.get("components") if isinstance(desired, dict) else None
+    bootstrap = components.get("github-repository-bootstrap") if isinstance(components, dict) else None
+    if (not isinstance(bootstrap, dict)
+            or bootstrap.get("repository") != BOOTSTRAP_REPOSITORY
+            or bootstrap.get("version") != version
+            or bootstrap.get("channel") != "stable"
+            or not isinstance(bootstrap.get("commit"), str)
+            or not SHA_RE.fullmatch(bootstrap["commit"])
+            or not isinstance(bootstrap.get("contracts"), dict)
+            or not isinstance(bootstrap["contracts"].get("manifest_schemas"), list)
+            or not bootstrap["contracts"]["manifest_schemas"]):
+        raise ReconcileError("Bootstrap archive manifest does not declare its exact stable component contract")
+    if (compatibility.get("schema_version") != 1
+            or not isinstance(compatibility.get("components"), dict)
+            or not isinstance(compatibility.get("supported_combinations"), list)
+            or not isinstance(compatibility.get("unsupported_combinations"), list)):
+        raise ReconcileError("Bootstrap archive component compatibility matrix is malformed")
+    matrix_component = compatibility["components"].get("github-repository-bootstrap")
+    if (not isinstance(matrix_component, dict)
+            or matrix_component.get("repository") != BOOTSTRAP_REPOSITORY
+            or matrix_component.get("version") != version
+            or matrix_component.get("commit") != bootstrap["commit"]
+            or matrix_component.get("channel") != "stable"):
+        raise ReconcileError("Bootstrap archive compatibility matrix disagrees with its manifest")
+
+    managed_paths = desired.get("managed_paths") if isinstance(desired, dict) else None
+    if not isinstance(managed_paths, dict):
+        raise ReconcileError("Bootstrap archive manifest has no managed-path ownership map")
+    normalized_managed: dict[str, dict[str, Any]] = {}
+    for destination, raw_record in managed_paths.items():
+        destination = safe_archive_path(destination, allow_directory=True)
+        if not isinstance(raw_record, dict) or raw_record.get("owner") not in MANAGED_OWNERS:
+            raise ReconcileError(f"Bootstrap archive has unknown ownership for {destination}")
+        record = dict(raw_record)
+        source_path = record.get("source_path")
+        if source_path is not None:
+            source_path = safe_archive_path(source_path)
+            if source_path not in files:
+                raise ReconcileError(f"Bootstrap-managed source path is absent from archive: {source_path}")
+            declared_sha = record.get("sha256")
+            if declared_sha is not None and declared_sha != files[source_path]:
+                raise ReconcileError(f"Bootstrap-managed source digest mismatch: {source_path}")
+            record["source_path"] = source_path
+        elif record["owner"] == "bootstrap-managed":
+            raise ReconcileError(f"Bootstrap-managed destination has no immutable source path: {destination}")
+        reconciliation = record.get("reconciliation")
+        if reconciliation is not None:
+            if not isinstance(reconciliation, dict):
+                raise ReconcileError(f"Invalid migration metadata for {destination}")
+            migration_id = reconciliation.get("migration_id")
+            base_path = reconciliation.get("base_source_path")
+            base_sha = reconciliation.get("base_sha256")
+            if (reconciliation.get("version") != 1
+                    or migration_id not in SUPPORTED_MIGRATION_IDS
+                    or not isinstance(base_path, str)
+                    or not isinstance(base_sha, str)
+                    or not re.fullmatch(r"[0-9a-f]{64}", base_sha)):
+                raise ReconcileError(f"Unsupported or malformed migration metadata for {destination}")
+            base_path = safe_archive_path(base_path)
+            if base_path not in files or files[base_path] != base_sha:
+                raise ReconcileError(f"Migration base source digest mismatch for {destination}")
+            record["reconciliation"] = {
+                "migration_id": migration_id,
+                "base_source_path": base_path,
+                "base_sha256": base_sha,
+            }
+        normalized_managed[destination] = record
+
+    return {
+        "archive_file_hashes": files,
+        "consumer_manifest": manifest,
+        "component_compatibility": compatibility,
+        "managed_paths": normalized_managed,
+        "archive_sha256": sha256(payload),
+    }
+
+
+def _component_manifest(manifest: dict[str, Any]) -> dict[str, Any]:
+    desired = manifest.get("desired_state")
+    components = desired.get("components") if isinstance(desired, dict) else None
+    bootstrap = components.get("github-repository-bootstrap") if isinstance(components, dict) else None
+    if not isinstance(bootstrap, dict):
+        raise ReconcileError("Bootstrap release manifest component is missing")
+    return bootstrap
+
+
+def classify_release_impact(baseline: dict[str, Any], target: dict[str, Any]) -> dict[str, Any]:
+    """Classify exact source archive changes using manifest ownership and registered migrations."""
+    if semver(target.get("version", "")) <= semver(baseline.get("version", "")):
+        raise ReconcileError("Target Bootstrap release must be newer than the accepted baseline")
+    for release in (baseline, target):
+        if (not isinstance(release.get("archive_file_hashes"), dict)
+                or not isinstance(release.get("managed_paths"), dict)
+                or not isinstance(release.get("consumer_manifest"), dict)
+                or not isinstance(release.get("component_compatibility"), dict)):
+            raise ReconcileError("Release impact classification requires verified archive and ownership evidence")
+
+    old_manifest, new_manifest = baseline["consumer_manifest"], target["consumer_manifest"]
+    old_managed, new_managed = baseline["managed_paths"], target["managed_paths"]
+    old_files, new_files = baseline["archive_file_hashes"], target["archive_file_hashes"]
+    changed = sorted(path for path in set(old_files) | set(new_files)
+                     if old_files.get(path) != new_files.get(path)
+                     and path not in {"bootstrap-manifest.json", "component-compatibility.json"})
+    managed_destinations: set[str] = set()
+    migration_ids: set[str] = set()
+    internal_paths: list[str] = []
+    unsafe: list[dict[str, str]] = []
+
+    for destination, old_record in old_managed.items():
+        new_record = new_managed.get(destination)
+        if new_record is None:
+            unsafe.append({"code": "MANAGED_DESTINATION_REMOVED", "path": destination})
+            continue
+        if old_record.get("owner") != new_record.get("owner"):
+            unsafe.append({"code": "MANAGED_OWNER_CHANGED", "path": destination})
+        if old_record.get("source_path") != new_record.get("source_path"):
+            migration = new_record.get("reconciliation")
+            if not migration:
+                unsafe.append({"code": "MANAGED_SOURCE_MAPPING_CHANGED_WITHOUT_MIGRATION", "path": destination})
+            else:
+                migration_ids.add(migration["migration_id"])
+        old_migration = old_record.get("reconciliation")
+        new_migration = new_record.get("reconciliation")
+        if old_migration != new_migration and new_migration:
+            migration_ids.add(new_migration["migration_id"])
+
+    source_owners: dict[str, tuple[str, str]] = {}
+    migration_sources: dict[str, tuple[str, str]] = {}
+    for destination, record in {**old_managed, **new_managed}.items():
+        source_path = record.get("source_path")
+        if source_path:
+            source_owners[source_path] = (destination, record["owner"])
+        migration = record.get("reconciliation")
+        if migration:
+            migration_sources[migration["base_source_path"]] = (destination, migration["migration_id"])
+
+    for path in changed:
+        source_owner = source_owners.get(path)
+        migration_source = migration_sources.get(path)
+        if migration_source:
+            migration_ids.add(migration_source[1])
+        elif source_owner:
+            destination, owner = source_owner
+            if owner != "bootstrap-managed":
+                unsafe.append({"code": "NON_BOOTSTRAP_OWNED_SOURCE_CHANGED", "path": path})
+            else:
+                record = new_managed.get(destination, {})
+                migration = record.get("reconciliation")
+                if migration:
+                    migration_ids.add(migration["migration_id"])
+                else:
+                    managed_destinations.add(destination)
+        else:
+            internal_paths.append(path)
+
+    # A new managed destination is a consumer addition only when it has a verified source file.
+    for destination, record in new_managed.items():
+        if destination not in old_managed and record.get("owner") == "bootstrap-managed":
+            managed_destinations.add(destination)
+
+    old_component = _component_manifest(old_manifest)
+    new_component = _component_manifest(new_manifest)
+    old_schema_versions = set(old_component.get("contracts", {}).get("manifest_schemas", []))
+    new_schema_versions = set(new_component.get("contracts", {}).get("manifest_schemas", []))
+    old_matrix = baseline["component_compatibility"]
+    new_matrix = target["component_compatibility"]
+    old_supported = {item.get("id"): item for item in old_matrix.get("supported_combinations", []) if isinstance(item, dict)}
+    new_supported = {item.get("id"): item for item in new_matrix.get("supported_combinations", []) if isinstance(item, dict)}
+    new_unsupported = {
+        json.dumps(item.get("components"), sort_keys=True): item
+        for item in new_matrix.get("unsupported_combinations", []) if isinstance(item, dict)
+    }
+    old_components = old_matrix.get("components", {})
+    new_components = new_matrix.get("components", {})
+    component_contracts_changed = any(
+        old_components.get(name, {}).get("contracts") != new_components.get(name, {}).get("contracts")
+        for name in {"github-repository-bootstrap", "github-agent-gateway"}
+    )
+    old_supported_components = {
+        json.dumps(item.get("components"), sort_keys=True)
+        for item in old_supported.values()
+    }
+    newly_unsupported_old_support = bool(old_supported_components & set(new_unsupported))
+    removed_supported_combination = any(
+        key not in new_supported or old_supported[key] != new_supported[key]
+        for key in old_supported
+    )
+    manifest_schema_break = (
+        old_manifest.get("schema_version") != new_manifest.get("schema_version")
+        or bool(old_schema_versions - new_schema_versions)
+    )
+    schema_paths = sorted(
+        path for path in set(old_files) | set(new_files)
+        if path.endswith(".schema.json") and old_files.get(path) != new_files.get(path)
+    )
+    compatibility_contract_break = (
+        removed_supported_combination or newly_unsupported_old_support or component_contracts_changed
+    )
+    protocol_changed = manifest_schema_break or compatibility_contract_break or bool(schema_paths)
+    protocol_migration_ids: set[str] = set()
+    for path in schema_paths:
+        source_owner = source_owners.get(path)
+        destination = source_owner[0] if source_owner else None
+        migration = new_managed.get(destination, {}).get("reconciliation") if destination else None
+        if migration and migration["migration_id"] in {"gateway-capabilities-v1", "gateway-capabilities-v2"}:
+            protocol_migration_ids.add(migration["migration_id"])
+        else:
+            unsafe.append({"code": "SCHEMA_FILE_CHANGED_WITHOUT_PATH_BOUND_MIGRATION", "path": path})
+    if compatibility_contract_break:
+        protocol_migration_ids.update(
+            migration_id for migration_id in migration_ids
+            if migration_id in {"gateway-capabilities-v1", "gateway-capabilities-v2"}
+        )
+        if not protocol_migration_ids:
+            unsafe.append({"code": "COMPATIBILITY_CONTRACT_CHANGED_WITHOUT_REGISTERED_MIGRATION", "path": "component-compatibility.json"})
+    if manifest_schema_break:
+        unsafe.append({"code": "MANIFEST_SCHEMA_VERSION_CHANGED_WITHOUT_EXPLICIT_SCHEMA_MIGRATION", "path": "bootstrap-manifest.json"})
+
+    if unsafe:
+        classification = "INCOMPATIBLE_UNSAFE"
+    elif protocol_changed or migration_ids:
+        classification = "CONSUMER_PROTOCOL_SCHEMA_MIGRATION"
+    elif managed_destinations:
+        classification = "BOOTSTRAP_MANAGED_CONSUMER_FILES"
+    else:
+        classification = "GATEWAY_INTERNAL_ONLY"
+
+    return {
+        "schema_version": 1,
+        "classification": classification,
+        "consumer_update_required": classification in {
+            "BOOTSTRAP_MANAGED_CONSUMER_FILES",
+            "CONSUMER_PROTOCOL_SCHEMA_MIGRATION",
+        },
+        "blocked": classification == "INCOMPATIBLE_UNSAFE",
+        "baseline": {
+            "version": baseline["version"],
+            "tag": baseline["tag"],
+            "release_commit": baseline["release_commit"],
+            "archive_sha256": baseline["archive_sha256"],
+        },
+        "target": {
+            "version": target["version"],
+            "tag": target["tag"],
+            "release_commit": target["release_commit"],
+            "archive_sha256": target["archive_sha256"],
+        },
+        "changed_archive_paths": changed,
+        "managed_destination_paths": sorted(managed_destinations),
+        "migration_ids": sorted(migration_ids),
+        "internal_changed_paths": internal_paths,
+        "diagnostics": unsafe,
+    }
+
+
 def verify_release(gh: GitHub, release: dict[str, Any]) -> dict[str, Any] | None:
     if release.get("draft") or release.get("prerelease") or not release.get("published_at"):
         return None
@@ -297,6 +625,7 @@ def verify_release(gh: GitHub, release: dict[str, Any]) -> dict[str, Any] | None
     gateway_child = qualify_gateway_child_for_release(payloads["archive"], version)
     if gateway_child is None:
         return None
+    impact_data = inspect_bootstrap_archive(payloads["archive"], version)
     descriptor = json.loads(payloads["descriptor"].decode("utf-8"))
     manifest = json.loads(payloads["manifest"].decode("utf-8"))
     tag_commit = resolve_tag_commit(gh, tag)
@@ -342,6 +671,7 @@ def verify_release(gh: GitHub, release: dict[str, Any]) -> dict[str, Any] | None
         "descriptor_sha256": sha256(payloads["descriptor"]),
         "manifest_schema_versions": descriptor["manifest_schema_versions"],
         "gateway_child": gateway_child,
+        **impact_data,
     }
 
 
