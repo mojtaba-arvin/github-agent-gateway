@@ -609,6 +609,78 @@ jobs:
           set -euo pipefail
           python -m gateway.api_cli execute --body-file gateway-request.txt --output-file gateway-result.json
 
+      - name: Derive the exact initialization PR binding for branch Ruleset verification
+        id: initialization-pr
+        if: success() && steps.execute.outcome == 'success'
+        env:
+          REQUEST_FILE: gateway-request.txt
+          RESULT_FILE: gateway-result.json
+          REQUEST_OPERATION: ${{ steps.validate-request.outputs.operation }}
+          BOOTSTRAP_MODE: ${{ steps.validate-request.outputs.bootstrap_mode }}
+        run: |
+          set -euo pipefail
+          python scripts/bootstrap_initialization_ruleset.py prepare
+
+      - name: Verify initiating admin and exact-head initialization PR gate
+        id: initialization-pr-gate
+        if: steps.initialization-pr.outputs.required == 'true'
+        continue-on-error: true
+        env:
+          GATEWAY_INITIALIZATION_TOKEN: ${{ steps.app-token.outputs.token }}
+          TARGET_REPOSITORY: ${{ inputs.repository }}
+          ACTOR_ID: ${{ inputs.actor_id }}
+          ACTOR_LOGIN: ${{ steps.request.outputs.actor_login }}
+          PR_NUMBER: ${{ steps.initialization-pr.outputs.pr_number }}
+          HEAD_SHA: ${{ steps.initialization-pr.outputs.head_sha }}
+        run: |
+          set -euo pipefail
+          python scripts/bootstrap_initialization_ruleset.py verify
+
+      - name: Mint a separate target-scoped Ruleset Administration token after PR gate success
+        id: ruleset-admin-token
+        if: steps.initialization-pr-gate.outputs.verified == 'true'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.GATEWAY_APP_ID }}
+          private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
+          owner: ${{ steps.validate-request.outputs.repository_owner }}
+          repositories: ${{ steps.validate-request.outputs.repository_name }}
+          permission-metadata: read
+          permission-administration: write
+          permission-checks: read
+          permission-pull-requests: read
+
+      - name: Check out the exact pinned Bootstrap branch-policy source
+        if: steps.initialization-pr-gate.outputs.verified == 'true'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: mojtaba-arvin/github-repository-bootstrap
+          ref: 7851d6633de8749b8567cd02bcc12e2fa36025fd
+          path: bootstrap-ruleset-source
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Apply and fully read back the canonical branch Ruleset before initialization completion
+        id: apply-initialization-ruleset
+        if: always() && steps.execute.outcome == 'success' && steps.initialization-pr.outputs.required == 'true'
+        env:
+          RESULT_FILE: gateway-result.json
+          PR_GATE_VERIFIED: ${{ steps.initialization-pr-gate.outputs.verified || 'false' }}
+          PR_GATE_STATUS: ${{ steps.initialization-pr-gate.outputs.status || 'BLOCKED' }}
+          PR_GATE_REASON: ${{ steps.initialization-pr-gate.outputs.reason || steps.initialization-pr.outputs.prepare_error || 'INITIALIZATION_PR_GATE_NOT_VERIFIED' }}
+          GATEWAY_RULESET_TOKEN: ${{ steps.ruleset-admin-token.outputs.token || '' }}
+          BOOTSTRAP_RULESET_SOURCE_ROOT: bootstrap-ruleset-source
+          TARGET_REPOSITORY: ${{ inputs.repository }}
+          ACTOR_ID: ${{ inputs.actor_id }}
+          ACTOR_LOGIN: ${{ steps.request.outputs.actor_login }}
+          PR_NUMBER: ${{ steps.initialization-pr-gate.outputs.pr_number || steps.initialization-pr.outputs.pr_number }}
+          HEAD_SHA: ${{ steps.initialization-pr-gate.outputs.head_sha || steps.initialization-pr.outputs.head_sha }}
+          GATEWAY_API_USAGE_FILE: gateway-api-usage.json
+          GATEWAY_EXECUTION_JOURNAL_PATH: gateway-execution-journal.jsonl
+        run: |
+          set -euo pipefail
+          python scripts/bootstrap_initialization_ruleset.py apply
+
       - name: Upload sanitized GitHub App API usage evidence
         if: always() && hashFiles('gateway-api-usage.json') != ''
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
