@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from gateway.api_contract import BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, BOOTSTRAP_SOURCE_REPOSITORY
+from gateway.api_contract import BOOTSTRAP_SELF_ADOPTION_ENGINE_COMMIT, BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, BOOTSTRAP_SOURCE_REPOSITORY
 from gateway.bootstrap_self_adoption import execute, _safe_exception_detail
 from gateway.task import TaskError
 
@@ -66,7 +66,7 @@ class BootstrapSelfAdoptionExecutorTests(unittest.TestCase):
         }
         if operation == "apply":
             params.update({
-                "destination_base_sha": BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT,
+                "destination_base_sha": CANDIDATE,
                 "plan_digest": "a" * 64,
                 "idempotency_key": "self-adoption-test-0001",
             })
@@ -79,7 +79,7 @@ class BootstrapSelfAdoptionExecutorTests(unittest.TestCase):
     def fake_git(self, root, *args, check=True):
         self.git_calls.append(args)
         if args[:2] == ("rev-parse", "HEAD"):
-            output = BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT
+            output = BOOTSTRAP_SELF_ADOPTION_ENGINE_COMMIT
         elif args[:2] == ("remote", "get-url"):
             output = f"https://github.com/{BOOTSTRAP_SOURCE_REPOSITORY}.git"
         elif args[:2] == ("merge-base", "--is-ancestor"):
@@ -90,6 +90,11 @@ class BootstrapSelfAdoptionExecutorTests(unittest.TestCase):
         else:
             output = ""
         return subprocess.CompletedProcess(["git"], 0, stdout=output, stderr="")
+
+    def test_engine_checkout_pin_is_separate_from_prior_release_source(self):
+        self.assertEqual(BOOTSTRAP_SELF_ADOPTION_ENGINE_COMMIT, "96a281a84558ea5292f2d5fcc797d20cf97d5cd5")
+        self.assertEqual(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, "92b040156a49e87f9dce5b8cb03bfb64d4ae9659")
+        self.assertNotEqual(BOOTSTRAP_SELF_ADOPTION_ENGINE_COMMIT, BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT)
 
     def test_preview_injects_app_client_and_never_requests_apply(self):
         with patch("gateway.bootstrap_self_adoption._git", side_effect=self.fake_git):
@@ -118,7 +123,7 @@ class BootstrapSelfAdoptionExecutorTests(unittest.TestCase):
         args, kwargs = self.update_calls[0]
         self.assertFalse(kwargs["self_adoption_preview"])
         self.assertEqual(kwargs["expected_plan_digest"], "a" * 64)
-        self.assertEqual(kwargs["expected_destination_base_sha"], BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT)
+        self.assertEqual(kwargs["expected_destination_base_sha"], CANDIDATE)
         self.assertEqual(kwargs["commit_identity"], identity)
 
     def test_apply_accepts_published_pull_request_created_status(self):
@@ -155,7 +160,7 @@ class BootstrapSelfAdoptionExecutorTests(unittest.TestCase):
     def test_candidate_not_descended_from_release_fails_before_client_injection(self):
         def not_ancestor(root, *args, check=True):
             if args[:2] == ("rev-parse", "HEAD"):
-                return subprocess.CompletedProcess(["git"], 0, stdout=BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, stderr="")
+                return subprocess.CompletedProcess(["git"], 0, stdout=BOOTSTRAP_SELF_ADOPTION_ENGINE_COMMIT, stderr="")
             if args[:2] == ("remote", "get-url"):
                 return subprocess.CompletedProcess(["git"], 0, stdout=f"https://github.com/{BOOTSTRAP_SOURCE_REPOSITORY}.git", stderr="")
             if args[:2] == ("merge-base", "--is-ancestor"):

@@ -2341,6 +2341,11 @@
           ]
         },
         "self_adoption": {
+          "engine": {
+            "repository": "mojtaba-arvin/github-repository-bootstrap",
+            "commit": "96a281a84558ea5292f2d5fcc797d20cf97d5cd5",
+            "purpose": "immutable code snapshot used to execute self-adoption; distinct from the prior-release source_commit"
+          },
           "preview": {
             "required": [
               "contract_version",
@@ -2376,7 +2381,7 @@
               "source_commit": "92b040156a49e87f9dce5b8cb03bfb64d4ae9659"
             },
             "constraints": {
-              "destination_base_sha": "must equal the exact immutable source_commit",
+              "destination_base_sha": "exact destination default-branch SHA returned by READY Preview; independently re-read before Apply",
               "plan_digest": "full lowercase SHA-256 digest from READY Preview",
               "idempotency_key": "unique 8-128 character key"
             },
