@@ -900,7 +900,7 @@ class GatewayQueueRecordTests(unittest.TestCase):
             self.assertIn('"diagnosis_status": "finalized_unresolved"',notice_call.args[3]["body"])
             close_call=next(call for call in calls if call.args[1]=="PATCH" and call.args[2].endswith("/issues/52"))
             self.assertEqual(close_call.args[3],{"state":"closed","state_reason":"not_planned","assignees":[]})
-            self.assertFalse(any("assignees" in call.args[3] for call in calls if len(call.args)>3 and isinstance(call.args[3],dict)))
+            self.assertFalse(any(bool(call.args[3].get("assignees")) for call in calls if len(call.args)>3 and isinstance(call.args[3],dict)))
             self.assertEqual(items[0]["issue_number"],52)
             self.assertEqual(items[0]["owner"],"")
             self.assertEqual(items[0]["due_at"],"")
@@ -1296,7 +1296,7 @@ class GatewayQueueRecordTests(unittest.TestCase):
         with patch("scripts.process_gateway_queue.api") as api_mock:
             self.assertTrue(close_terminal_issue("token","owner","repo",123,"error",payload))
         api_mock.assert_called_once_with("token","PATCH","/repos/owner/repo/issues/123",
-            {"state":"closed","state_reason":"not_planned"})
+            {"state":"closed","state_reason":"not_planned","assignees":[]})
 
     def test_result_for_another_request_does_not_match(self):
         comments=[{"id":1,"user":{"login":"github-actions[bot]"},"body":"\n".join(["gateway-result:v1","","Request: other","Status: ok","Workflow run: https://github.com/o/r/actions/runs/41"])}]
