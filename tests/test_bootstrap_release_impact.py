@@ -151,6 +151,10 @@ class BootstrapReleaseImpactTests(unittest.TestCase):
         self.assertEqual(result["classification"], "GATEWAY_INTERNAL_ONLY")
         self.assertFalse(result["consumer_update_required"])
         self.assertEqual(result["internal_changed_paths"], ["README.md"])
+        self.assertEqual(result["baseline"]["archive_sha256"], baseline["archive_sha256"])
+        self.assertEqual(result["target"]["archive_sha256"], target["archive_sha256"])
+        self.assertEqual(result["baseline"]["release_manifest_sha256"], baseline["release_manifest_sha256"])
+        self.assertEqual(result["target"]["release_manifest_sha256"], target["release_manifest_sha256"])
 
     def test_bootstrap_managed_source_content_change_requires_consumer_update(self):
         old = b"old managed workflow"
