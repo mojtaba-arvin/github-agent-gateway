@@ -16,7 +16,7 @@ BOOTSTRAP_RULESET_SOURCE_SHA = "7851d6633de8749b8567cd02bcc12e2fa36025fd"
 BRANCH_RULESET_NAME = "canonical-branch-naming"
 BRANCH_NAME_PATTERN = (
     r"^(main|(feat|fix|test|docs|refactor|perf|ci|build|chore|audit|quality)/"
-    r"issue-[1-9][0-9]*(?:-recovery-[1-9][0-9]*)?)\\n?$"
+    r"issue-[1-9][0-9]*(?:-recovery-[1-9][0-9]*)?)\n?$"
 )
 TRUSTED_PR_GATE_APP_ID = 15368
 TRUSTED_PR_GATE_APP_SLUG = "github-actions"
@@ -77,9 +77,9 @@ def load_pinned_branch_policy(source_root: str | Path) -> dict[str, str]:
         ).stdout.strip().lower()
         script = root / "scripts/github-repository-bootstrap/bootstrap.sh"
         source_text = script.read_text(encoding="utf-8")
-        marker = "<<'PY'\\n"
+        marker = "<<'PY'\n"
         start = source_text.find(marker)
-        end = source_text.rfind("\\nPY")
+        end = source_text.rfind("\nPY")
         if start < 0 or end <= start:
             raise ValueError("Bootstrap shell wrapper does not contain its Python policy block")
         python_source = source_text[start + len(marker):end]
