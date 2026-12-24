@@ -39,24 +39,24 @@ class AuditClient:
             return {"encoding": "base64", "content": self.manifest, "sha": "c" * 40}
         if "/contents/.github/workflows/branch-name-enforcement.yml?" in path:
             workflow = (
-                "name: Branch name enforcement\\n"
-                "on:\\n  create:\\n"
-                "permissions:\\n  contents: read\\n"
-                "jobs:\\n  enforce:\\n    permissions:\\n      contents: write\\n"
-                "      - name: Checkout the default branch policy\\n"
-                "        persist-credentials: false\\n"
-                "      - name: Remove non-canonical branch refs\\n"
-                "        run: python3 scripts/enforce_branch_name.py\\n"
+                "name: Branch name enforcement\n"
+                "on:\n  create:\n"
+                "permissions:\n  contents: read\n"
+                "jobs:\n  enforce:\n    permissions:\n      contents: write\n"
+                "      - name: Checkout the default branch policy\n"
+                "        persist-credentials: false\n"
+                "      - name: Remove non-canonical branch refs\n"
+                "        run: python3 scripts/enforce_branch_name.py\n"
             ).encode()
             return {"encoding": "base64", "content": base64.b64encode(workflow).decode(), "sha": "d" * 40}
         if "/contents/scripts/enforce_branch_name.py?" in path:
             validator = (
-                "import re\\n"
-                "BRANCH_NAME_RE = re.compile(\\n"
-                f"    {BRANCH_NAME_VALIDATOR_PATTERN!r}\\n"
-                ")\\n"
-                "def valid_branch_name(name):\\n"
-                "    return name == \"main\" or BRANCH_NAME_RE.fullmatch(name) is not None\\n"
+                "import re\n"
+                "BRANCH_NAME_RE = re.compile(\n"
+                f"    {BRANCH_NAME_VALIDATOR_PATTERN!r}\n"
+                ")\n"
+                "def valid_branch_name(name):\n"
+                "    return name == \"main\" or BRANCH_NAME_RE.fullmatch(name) is not None\n"
             ).encode()
             return {"encoding": "base64", "content": base64.b64encode(validator).decode(), "sha": "e" * 40}
         if path.endswith("/protection"):
@@ -78,6 +78,7 @@ class BootstrapRepositoryAdminTests(unittest.TestCase):
         result = execute(request(), client=AuditClient(),
             target_info={"full_name": "mojtaba-arvin/resilient-delivery", "id": 123, "default_branch": "main",
                 "owner": {"login": "mojtaba-arvin", "type": "User"},
+                "owner": {"login": "mojtaba-arvin", "type": "User"},
                 "allow_auto_merge": True, "delete_branch_on_merge": True, "allow_merge_commit": True,
                 "allow_rebase_merge": True, "allow_squash_merge": True},
             repository_id=123, target_app_id=77, target_installation_id=55, gateway_sha=GATEWAY_SHA)
@@ -98,6 +99,7 @@ class BootstrapRepositoryAdminTests(unittest.TestCase):
                 raise GitHubAPIError(403, "Administration read denied")
         result = execute(request(), client=ForbiddenAuditClient(),
             target_info={"full_name": "mojtaba-arvin/resilient-delivery", "id": 123, "default_branch": "main",
+                "owner": {"login": "mojtaba-arvin", "type": "User"},
                 "allow_auto_merge": True, "delete_branch_on_merge": True, "allow_merge_commit": True,
                 "allow_rebase_merge": True, "allow_squash_merge": True},
             repository_id=123, target_app_id=77, target_installation_id=55, gateway_sha=GATEWAY_SHA)
@@ -122,6 +124,7 @@ class BootstrapRepositoryAdminTests(unittest.TestCase):
                 return result
         result = execute(request(), client=DevelopMergeAuditClient(),
             target_info={"full_name": "mojtaba-arvin/resilient-delivery", "id": 123, "default_branch": "main",
+                "owner": {"login": "mojtaba-arvin", "type": "User"},
                 "allow_auto_merge": True, "delete_branch_on_merge": True, "allow_merge_commit": True,
                 "allow_rebase_merge": True, "allow_squash_merge": True},
             repository_id=123, target_app_id=77, target_installation_id=55, gateway_sha=GATEWAY_SHA)
@@ -144,6 +147,7 @@ class BootstrapRepositoryAdminTests(unittest.TestCase):
 
         result = execute(request(), client=LegacyManifestAuditClient(),
             target_info={"full_name": "mojtaba-arvin/resilient-delivery", "id": 123, "default_branch": "main",
+                "owner": {"login": "mojtaba-arvin", "type": "User"},
                 "allow_auto_merge": None, "delete_branch_on_merge": True, "allow_merge_commit": True,
                 "allow_rebase_merge": True, "allow_squash_merge": True},
             repository_id=123, target_app_id=77, target_installation_id=55, gateway_sha=GATEWAY_SHA)
@@ -166,6 +170,7 @@ class BootstrapRepositoryAdminTests(unittest.TestCase):
 
         result = execute(request(), client=LegacyManifestAuditClient(),
             target_info={"full_name": "mojtaba-arvin/resilient-delivery", "id": 123, "default_branch": "main",
+                "owner": {"login": "mojtaba-arvin", "type": "User"},
                 "allow_auto_merge": True, "delete_branch_on_merge": False, "allow_merge_commit": True,
                 "allow_rebase_merge": True, "allow_squash_merge": True},
             repository_id=123, target_app_id=77, target_installation_id=55, gateway_sha=GATEWAY_SHA)
