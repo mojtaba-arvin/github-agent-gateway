@@ -1,0 +1,37 @@
+from pathlib import Path
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[1]
+WORKFLOWS = (
+    ".github/workflows/bootstrap-consumer-discovery.yml",
+    ".github/workflows/bootstrap-consumer-release-impact.yml",
+)
+REQUIRED_INPUTS = (
+    "gateway_request_id",
+    "source_issue_number",
+    "actor_id",
+    "actor_login",
+)
+
+
+class BootstrapRolloutWorkflowDispatchContractTests(unittest.TestCase):
+    def test_scheduled_workflows_declare_gateway_request_context_inputs(self):
+        for relative in WORKFLOWS:
+            workflow = (ROOT / relative).read_text(encoding="utf-8")
+            self.assertIn("workflow_dispatch:", workflow)
+            for name in REQUIRED_INPUTS:
+                self.assertIn(f"      {name}:", workflow)
+                self.assertIn("        required: false", workflow)
+                self.assertIn("        type: string", workflow)
+            self.assertIn('cron: "*/15 * * * *"', workflow)
+
+    def test_discovery_and_classification_remain_read_only(self):
+        for relative in WORKFLOWS:
+            workflow = (ROOT / relative).read_text(encoding="utf-8")
+            self.assertIn("permission-contents: read", workflow)
+            self.assertNotIn("permission-contents: write", workflow)
+
+
+if __name__ == "__main__":
+    unittest.main()
