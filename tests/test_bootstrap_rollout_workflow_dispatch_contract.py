@@ -20,6 +20,7 @@ class BootstrapRolloutWorkflowDispatchContractTests(unittest.TestCase):
         for relative in WORKFLOWS:
             workflow = (ROOT / relative).read_text(encoding="utf-8")
             self.assertIn("workflow_dispatch:", workflow)
+            self.assertIn("inputs.gateway_request_id || github.run_id", workflow)
             for name in REQUIRED_INPUTS:
                 self.assertIn(f"      {name}:", workflow)
                 self.assertIn("        required: false", workflow)
