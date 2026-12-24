@@ -263,6 +263,11 @@ def verify_post_create_guard(
         default_branch = target.get("default_branch")
         if not isinstance(default_branch, str) or not default_branch:
             raise TaskError("target repository default branch is unavailable")
+        capability = branch_name_metadata_supported(client, target)
+        if capability.get("mode") != "RULESET":
+            raise TaskError(
+                "branch_name_pattern Ruleset is unsupported for this account; use the verified post-create cleanup guard"
+            )
         admin = verify_initiating_admin(
             client, repository=repository, repository_id=repository_id,
             actor_id=actor_id, actor_login=actor_login,
@@ -410,6 +415,9 @@ def execute(
         default_branch = target.get("default_branch")
         if not isinstance(default_branch, str) or not default_branch:
             raise TaskError("target repository default branch is unavailable")
+        capability = branch_name_metadata_supported(client, target)
+        if capability.get("mode") != "POST_CREATE_CLEANUP":
+            raise TaskError("post-create cleanup is not the selected enforcement mode for this target")
         admin = verify_initiating_admin(
             client, repository=repository, repository_id=repository_id,
             actor_id=actor_id, actor_login=actor_login,
