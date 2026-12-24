@@ -18,6 +18,10 @@ BRANCH_NAME_PATTERN = (
     r"^(main|(feat|fix|test|docs|refactor|perf|ci|build|chore|audit|quality)/"
     r"issue-[1-9][0-9]*(?:-recovery-[1-9][0-9]*)?)\n?$"
 )
+BRANCH_NAME_VALIDATOR_PATTERN = (
+    r"(?:feat|fix|test|docs|refactor|perf|ci|build|chore|audit|quality)/"
+    r"issue-[1-9][0-9]*(?:-recovery-[1-9][0-9]*)?"
+)
 TRUSTED_PR_GATE_APP_ID = 15368
 TRUSTED_PR_GATE_APP_SLUG = "github-actions"
 
