@@ -343,7 +343,7 @@ class DuplicateRequestValidationTests(unittest.TestCase):
             "params": old_params,
         })
         old_digest = request_digest(old_body)
-        old_result = "\\n".join([
+        old_result = "\n".join([
             "gateway-result:v1", "",
             "Request: failed-release-request",
             "Request digest: " + old_digest,
@@ -399,7 +399,7 @@ class DuplicateRequestValidationTests(unittest.TestCase):
             "target": {"repository": "owner/repo"}, "params": params,
         })
         old_digest = request_digest(old_body)
-        bad_result = "\\n".join([
+        bad_result = "\n".join([
             "gateway-result:v1", "", "Request: old-release",
             "Request digest: " + old_digest, "Status: failed",
             "Error category: EXECUTOR_REJECTED",
