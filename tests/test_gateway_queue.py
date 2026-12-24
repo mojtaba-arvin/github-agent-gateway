@@ -899,7 +899,7 @@ class GatewayQueueRecordTests(unittest.TestCase):
             self.assertIn("gateway-reconciliation:v1",notice_call.args[3]["body"])
             self.assertIn('"diagnosis_status": "finalized_unresolved"',notice_call.args[3]["body"])
             close_call=next(call for call in calls if call.args[1]=="PATCH" and call.args[2].endswith("/issues/52"))
-            self.assertEqual(close_call.args[3],{"state":"closed","state_reason":"not_planned"})
+            self.assertEqual(close_call.args[3],{"state":"closed","state_reason":"not_planned","assignees":[]})
             self.assertFalse(any("assignees" in call.args[3] for call in calls if len(call.args)>3 and isinstance(call.args[3],dict)))
             self.assertEqual(items[0]["issue_number"],52)
             self.assertEqual(items[0]["owner"],"")
@@ -1642,7 +1642,7 @@ class GatewayQueueRecordTests(unittest.TestCase):
         with patch("scripts.process_gateway_queue.api") as api_mock:
             self.assertTrue(close_terminal_issue("token","owner","repo",123,"ok"))
         api_mock.assert_called_once_with("token","PATCH","/repos/owner/repo/issues/123",
-            {"state":"closed","state_reason":close_reason_for_result("ok")})
+            {"state":"closed","state_reason":close_reason_for_result("ok"),"assignees":[]})
 
     def test_failed_result_does_not_close_issue(self):
         with patch("scripts.process_gateway_queue.api") as api_mock:
