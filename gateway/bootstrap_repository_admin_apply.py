@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+import base64
 import re
 import subprocess
 from pathlib import Path
@@ -75,7 +76,14 @@ def load_pinned_branch_policy(source_root: str | Path) -> dict[str, str]:
             check=True, capture_output=True, text=True, timeout=15,
         ).stdout.strip().lower()
         script = root / "scripts/github-repository-bootstrap/bootstrap.sh"
-        tree = ast.parse(script.read_text(encoding="utf-8"), filename=str(script))
+        source_text = script.read_text(encoding="utf-8")
+        marker = "<<'PY'\\n"
+        start = source_text.find(marker)
+        end = source_text.rfind("\\nPY")
+        if start < 0 or end <= start:
+            raise ValueError("Bootstrap shell wrapper does not contain its Python policy block")
+        python_source = source_text[start + len(marker):end]
+        tree = ast.parse(python_source, filename=str(script))
     except Exception as exc:
         raise TaskError("pinned Bootstrap branch-policy source is unavailable or unreadable") from exc
 
@@ -104,6 +112,28 @@ def load_pinned_branch_policy(source_root: str | Path) -> dict[str, str]:
         "ruleset_name": ruleset_name,
         "branch_name_pattern": pattern,
     }
+
+
+def branch_name_metadata_supported(client: Any, target: dict[str, Any]) -> dict[str, str]:
+    """Mirror Bootstrap's Enterprise-only branch_name_pattern Ruleset capability check."""
+    owner = target.get("owner") if isinstance(target.get("owner"), dict) else {}
+    owner_login = owner.get("login")
+    owner_type = owner.get("type")
+    if not isinstance(owner_login, str) or not owner_login:
+        return {"mode": "UNKNOWN", "reason": "TARGET_OWNER_IDENTITY_UNAVAILABLE"}
+    if owner_type == "User":
+        return {"mode": "POST_CREATE_CLEANUP", "reason": "PERSONAL_ACCOUNT_RULESET_UNSUPPORTED"}
+    if owner_type != "Organization":
+        return {"mode": "POST_CREATE_CLEANUP", "reason": "OWNER_TYPE_NOT_ENTERPRISE_ORGANIZATION"}
+    try:
+        organization = client.get(f"/orgs/{quote(owner_login, safe='')}")
+    except Exception:
+        return {"mode": "POST_CREATE_CLEANUP", "reason": "ORGANIZATION_PLAN_UNVERIFIED"}
+    plan = organization.get("plan") if isinstance(organization, dict) else None
+    plan_name = plan.get("name") if isinstance(plan, dict) else None
+    if plan_name in {"enterprise", "enterprise_cloud"}:
+        return {"mode": "RULESET", "reason": "ENTERPRISE_BRANCH_NAME_METADATA_SUPPORTED"}
+    return {"mode": "POST_CREATE_CLEANUP", "reason": "NON_ENTERPRISE_ORGANIZATION"}
 
 
 def verify_initialization_pr(
@@ -191,6 +221,128 @@ def verify_initialization_pr(
         "check_run_conclusion": latest.get("conclusion"),
         "default_branch": default_branch,
     }
+
+
+def verify_post_create_guard(
+    client: Any,
+    *,
+    repository: str,
+    repository_id: int,
+    actor_id: int,
+    actor_login: str,
+    pr_number: int,
+    expected_head_sha: str,
+    source_root: str | Path,
+) -> dict[str, Any]:
+    """Verify the exact Bootstrap post-create guard for personal/non-Enterprise repositories."""
+    data: dict[str, Any] = {
+        "target_repository": repository,
+        "target_repository_id": repository_id,
+        "initialization_pr_number": pr_number,
+        "initialization_pr_head_sha": expected_head_sha,
+        "enforcement_mode": "POST_CREATE_CLEANUP",
+        "pre_create_blocking": False,
+        "ruleset_name": BRANCH_RULESET_NAME,
+        "ruleset_readback_verified": False,
+        "writes_performed": False,
+        "no_writes": True,
+    }
+    try:
+        source = load_pinned_branch_policy(source_root)
+        target = client.get(_repo_path(repository))
+        if (
+            not isinstance(target, dict)
+            or str(target.get("full_name", "")).casefold() != repository.casefold()
+            or target.get("id") != repository_id
+        ):
+            raise TaskError("target repository identity changed before post-create guard verification")
+        default_branch = target.get("default_branch")
+        if not isinstance(default_branch, str) or not default_branch:
+            raise TaskError("target repository default branch is unavailable")
+        admin = verify_initiating_admin(
+            client, repository=repository, repository_id=repository_id,
+            actor_id=actor_id, actor_login=actor_login,
+        )
+        gate = verify_initialization_pr(
+            client, repository=repository, repository_id=repository_id,
+            default_branch=default_branch, pr_number=pr_number,
+            expected_head_sha=expected_head_sha,
+            branch_name_pattern=source["branch_name_pattern"],
+        )
+        data["initiating_actor"] = admin
+        data["initialization_pr_gate"] = gate
+        data["bootstrap_policy_source"] = source
+        if gate["status"] != "VERIFIED":
+            data.update({
+                "adoption_status": "INITIALIZATION_PR_GATE_PENDING",
+                "reason": gate.get("reason", "EXACT_HEAD_PR_GATE_NOT_VERIFIED"),
+            })
+            return {
+                "operation": "bootstrap.adoption",
+                "status": "partial",
+                "data": data,
+                "errors": [{"code": gate.get("reason", "PR_GATE_PENDING")}],
+                "mutation_evidence": list(getattr(client, "mutation_evidence", [])),
+            }
+
+        verified_files = []
+        for relative_path in (
+            ".github/workflows/branch-name-enforcement.yml",
+            "scripts/enforce_branch_name.py",
+        ):
+            source_file = Path(source_root) / relative_path
+            if not source_file.is_file():
+                raise TaskError(f"pinned Bootstrap source is missing {relative_path}")
+            response = client.get(
+                f"{_repo_path(repository)}/contents/{relative_path}?ref={expected_head_sha}"
+            )
+            if (
+                not isinstance(response, dict)
+                or response.get("encoding") != "base64"
+                or not isinstance(response.get("content"), str)
+            ):
+                raise TaskError(f"initialization PR does not expose a readable {relative_path}")
+            try:
+                target_bytes = base64.b64decode(response["content"], validate=True)
+            except Exception as exc:
+                raise TaskError(f"initialization PR {relative_path} content is malformed") from exc
+            source_bytes = source_file.read_bytes()
+            if target_bytes != source_bytes:
+                raise TaskError(f"initialization PR {relative_path} differs from the pinned Bootstrap source")
+            verified_files.append({
+                "path": relative_path,
+                "blob_sha": response.get("sha"),
+                "content_matches_pinned_source": True,
+            })
+        data.update({
+            "adoption_status": "POST_CREATE_CLEANUP_VERIFIED",
+            "post_create_cleanup_verified": True,
+            "verified_files": verified_files,
+            "writes_performed": False,
+            "no_writes": True,
+        })
+        return {
+            "operation": "bootstrap.adoption",
+            "status": "ok",
+            "data": data,
+            "errors": [],
+            "mutation_evidence": list(getattr(client, "mutation_evidence", [])),
+        }
+    except Exception as exc:
+        data.update({
+            "adoption_status": "BLOCKED_POST_CREATE_GUARD_NOT_VERIFIED",
+            "reason": " ".join(str(exc).split())[:400],
+            "post_create_cleanup_verified": False,
+            "writes_performed": False,
+            "no_writes": True,
+        })
+        return {
+            "operation": "bootstrap.adoption",
+            "status": "error",
+            "data": data,
+            "errors": [{"code": "POST_CREATE_GUARD_VERIFICATION_FAILED"}],
+            "mutation_evidence": list(getattr(client, "mutation_evidence", [])),
+        }
 
 
 def _expected_ruleset(pattern: str) -> dict[str, Any]:
