@@ -909,12 +909,12 @@ def parse_request(body: str) -> GatewayRequest:
                     raise TaskError("idempotency_key does not match the exact target/source/base/digest/existing-PR payload")
         elif mode == "repository_admin_apply":
             required = {"contract_version", "operation", "initialization_pr_number",
-                        "initialization_pr_head_sha", "merge_sha"}
+                        "initialization_pr_head_sha"}
             if set(params) != required:
                 raise TaskError("Repository administration Apply requires only the exact initialization PR and merge binding")
             if type(params.get("initialization_pr_number")) is not int or params["initialization_pr_number"] <= 0:
                 raise TaskError("initialization_pr_number must be a positive integer")
-            for field in ("initialization_pr_head_sha", "merge_sha"):
+            for field in ("initialization_pr_head_sha",):
                 if not isinstance(params.get(field), str) or not re.fullmatch(r"[0-9a-f]{40}", params[field]):
                     raise TaskError(f"{field} must be a full lowercase 40-character SHA")
         elif mode == "repository_admin_record":
@@ -1123,7 +1123,7 @@ def parse_request(body: str) -> GatewayRequest:
                 "GH-021",
                 {"administration": "write", "checks": "read", "pull_requests": "read"},
                 frozenset({"contract_version", "operation", "initialization_pr_number",
-                           "initialization_pr_head_sha", "merge_sha"}),
+                           "initialization_pr_head_sha"}),
                 high_risk=True,
             )
         elif mode == "repository_admin_record":
