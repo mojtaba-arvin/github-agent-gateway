@@ -68,13 +68,23 @@ jobs:
         run: |
           set -euo pipefail
           python - <<'PY'
+          import json
           import os
-          from gateway.api_contract import BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS
-          source=os.environ.get("SOURCE_COMMIT","")
-          ready=bool(source and source in BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS)
-          with open(os.environ["GITHUB_OUTPUT"],"a",encoding="utf-8") as output:
-              output.write("ready=" + str(ready).lower() + "\n")
-          if not ready:
+          import gateway.api_contract as contract
+          # Only the current primary release pin may authorize a new rollout.
+          from scripts.run_bootstrap_consumer_rollout import _template_source_pin_status
+
+          source = os.environ.get("SOURCE_COMMIT", "")
+          status = _template_source_pin_status(source)
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write("ready=" + str(status["ready"]).lower() + "\n")
+          print(json.dumps({
+              "source_sha_present": status["source_sha_present"],
+              "primary_match": status["primary_match"],
+              "allowlist_match": status["allowlist_match"],
+              "contract_module": contract.__file__,
+          }, sort_keys=True))
+          if not status["ready"]:
               print("Verified Bootstrap release is waiting for the independently merged Gateway GH-021 compatibility pin.")
           PY
 
