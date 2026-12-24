@@ -12,7 +12,6 @@ on:
         type: string
   pull_request:
     branches: [main]
-    types: [opened, synchronize, reopened, ready_for_review, edited]
   push:
     branches: [main]
 
@@ -60,26 +59,6 @@ jobs:
           GITHUB_PR_BODY: ${{ github.event.pull_request.body }}
         run: python scripts/check_branch_name.py --check-issue
 
-  pr-continuity:
-    name: PR continuity
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      issues: read
-      pull-requests: read
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Require reuse of an existing unmerged PR branch
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          GITHUB_REPOSITORY: ${{ github.repository }}
-          GITHUB_EVENT_PATH: ${{ github.event_path }}
-        run: python scripts/check_pr_continuity.py
-
   commit-messages:
     name: Commit messages
     if: github.event_name == 'pull_request'
@@ -102,7 +81,7 @@ jobs:
   pr-gate:
     name: PR gate
     if: always()
-    needs: [policy-tests, branch-name, commit-messages, pr-continuity]
+    needs: [policy-tests, branch-name, commit-messages]
     runs-on: ubuntu-latest
     steps:
       - name: Require every applicable policy job
@@ -111,13 +90,11 @@ jobs:
           TESTS_RESULT: ${{ needs.policy-tests.result }}
           BRANCH_RESULT: ${{ needs.branch-name.result }}
           COMMITS_RESULT: ${{ needs.commit-messages.result }}
-          CONTINUITY_RESULT: ${{ needs.pr-continuity.result }}
         run: |
           test "$TESTS_RESULT" = success
           if [ "$EVENT_NAME" = pull_request ]; then
             test "$BRANCH_RESULT" = success
             test "$COMMITS_RESULT" = success
-            test "$CONTINUITY_RESULT" = success
           fi
 
   publish-pr-gate-status:

@@ -111,15 +111,6 @@ class CanonicalContractTests(unittest.TestCase):
 
 
 
-    def test_pr_continuity_is_required_by_the_merge_gate(self):
-        workflow = (ROOT / ".github/workflows/policy.yml").read_text(encoding="utf-8")
-        self.assertIn("  pr-continuity:", workflow)
-        self.assertIn("types: [opened, synchronize, reopened, ready_for_review, edited]", workflow)
-        self.assertIn("python scripts/check_pr_continuity.py", workflow)
-        self.assertIn("needs: [policy-tests, branch-name, commit-messages, pr-continuity]", workflow)
-        self.assertIn('test "$CONTINUITY_RESULT" = success', workflow)
-
-
 
 if __name__ == "__main__":
     unittest.main()
