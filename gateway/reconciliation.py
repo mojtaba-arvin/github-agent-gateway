@@ -388,6 +388,33 @@ def diagnose_read_only(
 
     if (
         operation == "bootstrap.adoption"
+        and params.get("operation") == "preview"
+        and data.get("adoption_status") == "PREVIEW_FAILED"
+        and data.get("stage") == "bootstrap_preview"
+        and data.get("retryable") is False
+        and data.get("writes_performed") is False
+        and not evidence
+    ):
+        try:
+            mutation_count = int(record.get("mutation_count", 0) or 0)
+        except (TypeError, ValueError, OverflowError):
+            mutation_count = -1
+        if mutation_count == 0 and not record.get("mutation_evidence_sha256"):
+            return {
+                "status": "resolved",
+                "reason_code": ReasonCode.NO_REACHABLE_CHANGE.value,
+                "reason": "The immutable GH-021 request is Preview-only; the terminal bootstrap_preview failure explicitly reports writes_performed=false and has no mutation evidence.",
+                "resolution": "no_target_mutation",
+                "close_reason": "completed",
+                "evidence": {
+                    "mutation_count": 0,
+                    "read_only_observation": "GH-021 bootstrap.adoption operation=preview; read-only contract permissions; stage=bootstrap_preview; writes_performed=false; no target mutation evidence",
+                },
+                "retry_authorized": False,
+            }
+
+    if (
+        operation == "bootstrap.adoption"
         and data.get("adoption_status") == "BLOCKED_EXISTING_PR_MERGE_CONFLICT"
         and data.get("no_writes") is True
         and data.get("writes_performed") is False
