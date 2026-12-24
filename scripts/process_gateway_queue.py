@@ -173,8 +173,11 @@ def index_manual_review(token:str,owner:str,name:str,repository:str,repository_i
         api(token,"POST",f"/repos/{owner}/{name}/issues/{number}/comments",{"body":body})
         METRICS["reconciliation_cases_created"] = int(METRICS.get("reconciliation_cases_created", 0)) + 1
     # The Issue is a Gateway-operation receipt, not a human task queue.
+    # Preserve an existing terminal close reason, but never leave a stale assignee.
     if issue.get("state") != "closed":
         api(token,"PATCH",f"/repos/{owner}/{name}/issues/{number}",{"state":"closed","state_reason":"not_planned","assignees":[]})
+    else:
+        api(token,"PATCH",f"/repos/{owner}/{name}/issues/{number}",{"assignees":[]})
     add_manual_review(items,issue,record)
 
 
