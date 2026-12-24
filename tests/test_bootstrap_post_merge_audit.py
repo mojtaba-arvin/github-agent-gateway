@@ -13,6 +13,25 @@ from scripts.reconcile_bootstrap_post_merge_audit import (
 
 
 class BootstrapPostMergeAuditTests(unittest.TestCase):
+    def test_workflow_invokes_audit_as_module_from_repository_root(self):
+        from pathlib import Path
+        workflow = (
+            Path(__file__).resolve().parents[1]
+            / ".github/workflows/gateway-bootstrap-post-merge-audit.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn(
+            "python -m scripts.reconcile_bootstrap_post_merge_audit discover",
+            workflow,
+        )
+        self.assertIn(
+            "python -m scripts.reconcile_bootstrap_post_merge_audit reconcile",
+            workflow,
+        )
+        self.assertNotIn(
+            "python scripts/reconcile_bootstrap_post_merge_audit.py",
+            workflow,
+        )
+
     def _issue(self, mode="apply", status="EXISTING_PR_UPDATED"):
         request = {
             "schema_version": 1,
