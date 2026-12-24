@@ -18,14 +18,14 @@ def _safe_exception_detail(exc: Exception) -> str:
     """Return bounded exception context without exposing credentials or raw URLs."""
     kind = type(exc).__name__
     message = " ".join(str(exc).split())
-    message = re.sub(r"(?i)bearer\\s+\\S+", "Bearer [redacted]", message)
+    message = re.sub(r"(?i)bearer\s+\S+", "Bearer [redacted]", message)
     message = re.sub(
-        r"\\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\\b",
+        r"\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\b",
         "[redacted]",
         message,
     )
-    message = re.sub(r"https?://\\S+", "[url]", message)
-    message = re.sub(r"(?:/home/runner|/tmp|/Users)/\\S+", "[path]", message)
+    message = re.sub(r"https?://\S+", "[url]", message)
+    message = re.sub(r"(?:/home/runner|/tmp|/Users)/\S+", "[path]", message)
     message = message[:160]
     return f"{kind}: {message}" if message else kind
 
