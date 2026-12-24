@@ -850,7 +850,7 @@ jobs:
                   "-f",f"body={detail}"],check=True,stdout=subprocess.DEVNULL)
           PY
 
-      - name: Record unconfirmed result for Gateway finalization
+      - name: Quarantine unconfirmed mutation result
         if: always() && steps.publish-result.outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -1237,7 +1237,7 @@ jobs:
           gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -F body="$(cat gateway-inbox-unconfirmed.txt)"
           echo "Mutation result quarantined as RESULT_UNCONFIRMED; no automatic replay is authorized."
 
-      - name: Record ambiguous claim failure for Gateway finalization
+      - name: Quarantine ambiguous atomic-claim failures
         if: >-
           always() &&
           steps.publish-failure.outcome == 'success' &&
@@ -1260,8 +1260,8 @@ jobs:
           if [[ -f gateway-failure-unconfirmed.flag ]] && [[ "$(cat gateway-failure-unconfirmed.flag)" == "true" ]]; then
             exit 0
           fi
-          # Keep the active Gateway request indexed until the queue processor
-          # records a terminal unconfirmed receipt and closes the source Issue.
+          # Keep gateway-request active until the durable queue processor records a
+          # terminal unconfirmed receipt and closes the source Issue.
           python - <<'PY'
           import json, os
           from datetime import datetime, timezone
