@@ -334,6 +334,15 @@ _GENERIC_REST_ENDPOINTS = (
 )
 
 
+CANONICAL_BRANCH_NAME_RE = re.compile(
+    r"(?:feat|fix|test|docs|refactor|perf|ci|build|chore|audit|quality)/issue-[1-9][0-9]*(?:-recovery-[1-9][0-9]*)?"
+)
+
+
+def _is_canonical_branch_name(name: Any) -> bool:
+    return isinstance(name, str) and (name == "main" or CANONICAL_BRANCH_NAME_RE.fullmatch(name) is not None)
+
+
 def _resolve_generic_rest(params: dict[str, Any]) -> Operation:
     method = params.get("method")
     path = params.get("path")
@@ -392,6 +401,12 @@ def _resolve_generic_rest(params: dict[str, Any]) -> Operation:
                         or any(part in {"", ".", ".."} for part in body["ref"].split("/")[2:])
                         or not isinstance(body.get("sha"), str) or not re.fullmatch(r"[0-9a-f]{40}", body["sha"])):
                     raise TaskError("generic REST ref creation is limited to a named branch and a full 40-character commit SHA")
+                branch_name = body["ref"][len("refs/heads/"):]
+                if not _is_canonical_branch_name(branch_name):
+                    raise TaskError(
+                        "branch name is rejected by the canonical issue-linked naming policy",
+                        stage="request_validation", field="params.body.ref", code="BRANCH_NAME_POLICY_REJECTED",
+                    )
             if any(re.search(r"(secret|token|password|private.?key|credential|authorization)", key, re.I) for key in body):
                 raise TaskError("generic REST body must not contain credentials")
             if len(json.dumps(body, ensure_ascii=False).encode("utf-8")) > 48_000:
@@ -575,6 +590,19 @@ def _resolve_generic_graphql(params: dict[str, Any], repository: str) -> Operati
         return False
     if contains_unscoped_id({k: v for k, v in variables.items() if k != "repositoryId"}):
         raise TaskError("GraphQL mutation variables must not contain other resource IDs")
+    if root_fields[0] == "createRef":
+        ref_name = variables.get("name")
+        prefix = "refs/heads/"
+        if not isinstance(ref_name, str) or not ref_name.startswith(prefix):
+            raise TaskError(
+                "GraphQL createRef must create a canonical branch ref under refs/heads/",
+                stage="request_validation", field="params.variables.name", code="BRANCH_NAME_POLICY_REJECTED",
+            )
+        if not _is_canonical_branch_name(ref_name[len(prefix):]):
+            raise TaskError(
+                "branch name is rejected by the canonical issue-linked naming policy",
+                stage="request_validation", field="params.variables.name", code="BRANCH_NAME_POLICY_REJECTED",
+            )
     if not isinstance(permissions, dict) or permissions != required_permissions:
         raise TaskError(f"GraphQL mutation {root_fields[0]} requires exactly {required_permissions}")
     return Operation("GH-004", dict(required_permissions), frozenset({"query", "variables", "permissions"}),
