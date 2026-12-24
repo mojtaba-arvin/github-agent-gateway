@@ -391,6 +391,36 @@ def diagnose_read_only(
                 "retry_authorized": False,
             }
 
+    if operation == "bootstrap.self_adoption" and params.get("operation") == "preview":
+        preview = data.get("result") if isinstance(data.get("result"), dict) else {}
+        try:
+            mutation_count = int(record.get("mutation_count", 0) or 0)
+        except (TypeError, ValueError, OverflowError):
+            mutation_count = -1
+        if (
+            preview.get("status") in {"BLOCKED", "PREVIEW_FAILED"}
+            and preview.get("no_writes") is True
+            and preview.get("writes_performed") is False
+            and preview.get("operations") == []
+            and preview.get("changed_paths") == []
+            and (preview.get("status") != "PREVIEW_FAILED" or preview.get("retryable") is False)
+            and mutation_count == 0
+            and not record.get("mutation_evidence_sha256")
+            and not evidence
+        ):
+            return {
+                "status": "resolved",
+                "reason_code": ReasonCode.NO_REACHABLE_CHANGE.value,
+                "reason": "The GH-021 self-adoption Preview returned a terminal BLOCKED/no-write result; the immutable record and empty mutation journal prove no adoption mutation occurred.",
+                "resolution": "no_target_mutation",
+                "close_reason": "completed",
+                "evidence": {
+                    "mutation_count": 0,
+                    "read_only_observation": "GH-021 bootstrap.self_adoption operation=preview; result is BLOCKED with no_writes=true, writes_performed=false, operations=[], changed_paths=[], and no mutation evidence",
+                },
+                "retry_authorized": False,
+            }
+
     if (
         operation == "bootstrap.adoption"
         and params.get("operation") == "preview"
