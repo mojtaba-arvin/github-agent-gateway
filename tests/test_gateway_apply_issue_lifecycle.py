@@ -69,8 +69,8 @@ class GatewayApplyIssueLifecycleTests(unittest.TestCase):
         self.assertIn("new request_id", step)
         self.assertIn("/gateway retry", step)
 
-    def test_unclassified_error_results_leave_admission_queue_for_manual_review(self):
-        step = self.workflow.split("      - name: Quarantine unclassified published error results", 1)[1].split(
+    def test_unconfirmed_error_results_keep_request_index_for_finalization(self):
+        step = self.workflow.split("      - name: Quarantine unconfirmed mutation result", 1)[1].split(
             "\n      - name:", 1
         )[0]
         self.assertIn("close_reason_for_result", step)
