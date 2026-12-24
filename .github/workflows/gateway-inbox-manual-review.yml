@@ -51,7 +51,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: gateway-inbox-manual-review-state-reconciliation
+  group: gateway-inbox-manual-review-${{ github.event_name }}-${{ inputs.gateway_reconcile_issue_numbers || github.event.issue.number || 'scheduled' }}
   cancel-in-progress: false
 
 jobs:
