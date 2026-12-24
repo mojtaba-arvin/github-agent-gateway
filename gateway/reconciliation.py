@@ -272,6 +272,178 @@ def merge_reconciliation_context(
     return merged
 
 
+
+
+def _verify_update_branch_postcondition(
+    repository: str,
+    owner: str,
+    name: str,
+    pull_number: int,
+    expected_head_sha: str,
+    evidence: list[dict[str, Any]],
+    read_public: Callable[[str, str], tuple[int | None, Any]],
+    reason_code: str,
+) -> dict[str, Any]:
+    """Verify an accepted update-branch mutation using bounded public read-backs."""
+    if not re.fullmatch(r"[0-9a-f]{40}", expected_head_sha):
+        return _unresolved(reason_code, "Update-branch request lacks an exact expected head SHA.")
+
+    readbacks = evidence[0].get("readbacks") if evidence and isinstance(evidence[0].get("readbacks"), list) else []
+    prefix = f"/repos/{owner}/{name}/compare/"
+    compare_path = next(
+        (
+            str(item.get("path") or "")
+            for item in readbacks
+            if isinstance(item, dict)
+            and item.get("method") == "GET"
+            and item.get("http_status") == 200
+            and str(item.get("path") or "").startswith(prefix)
+        ),
+        "",
+    )
+    compare_suffix = compare_path[len(prefix):] if compare_path else ""
+    match = re.fullmatch(r"([0-9a-f]{40})\.\.\.([0-9a-f]{40})", compare_suffix)
+    if not match:
+        return _unresolved(reason_code, "Accepted update-branch evidence lacks an exact base/head compare read-back path.")
+    observed_base_sha, observed_head_sha = match.groups()
+
+    pull_path = f"/repos/{owner}/{name}/pulls/{pull_number}"
+    pull_status, pull = read_public(repository, pull_path)
+    if pull_status != 200 or not isinstance(pull, dict):
+        return _unresolved(ReasonCode.READBACK_UNAVAILABLE.value, "The exact pull request could not be read after the accepted update-branch request.")
+    if pull.get("state") != "open":
+        return _unresolved(reason_code, "The pull request is no longer open; the update-branch postcondition cannot be attributed safely.")
+
+    head = pull.get("head") if isinstance(pull.get("head"), dict) else {}
+    base = pull.get("base") if isinstance(pull.get("base"), dict) else {}
+    head_repo = head.get("repo") if isinstance(head.get("repo"), dict) else {}
+    base_repo = base.get("repo") if isinstance(base.get("repo"), dict) else {}
+    head_ref = head.get("ref")
+    base_ref = base.get("ref")
+    head_sha = head.get("sha")
+    base_sha = base.get("sha")
+    if (
+        head_repo.get("full_name") != repository
+        or base_repo.get("full_name") != repository
+        or not isinstance(head_ref, str) or not head_ref
+        or not isinstance(base_ref, str) or not base_ref
+        or not isinstance(head_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", head_sha)
+        or not isinstance(base_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", base_sha)
+        or head_sha != observed_head_sha
+    ):
+        return _unresolved(reason_code, "Pull request head/base repository, ref, or SHA does not match the exact accepted update-branch evidence.")
+
+    branch_path = f"/repos/{owner}/{name}/git/ref/heads/{urllib.parse.quote(head_ref, safe='/')}"
+    branch_status, branch_ref = read_public(repository, branch_path)
+    branch_object = branch_ref.get("object") if isinstance(branch_ref, dict) else None
+    branch_sha = branch_object.get("sha") if isinstance(branch_object, dict) else None
+    if branch_status != 200 or branch_sha != head_sha:
+        return _unresolved(ReasonCode.READBACK_UNAVAILABLE.value, "The exact PR head ref does not read back at the PR head SHA.")
+
+    base_path = f"/repos/{owner}/{name}/git/ref/heads/{urllib.parse.quote(base_ref, safe='/')}"
+    base_status, base_ref_data = read_public(repository, base_path)
+    base_object = base_ref_data.get("object") if isinstance(base_ref_data, dict) else None
+    current_base_sha = base_object.get("sha") if isinstance(base_object, dict) else None
+    if base_status != 200 or current_base_sha != base_sha:
+        return _unresolved(ReasonCode.READBACK_UNAVAILABLE.value, "The PR base ref does not read back at the base SHA reported by the PR.")
+
+    compare_status, compare = read_public(repository, compare_path)
+    merge_base = compare.get("merge_base_commit") if isinstance(compare, dict) else None
+    merge_base_sha = merge_base.get("sha") if isinstance(merge_base, dict) else None
+    ahead_by = compare.get("ahead_by") if isinstance(compare, dict) else None
+    behind_by = compare.get("behind_by") if isinstance(compare, dict) else None
+    if (
+        compare_status != 200
+        or type(ahead_by) is not int
+        or type(behind_by) is not int
+        or merge_base_sha != observed_base_sha
+    ):
+        return _unresolved(ReasonCode.READBACK_UNAVAILABLE.value, "The exact base/head compare read-back is incomplete or inconsistent.")
+
+    common_evidence = {
+        "pull_number": pull_number,
+        "head_ref": head_ref,
+        "head_sha": head_sha,
+        "expected_old_head_sha": expected_head_sha,
+        "base_ref": base_ref,
+        "observed_base_sha": observed_base_sha,
+        "current_base_sha": current_base_sha,
+        "base_moved_since_update": current_base_sha != observed_base_sha,
+        "compare_ahead_by": ahead_by,
+        "compare_behind_by": behind_by,
+        "merge_base_sha": merge_base_sha,
+        "readback_paths": [pull_path, branch_path, base_path, compare_path],
+    }
+
+    if head_sha == expected_head_sha:
+        if behind_by == 0:
+            return {
+                "status": "resolved",
+                "reason_code": ReasonCode.SEMANTIC_POSTCONDITION_VERIFIED.value,
+                "reason": "The PR head was already up to date with the exact base observed by the accepted update-branch request; no new commit was needed.",
+                "resolution": "semantic_postcondition_verified",
+                "close_reason": "completed",
+                "evidence": {**common_evidence, "verified_fields": ["pull_request_head", "branch_ref", "base_ref", "compare_ancestry"], "no_update_needed": True},
+                "retry_authorized": False,
+            }
+        return {
+            "status": "resolved",
+            "reason_code": ReasonCode.NO_REACHABLE_CHANGE.value,
+            "reason": "The accepted update-branch request left the exact PR head unchanged and the observed base remains ahead; no reachable branch update is present and replay is not authorized.",
+            "resolution": "no_reachable_change",
+            "close_reason": "not_planned",
+            "evidence": {**common_evidence, "verified_fields": ["unchanged_pull_request_head", "unchanged_branch_ref"], "no_reachable_change": True},
+            "retry_authorized": False,
+        }
+
+    commit_path = f"/repos/{owner}/{name}/commits/{head_sha}"
+    commit_status, commit = read_public(repository, commit_path)
+    parents = commit.get("parents") if isinstance(commit, dict) else None
+    parent_shas = [
+        item.get("sha") for item in parents
+        if isinstance(item, dict) and isinstance(item.get("sha"), str)
+    ] if isinstance(parents, list) else []
+    author = commit.get("author") if isinstance(commit, dict) and isinstance(commit.get("author"), dict) else {}
+    author_login = author.get("login")
+    labels = pull.get("labels") if isinstance(pull.get("labels"), list) else []
+    label_names = {
+        item.get("name") for item in labels
+        if isinstance(item, dict) and isinstance(item.get("name"), str)
+    }
+    if (
+        commit_status != 200
+        or len(parent_shas) != 2
+        or set(parent_shas) != {expected_head_sha, observed_base_sha}
+        or not isinstance(author_login, str)
+        or not author_login.endswith("[bot]")
+        or "allow-automation-commits" not in label_names
+        or behind_by != 0
+        or ahead_by <= 0
+    ):
+        return _unresolved(
+            reason_code,
+            "The updated head lacks the exact two-parent ancestry, bot-author identity, automation authorization label, or up-to-date compare proof.",
+            {**common_evidence, "commit_path": commit_path, "commit_parents": parent_shas, "commit_author_login": author_login, "automation_authorization_label_present": "allow-automation-commits" in label_names},
+        )
+
+    return {
+        "status": "resolved",
+        "reason_code": ReasonCode.SEMANTIC_POSTCONDITION_VERIFIED.value,
+        "reason": "The exact PR head is the authorized update-branch merge commit: it preserves the previous PR head and the observed base as its two parents, and the live PR/ref/compare read-backs agree.",
+        "resolution": "semantic_postcondition_verified",
+        "close_reason": "completed",
+        "evidence": {
+            **common_evidence,
+            "commit_path": commit_path,
+            "commit_parents": parent_shas,
+            "commit_author_login": author_login,
+            "automation_authorization_label": "allow-automation-commits",
+            "verified_fields": ["accepted_update_branch", "pull_request_head", "branch_ref", "base_ref", "compare_ancestry", "two_parent_update_commit", "bot_author", "automation_authorization_label"],
+        },
+        "retry_authorized": False,
+    }
+
+
 def diagnose_read_only(
     request: Any,
     record: dict[str, Any],
@@ -325,6 +497,7 @@ def diagnose_read_only(
     payload = _payload(result_source)
     data = payload.get("data") if isinstance(payload.get("data"), dict) else {}
     evidence = _mutation_evidence(result_source)
+    update_branch_accepted = False
 
     # A malformed batch authorization is rejected before the queue creates an
     # Apply run. The preview run is read-only and is not mutation evidence.
@@ -503,20 +676,20 @@ def diagnose_read_only(
     elif operation == "rest.pull_requests.update_branch":
         pull_number = params.get("pull_number")
         expected_path = f"/repos/{repository}/pulls/{pull_number}/update-branch"
-        if (
+        exact_mutation = (
             type(pull_number) is int and pull_number > 0
             and len(evidence) == 1
             and evidence[0].get("method") == "PUT"
             and str(evidence[0].get("path") or "").lstrip("/") == expected_path.lstrip("/")
+        )
+        if (
+            exact_mutation
             and evidence[0].get("http_status") == 422
             and evidence[0].get("accepted") is False
             and evidence[0].get("outcome") == "rejected"
             and evidence[0].get("retry_safe") is True
             and isinstance(data.get("errors"), list)
-            and any(
-                isinstance(error, dict) and error.get("code") == "UPDATE_REJECTED"
-                for error in data["errors"]
-            )
+            and any(isinstance(error, dict) and error.get("code") == "UPDATE_REJECTED" for error in data["errors"])
         ):
             return {
                 "status": "resolved",
@@ -531,7 +704,16 @@ def diagnose_read_only(
                 },
                 "retry_authorized": False,
             }
-        return _unresolved(reason_code, "Update-branch outcome is not a proven GitHub 422 rejection; target-side reconciliation remains required.")
+        if (
+            exact_mutation
+            and evidence[0].get("http_status") == 202
+            and evidence[0].get("accepted") is True
+            and evidence[0].get("outcome") == "accepted"
+            and evidence[0].get("retry_safe") is False
+        ):
+            update_branch_accepted = True
+        else:
+            return _unresolved(reason_code, "Update-branch mutation evidence is neither an exact accepted HTTP 202 nor a proven GitHub 422 rejection.")
 
     if operation == "rest.request":
         method = str(params.get("method") or "").upper()
@@ -551,6 +733,9 @@ def diagnose_read_only(
     elif operation == "workflow.dispatch":
         # The exact run identity was validated above; verify its public target read-back below.
         pass
+    elif operation == "rest.pull_requests.update_branch":
+        if not update_branch_accepted:
+            return _unresolved(reason_code, "Accepted update-branch evidence was not established.")
     elif operation == "bootstrap.adoption":
         if not (
             data.get("adoption_status") == "PARTIAL"
@@ -572,6 +757,12 @@ def diagnose_read_only(
     status, metadata = read_public(repository, f"/repos/{owner}/{name}")
     if status != 200 or not isinstance(metadata, dict) or metadata.get("private") is not False:
         return _unresolved(reason_code, "Target visibility or repository metadata could not be verified as public; no target read was attempted.")
+
+    if operation == "rest.pull_requests.update_branch":
+        return _verify_update_branch_postcondition(
+            repository, owner, name, int(params["pull_number"]), str(params.get("expected_head_sha") or ""),
+            evidence, read_public, reason_code,
+        )
 
     if operation == "workflow.dispatch":
         run_id = data["run_id"]
