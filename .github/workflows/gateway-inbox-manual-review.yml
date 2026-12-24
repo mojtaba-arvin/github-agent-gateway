@@ -22,21 +22,6 @@ on:
         type: string
         required: false
         default: default
-      source_issue_number:
-        description: Gateway-injected source Issue number for request correlation
-        type: string
-        required: false
-        default: ""
-      actor_id:
-        description: Gateway-injected authenticated actor ID
-        type: string
-        required: false
-        default: ""
-      actor_login:
-        description: Gateway-injected authenticated actor login
-        type: string
-        required: false
-        default: ""
       gateway_reconcile_issue_numbers:
         description: Optional comma-separated list of up to 25 exact open reconciliation Issue numbers for a targeted read-only batch
         type: string
