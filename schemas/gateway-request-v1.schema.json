@@ -218,6 +218,7 @@
                   "source_commit": {
                     "type": "string",
                     "enum": [
+                      "4aef0587d5adb5b06a1f2405c0f9f803ea65346d",
                       "1eefd7daca9214dc1599807ba7b4048c9aa5fc3c",
                       "6dba46f05c1137346650f5a624454d1c5b3a14c7",
                       "5ee42534d48b3a4ce0ded5daf30e669754735dee",
@@ -261,8 +262,8 @@
                       "069145619687583c7f3bf0143cf6dc9c0007e9d5"
                     ],
                     "pattern": "^[0-9a-f]{40}$",
-                    "description": "Exact approved immutable Bootstrap 0.3.0 release commit 1eefd7daca9214dc1599807ba7b4048c9aa5fc3c for new existing-consumer Template Update requests; the release manifest binds functional source commit 07874c14f74a2ab5cfb216a7b940dd4113bb22fd. Older immutable revisions are compatibility-only and require the exact existing PR binding for Preview or exact prior Preview bindings for Apply.",
-                    "default": "1eefd7daca9214dc1599807ba7b4048c9aa5fc3c"
+                    "description": "Exact approved immutable Bootstrap v1.0.0 release commit 4aef0587d5adb5b06a1f2405c0f9f803ea65346d for new existing-consumer Template Update requests; the release manifest binds component version 1.0.0 to functional source commit 07874c14f74a2ab5cfb216a7b940dd4113bb22fd. Bootstrap v0.3.0 release commit 1eefd7daca9214dc1599807ba7b4048c9aa5fc3c and older immutable revisions are compatibility-only and require the exact existing PR binding for Preview or exact prior Preview bindings for Apply.",
+                    "default": "4aef0587d5adb5b06a1f2405c0f9f803ea65346d"
                   },
                   "existing_pr": {
                     "type": "object",
@@ -338,6 +339,7 @@
                   "source_commit": {
                     "type": "string",
                     "enum": [
+                      "4aef0587d5adb5b06a1f2405c0f9f803ea65346d",
                       "1eefd7daca9214dc1599807ba7b4048c9aa5fc3c",
                       "6dba46f05c1137346650f5a624454d1c5b3a14c7",
                       "5ee42534d48b3a4ce0ded5daf30e669754735dee",
@@ -381,8 +383,8 @@
                       "069145619687583c7f3bf0143cf6dc9c0007e9d5"
                     ],
                     "pattern": "^[0-9a-f]{40}$",
-                    "description": "Exact approved immutable Bootstrap 0.3.0 release commit 1eefd7daca9214dc1599807ba7b4048c9aa5fc3c for new existing-consumer Template Update requests; the release manifest binds functional source commit 07874c14f74a2ab5cfb216a7b940dd4113bb22fd. Older immutable revisions are compatibility-only and require the exact existing PR binding for Preview or exact prior Preview bindings for Apply.",
-                    "default": "1eefd7daca9214dc1599807ba7b4048c9aa5fc3c"
+                    "description": "Exact approved immutable Bootstrap v1.0.0 release commit 4aef0587d5adb5b06a1f2405c0f9f803ea65346d for new existing-consumer Template Update requests; the release manifest binds component version 1.0.0 to functional source commit 07874c14f74a2ab5cfb216a7b940dd4113bb22fd. Bootstrap v0.3.0 release commit 1eefd7daca9214dc1599807ba7b4048c9aa5fc3c and older immutable revisions are compatibility-only and require the exact existing PR binding for Preview or exact prior Preview bindings for Apply.",
+                    "default": "4aef0587d5adb5b06a1f2405c0f9f803ea65346d"
                   },
                   "destination_base_sha": {
                     "type": "string",
@@ -669,9 +671,9 @@
                     "const": "preview"
                   },
                   "source_commit": {
-                    "const": "1eefd7daca9214dc1599807ba7b4048c9aa5fc3c",
-                    "description": "Exact immutable Bootstrap v0.3.0 release SHA used by the self-adoption engine and selected as the latest published source release.",
-                    "default": "1eefd7daca9214dc1599807ba7b4048c9aa5fc3c"
+                    "const": "4aef0587d5adb5b06a1f2405c0f9f803ea65346d",
+                    "description": "Exact immutable Bootstrap v1.0.0 release SHA used by the self-adoption engine and selected as the latest published source release.",
+                    "default": "4aef0587d5adb5b06a1f2405c0f9f803ea65346d"
                   },
                   "candidate_commit": {
                     "type": "string",
@@ -699,9 +701,9 @@
                     "const": "apply"
                   },
                   "source_commit": {
-                    "const": "1eefd7daca9214dc1599807ba7b4048c9aa5fc3c",
-                    "description": "Exact immutable Bootstrap v0.3.0 release SHA used by the self-adoption engine and selected as the latest published source release.",
-                    "default": "1eefd7daca9214dc1599807ba7b4048c9aa5fc3c"
+                    "const": "4aef0587d5adb5b06a1f2405c0f9f803ea65346d",
+                    "description": "Exact immutable Bootstrap v1.0.0 release SHA used by the self-adoption engine and selected as the latest published source release.",
+                    "default": "4aef0587d5adb5b06a1f2405c0f9f803ea65346d"
                   },
                   "candidate_commit": {
                     "type": "string",

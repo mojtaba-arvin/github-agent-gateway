@@ -167,7 +167,7 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
 
 
     def test_self_adoption_preview_is_read_only_and_target_bound(self):
-        self.assertEqual(SELF_SOURCE, "1eefd7daca9214dc1599807ba7b4048c9aa5fc3c")
+        self.assertEqual(SELF_SOURCE, "4aef0587d5adb5b06a1f2405c0f9f803ea65346d")
         req=parse_request(make_self({"contract_version":1,"operation":"preview",
             "source_commit":SELF_SOURCE,"candidate_commit":"d"*40}))
         self.assertEqual(req.spec.capability_id,"GH-021")
@@ -225,8 +225,9 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
 
 
     def test_gh021_engines_share_current_release_pin_and_keep_initial_adoption_separate(self):
-        self.assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "1eefd7daca9214dc1599807ba7b4048c9aa5fc3c")
+        self.assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "4aef0587d5adb5b06a1f2405c0f9f803ea65346d")
         self.assertIn("f15d9003f51495a3998a972b7306a77f71852492", BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS)
+        self.assertIn("1eefd7daca9214dc1599807ba7b4048c9aa5fc3c", BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS)
         self.assertIn(BOOTSTRAP_PREVIOUS_RELEASE_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS)
         self.assertIn(BOOTSTRAP_OLDER_RELEASE_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS)
         self.assertIn(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS)
