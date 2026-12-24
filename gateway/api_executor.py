@@ -2092,11 +2092,12 @@ def _release_workflow_artifact_inventory(
 
     dispatched = False
     if selected_run is None:
+        tag_input = request.params.get("tag_input", "tag")
         client.request("POST", f"{repo}/actions/workflows/{workflow_id}/dispatches", {
             "ref": tag_name,
             "inputs": {
                 "gateway_request_id": request.request_id,
-                "tag": tag_name,
+                tag_input: tag_name,
             },
         })
         dispatched = True
@@ -2185,6 +2186,7 @@ def _release_workflow_artifact_inventory(
         "workflow_run_id": run_id, "artifact_id": artifact.get("id"),
         "artifact_name": artifact_name, "source_sha": target_sha,
         "event": run.get("event"), "dispatch_requested": dispatched,
+        "tag_input": request.params.get("tag_input", "tag"),
         "asset_count": len(assets), "total_size": total_size,
     }
 
