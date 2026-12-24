@@ -36,6 +36,7 @@ jobs:
     name: Discover installed Bootstrap consumers (read-only)
     outputs:
       consumer_matrix: ${{ steps.discover.outputs.consumer_matrix }}
+      legacy_matrix: ${{ steps.discover.outputs.legacy_matrix }}
       eligible_count: ${{ steps.discover.outputs.eligible_count }}
       legacy_count: ${{ steps.discover.outputs.legacy_count }}
     runs-on: ubuntu-latest
