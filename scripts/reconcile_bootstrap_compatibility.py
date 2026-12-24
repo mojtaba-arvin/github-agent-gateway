@@ -677,6 +677,7 @@ def verify_release(gh: GitHub, release: dict[str, Any]) -> dict[str, Any] | None
         "functional_source_commit": functional,
         "descriptor_sha256": sha256(payloads["descriptor"]),
         "release_manifest_sha256": sha256(payloads["manifest"]),
+        "archive_sha256": sha256(payloads["archive"]),
         "manifest_schema_versions": descriptor["manifest_schema_versions"],
         "gateway_child": gateway_child,
         **impact_data,
