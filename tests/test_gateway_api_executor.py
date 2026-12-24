@@ -268,7 +268,7 @@ class FakeClient:
         self.apply_generic_updates = True
         self.semantic_verifications = []
         self.ruleset = {"id":17,"name":"Gateway acceptance","target":"branch","enforcement":"disabled",
-            "conditions":{"ref_name":{"include":["refs/heads/gateway-acceptance-*"],"exclude":[]}},
+            "conditions":{"ref_name":{"include":["refs/heads/feat/issue-14626-*"],"exclude":[]}},
             "rules":[{"type":"required_signatures"}]}
 
     def get(self, path):
@@ -353,9 +353,9 @@ class FakeClient:
                     "head_sha": SHA, "head_branch": "main", "html_url": "https://github.com/example-org/example-repo/actions/runs/123"}
         if path.endswith("/orgs/example-org"):
             return {"login": "example-org"}
-        if path.endswith("/git/ref/heads/gateway-acceptance"):
-            return {"ref": "refs/heads/gateway-acceptance", "object": {"sha": SHA}}
-        if path.endswith("/contents/gateway-acceptance.txt?ref=gateway-acceptance"):
+        if path.endswith("/git/ref/heads/feat/issue-14626"):
+            return {"ref": "refs/heads/feat/issue-14626", "object": {"sha": SHA}}
+        if path.endswith("/contents/gateway-acceptance.txt?ref=feat%2Fissue-14626"):
             return {"path": "gateway-acceptance.txt", "sha": "b" * 40, "encoding": "base64", "content": "Z2F0ZXdheQ=="}
         if "/git/ref/heads/old-branch" in path:
             if self.deleted_ref:
@@ -566,8 +566,8 @@ class FakeClient:
         if path.endswith("/git/tags") and method == "POST":
             return {"sha": "b" * 40, "object": {"type": "commit", "sha": SHA}}, {}
         if path.endswith("/git/refs") and method == "POST":
-            if payload and payload.get("ref") == "refs/heads/gateway-acceptance":
-                return {"ref": "refs/heads/gateway-acceptance", "object": {"sha": SHA}}, {}
+            if payload and payload.get("ref") == "refs/heads/feat/issue-14626":
+                return {"ref": "refs/heads/feat/issue-14626", "object": {"sha": SHA}}, {}
             return {"ref": "refs/tags/v1.0", "object": {"sha": "b" * 40}}, {}
         if path.endswith("/contents/gateway-acceptance.txt") and method == "PUT":
             return {"content": {"path": "gateway-acceptance.txt"},
@@ -1085,18 +1085,18 @@ class GenericRestRefAndContentsExecutionTests(unittest.TestCase):
         with patch("gateway.api_executor.GitHubClient", return_value=client):
             created = execute(request("rest.request", {
                 "method": "POST", "path": "/git/refs",
-                "body": {"ref": "refs/heads/gateway-acceptance", "sha": SHA},
+                "body": {"ref": "refs/heads/feat/issue-14626", "sha": SHA},
             }), "app-token")
             written = execute(request("rest.request", {
                 "method": "PUT", "path": "/contents/gateway-acceptance.txt",
                 "body": {"message": "gateway acceptance", "content": "Z2F0ZXdheQ==",
-                         "branch": "gateway-acceptance"},
+                         "branch": "feat/issue-14626"},
             }), "app-token")
         self.assertTrue(created["data"]["verified"])
         self.assertEqual(created["data"]["readback"]["object"]["sha"], SHA)
         self.assertTrue(written["data"]["verified"])
         self.assertEqual(written["data"]["readback"]["sha"], "b" * 40)
-        self.assertIn("/repos/example-org/example-repo/contents/gateway-acceptance.txt?ref=gateway-acceptance",
+        self.assertIn("/repos/example-org/example-repo/contents/gateway-acceptance.txt?ref=feat/issue-14626",
                       client.get_calls)
 
 
@@ -3244,7 +3244,7 @@ class P1RestCapabilityTests(unittest.TestCase):
 
     def test_governance_and_milestone_operations_request_minimum_permissions(self):
         ruleset={"name":"permission-test","target":"branch","enforcement":"disabled",
-            "conditions":{"ref_name":{"include":["refs/heads/gateway-acceptance-*"],"exclude":[]}},
+            "conditions":{"ref_name":{"include":["refs/heads/feat/issue-14626-*"],"exclude":[]}},
             "rules":[{"type":"required_signatures"}]}
         self.assertEqual(request("rest.rulesets.create",{"ruleset":ruleset}).spec.permissions,
                          {"administration":"write"})
@@ -3260,7 +3260,7 @@ class P1RestCapabilityTests(unittest.TestCase):
     def test_governance_ruleset_create_update_delete_read_back(self):
         client=FakeClient()
         ruleset={"name":"Gateway acceptance updated","target":"branch","enforcement":"disabled",
-            "conditions":{"ref_name":{"include":["refs/heads/gateway-acceptance-gh014-*"],"exclude":[]}},
+            "conditions":{"ref_name":{"include":["refs/heads/feat/issue-14626-gh014-*"],"exclude":[]}},
             "rules":[{"type":"required_signatures"}]}
         with patch("gateway.api_executor.GitHubClient",return_value=client):
             created=execute(request("rest.rulesets.create",{"ruleset":ruleset}),"app-token")
