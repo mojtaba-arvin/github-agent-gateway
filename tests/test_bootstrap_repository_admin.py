@@ -78,7 +78,6 @@ class BootstrapRepositoryAdminTests(unittest.TestCase):
         result = execute(request(), client=AuditClient(),
             target_info={"full_name": "mojtaba-arvin/resilient-delivery", "id": 123, "default_branch": "main",
                 "owner": {"login": "mojtaba-arvin", "type": "User"},
-                "owner": {"login": "mojtaba-arvin", "type": "User"},
                 "allow_auto_merge": True, "delete_branch_on_merge": True, "allow_merge_commit": True,
                 "allow_rebase_merge": True, "allow_squash_merge": True},
             repository_id=123, target_app_id=77, target_installation_id=55, gateway_sha=GATEWAY_SHA)
@@ -86,6 +85,8 @@ class BootstrapRepositoryAdminTests(unittest.TestCase):
         self.assertEqual((data["audit_status"], data["status"]), ("OBSERVED", "MATCH"))
         self.assertTrue(data["settings"]["allow_auto_merge"])
         self.assertEqual(data["branch_protection_state"], "NOT_CONFIGURED")
+        self.assertEqual(data["branch_enforcement"]["status"], "POST_CREATE_CLEANUP_VERIFIED")
+        self.assertFalse(data["branch_enforcement"]["pre_create_blocking"])
         self.assertEqual(data["rulesets"], "PRESERVED")
         self.assertEqual(data["gateway_sha"], GATEWAY_SHA)
         self.assertEqual(len(data["rulesets_sha256"]), 64)
