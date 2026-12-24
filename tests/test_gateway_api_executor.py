@@ -5560,6 +5560,7 @@ class BootstrapRepositoryAdministrationAuditTests(unittest.TestCase):
             self.metadata = {
                 "full_name": REPO,
                 "id": 4242,
+                "owner": {"login": "mojtaba-arvin", "type": "User"},
                 "default_branch": "main",
                 "allow_auto_merge": auto_merge,
                 "delete_branch_on_merge": delete_branch,
@@ -5586,6 +5587,12 @@ class BootstrapRepositoryAdministrationAuditTests(unittest.TestCase):
                     "content": base64.b64encode(raw).decode("ascii"),
                     "sha": "manifest-blob-sha",
                 }
+            if path == f"/repos/{REPO}/contents/.github/workflows/branch-name-enforcement.yml?ref={SHA}":
+                raw = ("name: Branch name enforcement\non:\n  create:\npermissions:\n  contents: write\n      persist-credentials: false\n      python3 scripts/enforce_branch_name.py\n").encode("utf-8")
+                return {"encoding": "base64", "content": base64.b64encode(raw).decode("ascii"), "sha": "branch-workflow-sha"}
+            if path == f"/repos/{REPO}/contents/scripts/enforce_branch_name.py?ref={SHA}":
+                raw = ("import re\nBRANCH_NAME_RE = re.compile(r\"(?:feat|fix|test|docs|refactor|perf|ci|build|chore|audit|quality)/issue-[1-9][0-9]*(?:-recovery-[1-9][0-9]*)?\")\ndef valid_branch_name(name):\n    return name == \"main\" or BRANCH_NAME_RE.fullmatch(name) is not None\n").encode("utf-8")
+                return {"encoding": "base64", "content": base64.b64encode(raw).decode("ascii"), "sha": "branch-validator-sha"}
             if path == f"/repos/{REPO}/branches/main/protection":
                 if self.branch_protection_404:
                     raise GitHubAPIError(404, "Not Found")
@@ -5610,6 +5617,7 @@ class BootstrapRepositoryAdministrationAuditTests(unittest.TestCase):
         value = {
             "full_name": REPO,
             "id": 4242,
+            "owner": {"login": "mojtaba-arvin", "type": "User"},
             "default_branch": "main",
             "allow_auto_merge": True,
             "delete_branch_on_merge": True,
