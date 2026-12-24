@@ -4,6 +4,10 @@
 - Date: 2026-12-11
 - Related: [ADR-0002](ADR-0002-request-lifecycle-reconciliation.md), [ADR-0003](ADR-0003-bounded-sequential-queue-batches.md), [Issue #2510](https://github.com/mojtaba-arvin/github-agent-gateway/issues/2510)
 
+## Supersession
+
+[ADR-0009](ADR-0009-gateway-delivery-finalization-boundary.md) supersedes the open manual-review Issue model for new requests. `gateway-manual-review` remains a legacy migration index only; unresolved new outcomes are closed receipts classified by `gateway-result-unconfirmed` and are never assigned or due-dated.
+
 ## Context
 
 The queue is durable and sequential, but repeated scans and per-Issue comment reads can consume API capacity. Optimizing without a baseline risks weakening request validation or terminal-result reconciliation. Manual-review records also need a stable operator discovery path after they are removed from the admission queue.
@@ -27,11 +31,11 @@ Do not log request bodies, raw comments, credentials, or target payloads. Metric
 ### 2. Keep manual review separate from admission
 
 - gateway-request remains the admission/discovery label.
-- manual_review records are indexed under gateway-manual-review.
-- Persist the queue marker and add the manual-review label before removing gateway-request.
-- The scanner reads both indexes and deduplicates by Issue number.
-- The operator report lists Issue number/link, request ID, and a bounded sanitized reason.
-- Manual-review records are never selected for Apply. They remain visible until independently reconciled to completed or failed, at which point both labels may be removed.
+- Legacy manual_review records may temporarily remain indexed under gateway-manual-review during migration.
+- New unresolved outcomes are finalized as closed `gateway-result-unconfirmed` receipts after the structured evidence notice is published.
+- The scanner reads legacy indexes only for bounded migration and deduplicates by Issue number.
+- The report lists finalized unconfirmed receipt IDs and bounded sanitized reasons; it does not assign an owner or due date.
+- No new Gateway request is left open for manual review, and no ambiguous mutation is automatically replayed.
 
 ### 3. Preserve exact live reads at safety boundaries
 

@@ -71,8 +71,8 @@ jobs:
               if comment.get("body") != "/gateway retry" or str((comment.get("user") or {}).get("id")) != str((issue.get("user") or {}).get("id")):
                   raise SystemExit("Only the original request author may explicitly resubmit with /gateway retry")
               labels={item.get("name") for item in (issue.get("labels") or []) if isinstance(item,dict)}
-              if "gateway-manual-review" in labels:
-                  raise SystemExit("Gateway manual-review requests cannot be reopened or retried automatically")
+              if labels & {"gateway-result-unconfirmed", "gateway-manual-review", "gateway-reconciliation-required"}:
+                  raise SystemExit("Finalized or legacy review receipts cannot be reopened or retried; create a new request ID")
               if issue.get("state") != "open":
                   subprocess.run(["gh","api","--method","PATCH",f"repos/{os.environ['GITHUB_REPOSITORY']}/issues/{issue['number']}", "-f","state=open"],check=True,stdout=subprocess.DEVNULL)
           elif issue.get("state") != "open":
@@ -333,51 +333,57 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           ISSUE_NUMBER: ${{ github.event.issue.number }}
           REQUEST_ID: ${{ steps.request.outputs.request_id || '' }}
+          REQUEST_DIGEST: ${{ steps.request.outputs.request_digest || '' }}
+          TARGET_REPOSITORY: ${{ steps.request.outputs.repository || '' }}
+          OPERATION: ${{ steps.request.outputs.operation || '' }}
           ERROR_STAGE: ${{ steps.contract.outputs.error_stage || steps.request.outputs.error_stage || steps.duplicate-validation.outputs.error_stage || 'request_validation' }}
           ERROR_FIELD: ${{ steps.contract.outputs.error_field || steps.request.outputs.error_field || steps.duplicate-validation.outputs.error_field || '' }}
           ERROR_CODE: ${{ steps.contract.outputs.error_code || steps.request.outputs.error_code || steps.duplicate-validation.outputs.error_code || 'REQUEST_REJECTED' }}
           ERROR_MESSAGE: ${{ steps.contract.outputs.error_message || steps.request.outputs.error_message || steps.duplicate-validation.outputs.error_message || 'Request validation or target eligibility failed.' }}
         run: |
           set -euo pipefail
-          body=$(printf 'gateway-preview:v1\n\nStatus: REJECTED\nstage: %s\nfield: %s\ncode: %s\nmessage: %s\n\nCorrect the request body (use a new request_id when replacing an already admitted attempt), then comment exactly /gateway retry. Only the original Issue author can trigger a resubmission.' "$ERROR_STAGE" "$ERROR_FIELD" "$ERROR_CODE" "$ERROR_MESSAGE")
+          if [ "$ERROR_STAGE" = "request_validation" ]; then
+            GUIDANCE='Correct the request body, then the original author may comment exactly /gateway retry. Use a new request_id when replacing an already admitted attempt.'
+          else
+            GUIDANCE='The Gateway outcome is unconfirmed. This receipt will be closed without replay; do not retry this mutation. Any later request requires independent evidence review and a new request_id.'
+          fi
+          body=$(printf 'gateway-preview:v1\n\nStatus: REJECTED\nstage: %s\nfield: %s\ncode: %s\nmessage: %s\n\n%s' "$ERROR_STAGE" "$ERROR_FIELD" "$ERROR_CODE" "$ERROR_MESSAGE" "$GUIDANCE")
           gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -f body="$body"
-          case "$ERROR_CODE" in
-            DUPLICATE_VALIDATION_INCOMPLETE|DUPLICATE_VALIDATION_LIMIT_EXCEEDED|GITHUB_API_ERROR|GITHUB_UPSTREAM_ERROR|GITHUB_TRANSPORT_ERROR|RATE_LIMITED)
-              gh api --method POST "repos/$GITHUB_REPOSITORY/labels" -f name=gateway-manual-review -f color=d93f0b -f description="Gateway request requires operator review; automatic replay is disabled." >/dev/null 2>&1 || true
-              gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels" -f "labels[]=gateway-manual-review" >/dev/null
-              python - <<'PY'
-              import json, os
-              from datetime import datetime, timezone
-              from pathlib import Path
-              record = {
-                  "schema_version": 1,
-                  "issue_number": int(os.environ["ISSUE_NUMBER"]),
-                  "request_id": os.environ.get("REQUEST_ID", ""),
-                  "status": "MANUAL_REVIEW_REQUIRED",
-                  "failure_code": os.environ["ERROR_CODE"],
-                  "reason": os.environ.get("ERROR_MESSAGE", "Admission could not be verified."),
-                  "retry_authorized": False,
-                  "observed_at": datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
-              }
-              Path("gateway-inbox-diagnosis.txt").write_text(
-                  "gateway-inbox:v1\n" + json.dumps(record, sort_keys=True, indent=2),
-                  encoding="utf-8",
-              )
-          PY
-              gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -F body="$(cat gateway-inbox-diagnosis.txt)"
-              echo "Admission outcome is uncertain; request moved to manual review without Apply replay."
-              ;;
-            *)
-              if [ "$ERROR_STAGE" = "request_validation" ]; then
-                gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER" -f state=closed -f state_reason=not_planned >/dev/null
-                echo "Deterministic request rejection recorded; source Issue closed as not planned."
-              else
-                gh api --method POST "repos/$GITHUB_REPOSITORY/labels" -f name=gateway-manual-review -f color=d93f0b -f description="Gateway request requires operator review; automatic replay is disabled." >/dev/null 2>&1 || true
-                gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels" -f "labels[]=gateway-manual-review" >/dev/null
-                echo "Non-validation admission failure indexed for manual review."
-              fi
-              ;;
-          esac
+          if [ "$ERROR_STAGE" = "request_validation" ]; then
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER" -f state=closed -f state_reason=not_planned >/dev/null
+            echo "Deterministic request rejection recorded; source Issue closed as not planned."
+          else
+            gh api --method POST "repos/$GITHUB_REPOSITORY/labels" -f name=gateway-result-unconfirmed -f color=b60205 -f description="Closed Gateway request receipt with an unconfirmed outcome; no automatic replay or open manual-review task." >/dev/null 2>&1 || true
+            gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels" -f "labels[]=gateway-result-unconfirmed" >/dev/null
+            python - <<'PY'
+            import json, os
+            from datetime import datetime, timezone
+            from pathlib import Path
+            record = {
+                "schema_version": 1,
+                "issue_number": int(os.environ["ISSUE_NUMBER"]),
+                "request_id": os.environ.get("REQUEST_ID", ""),
+                "request_digest": os.environ.get("REQUEST_DIGEST", ""),
+                "repository": os.environ.get("TARGET_REPOSITORY", ""),
+                "operation": os.environ.get("OPERATION", ""),
+                "status": "RESULT_UNCONFIRMED",
+                "failure_code": os.environ["ERROR_CODE"],
+                "reason": " ".join(os.environ.get("ERROR_MESSAGE", "Gateway admission outcome could not be verified.").split())[:500],
+                "retry_authorized": False,
+                "observed_at": datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
+            }
+            Path("gateway-inbox-diagnosis.txt").write_text(
+                "gateway-inbox:v1\n" + json.dumps(record, sort_keys=True, indent=2),
+                encoding="utf-8",
+            )
+            PY
+            gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -F body="$(cat gateway-inbox-diagnosis.txt)"
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER" -f state=closed -f state_reason=not_planned >/dev/null
+            echo "Admission outcome remains unconfirmed; Gateway receipt closed with no replay authorization."
+          fi
+          if gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels" --jq '.[].name' | grep -Fxq gateway-request; then
+            gh api --method DELETE "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels/gateway-request" >/dev/null
+          fi
 
       - name: Dispatch durable Apply queue scan directly from the admitted preview run
         if: steps.enqueue.outputs.queued == 'true'

@@ -214,7 +214,7 @@ def build_reconciliation_notice(
         "resolution": str((diagnosis or {}).get("resolution") or ""),
         "close_reason": str((diagnosis or {}).get("close_reason") or ""),
         "retry_authorized": False,
-        "policy": "bounded read-only reconciliation only; never replay an ambiguous mutation",
+        "policy": "Gateway request lifecycle is finalized; unresolved outcome is preserved for explicit future inspection; never replay an ambiguous mutation.",
     }
 
 

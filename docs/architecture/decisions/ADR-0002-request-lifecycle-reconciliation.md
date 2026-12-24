@@ -5,6 +5,10 @@
 - Owners: Gateway maintainers
 - Related: [ADR-0001](ADR-0001-gateway-control-plane-quota-isolation.md), [Issue #2459](https://github.com/mojtaba-arvin/github-agent-gateway/issues/2459)
 
+## Supersession
+
+[ADR-0009](ADR-0009-gateway-delivery-finalization-boundary.md) supersedes this ADR wherever it describes unresolved outcomes as open Issues, operator-owned manual-review queues, or due-dated follow-up tasks. `manual_review` remains an internal queue/evidence classification only; the source Issue is finalized as a closed `gateway-result-unconfirmed` receipt.
+
 ## Context
 
 The durable queue writes a `dispatching` lease before invoking the reusable Apply workflow. Apply publishes a sanitized `gateway-result:v1` comment and may close the source Issue. The queue marker is a separate comment and was not transitioned when Apply published its result.
@@ -25,7 +29,7 @@ The result was an audit record whose queue state could disagree with the actual 
 - The latest valid workflow-authored `gateway-queue:v1` comment is the authoritative queue state.
 - The `gateway-request` label is only a discovery index; it is not proof of acceptance or execution.
 - Scan both open and closed labeled Issues. Terminal Apply results can close their source Issue before the next queue scan.
-- Keep the scan bounded and paginated. Remove the admission label after a terminal result is reconciled to `completed` or `failed`. A `manual_review` record receives the separate `gateway-manual-review` label and is removed from the admission index only after that review index is persisted.
+- Keep the scan bounded and paginated. Remove the admission label after a terminal result is reconciled to `completed` or `failed`. Legacy `manual_review` records are migrated to closed unconfirmed receipts; new requests never use an open manual-review label.
 
 ### 2. Reconcile terminal results before evaluating leases or retry eligibility
 
@@ -34,7 +38,7 @@ For each labeled request, the scanner must first:
 2. Parse the exact request envelope and recompute its body digest.
 3. Require the request ID, digest, and target repository to match the latest queue record.
 4. Inspect only `github-actions[bot]`-authored result comments on that same Issue, match the exact request ID, and require the Workflow run URL to resolve to the exact Gateway queue workflow in the same repository.
-5. Persist the terminal queue state and result/run references before removing the admission label; preserve manual-review records under the dedicated operator label.
+5. Persist the terminal queue state and result/run references before removing the admission label; preserve unresolved evidence in a closed `gateway-result-unconfirmed` receipt.
 
 A result comment on another Issue, a different request ID, or a request whose body no longer matches the queued digest is never evidence for this queue record.
 
@@ -46,9 +50,9 @@ A result comment on another Issue, a different request ID, or a request whose bo
 | `error` / `failed` with an authenticated GH-021 Preview result proving `template_update_mode=preview`, `no_writes=true`, and `writes_performed=false`, with `adoption_status=BLOCKED` or a non-retryable `TEMPLATE_UPDATE_PREVIEW_FAILED` | `failed` queue outcome; close only the request tracker as `completed` after result publication | Never |
 | Other `error` or `failed` | `failed` | Never |
 | `dispatched` | `completed` and close the Gateway request Issue after result publication/reconciliation | Never; target execution has a separate lifecycle and is not part of Gateway completion |
-| `dispatched_unmatched` or `already_dispatched` | `manual_review` | Never; exact target run correlation is missing or ambiguous |
-| `partial` | `manual_review` | Never |
-| Conflicting terminal result comments | `manual_review` | Never |
+| `dispatched_unmatched` or `already_dispatched` | `failed` / closed `not_planned` with `gateway-result-unconfirmed` | Never; exact target run correlation is missing or ambiguous |
+| `partial` | `failed` / closed `not_planned` with `gateway-result-unconfirmed` | Never |
+| Conflicting terminal result comments | `failed` / closed `not_planned` with `gateway-result-unconfirmed` | Never |
 
 The queue records the Apply status, result comment ID/URL, workflow run URL, and publication timestamp. A terminal result is not rewritten into success merely because the enclosing GitHub Actions run completed successfully. A `dispatched` result means only that a target run was accepted and uniquely correlated. That exact correlation completes Gateway delivery and closes the Gateway request Issue; it makes no claim about target workflow success. Target run status/conclusion, target PR/Issue state, tests, and product acceptance never delay or reopen the Gateway request Issue.
 
@@ -59,7 +63,7 @@ When the scanner changes a record to `dispatching`, it persists the current queu
 When a lease expires:
 - First reconcile a matching terminal result, regardless of the previous lease status.
 - If no result exists and the exact queue run is explicitly still queued/in progress, extend the lease by a bounded interval. Do not start another Apply.
-- If the run is completed, missing, inaccessible, or cannot be proven to be the exact Gateway queue workflow in this repository, move to `manual_review` with the run conclusion/reference.
+- If the run is completed, missing, inaccessible, or cannot be proven to be the exact Gateway queue workflow in this repository, record an internal `manual_review` queue state, publish the unresolved evidence, and close the source Issue as `not_planned` with `gateway-result-unconfirmed`.
 - Never automatically replay an ambiguous or expired Apply. Manual review requires inspection of the exact run and target resource before a new request is considered.
 
 ### 5. Preserve the retry safety boundary
@@ -73,9 +77,9 @@ When a lease expires:
 ### 6. Keep state transitions idempotent and observable
 
 - Reconciliation is safe to run repeatedly. Re-reading the same result cannot create another Apply.
-- Conflicting result statuses fail closed to `manual_review`.
+- Conflicting result statuses fail closed to the internal `manual_review` state and are recorded on a closed `gateway-result-unconfirmed` receipt.
 - Queue decisions log only sanitized Issue numbers, state transitions, and result/run references; no request payloads or credentials.
-- A queue marker remains the audit record even after its discovery label is removed. `manual_review` remains discoverable through `gateway-manual-review` until it converges to `completed` or `failed`.
+- A queue marker remains the audit record even after its discovery label is removed. `gateway-result-unconfirmed` remains on the closed source Issue as a searchable audit classification; it does not schedule or authorize work.
 - If the control-plane API cannot persist a marker transition or remove a label, the workflow reports the failure and leaves the record recoverable on a later scan.
 
 ## State model
@@ -96,7 +100,7 @@ validated request
       +---- expired lease + no verifiable result ------> manual_review
 ```
 
-A `manual_review` record may still converge to a terminal state if a matching, digest-validated result is later published. It is never automatically re-dispatched.
+Legacy `manual_review` records may be diagnosed once during migration. After the diagnostic result is recorded, the source Issue is closed and is never automatically re-dispatched.
 
 ## Acceptance and verification
 
