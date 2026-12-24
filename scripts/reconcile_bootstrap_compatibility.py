@@ -973,7 +973,7 @@ def reconcile(gh: GitHub, release: dict[str, Any]) -> str:
         "title": f"fix(bootstrap): reconcile template update source {release['tag']}",
         "head": branch,
         "base": "main",
-        "body": f"## Summary\n\n- Update existing-consumer Template Update to verified Bootstrap {release['version']}.\n- Preserve all previous immutable sources as compatibility-only for already-bound work.\n- Keep initial-adoption pins independent.\n- Update executable contract, strict schema, capability catalog, documentation, tests, and Gateway patch version together.\n\nCloses #{issue_number}\n\nDescriptor SHA-256: `{release['descriptor_sha256']}`\nTag commit: `{release['release_commit']}`\nFunctional source commit: `{release['functional_source_commit']}`",
+        "body": f"## Summary\n\n- Update existing-consumer Template Update to verified Bootstrap {release['version']}.\n- Preserve previous immutable sources only for already-bound work.\n- Keep initial-adoption and self-adoption source pins independent.\n- Update the executable contract, strict schema, capability catalog, documentation, and regression tests.\n- Do not bump Gateway VERSION or its product release; Bootstrap and Gateway release lifecycles remain independent.\n\nCloses #{issue_number}\n\nDescriptor SHA-256: \`{release['descriptor_sha256']}\`\nTag commit: \`{release['release_commit']}\`\nFunctional source commit: \`{release['functional_source_commit']}\`",
     })
     return pr["html_url"]
 
