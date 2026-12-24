@@ -92,7 +92,7 @@ class GitHub:
                 seen.add(repository_id)
                 records.append(item)
             link = headers.get("link", "")
-            next_match = re.search(r'<([^>]+)>;\\s*rel="next"', link)
+            next_match = re.search(r'<([^>]+)>;\s*rel="next"', link)
             if not next_match:
                 if len(records) != expected_total:
                     raise DiscoveryError("installation inventory pagination ended before total_count")
