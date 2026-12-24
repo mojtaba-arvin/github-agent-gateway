@@ -166,6 +166,21 @@ jobs:
             -F issueNumber="$ISSUE_NUMBER" \
             -F retryIssueNumber="$RETRY_OF_ISSUE_NUMBER" \
             -F includeRetry="$INCLUDE_RETRY" > duplicate-search.json
+          if [[ "$INCLUDE_RETRY" == "true" ]]; then
+            gh api "repos/$OWNER/$NAME/issues/$RETRY_OF_ISSUE_NUMBER" > retry-predecessor-issue.json
+            gh api --paginate "repos/$OWNER/$NAME/issues/$RETRY_OF_ISSUE_NUMBER/comments" \
+              --jq '.[] | {body: .body, author: {login: .user.login}}' \
+              | jq -s '.' > retry-predecessor-comments.json
+            jq --slurpfile predecessor retry-predecessor-issue.json \
+              --slurpfile predecessor_comments retry-predecessor-comments.json '
+              .data.repository.retryIssue = {
+                number: $predecessor[0].number,
+                state: (if $predecessor[0].state == "closed" then "CLOSED" else "OPEN" end),
+                body: $predecessor[0].body,
+                comments: {nodes: $predecessor_comments[0], pageInfo: {hasPreviousPage: false}}
+              }' duplicate-search.json > duplicate-search-with-retry.json
+            mv duplicate-search-with-retry.json duplicate-search.json
+          fi
           GRAPHQL_REQUEST_ELAPSED_MS=$(( $(monotonic_ms) - GRAPHQL_REQUEST_STARTED_MS ))
           python scripts/check_duplicate_request.py \
             --response-file duplicate-search.json \
