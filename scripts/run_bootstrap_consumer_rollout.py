@@ -223,7 +223,10 @@ def _write_summary(counts: dict[str, int], classification: str, version: str) ->
         handle.write("## Bootstrap consumer rollout\n\n")
         handle.write(f"- Verified Bootstrap release: {version}\n")
         handle.write(f"- Release impact: {classification}\n")
-        for key in ("eligible", "preview_ready", "updated", "no_change", "deferred", "failed", "legacy"):
+        for key in (
+            "eligible", "preview_ready", "updated", "no_change", "deferred", "failed",
+            "legacy", "legacy_updated", "legacy_no_change", "legacy_deferred", "legacy_failed",
+        ):
             handle.write(f"- {key.replace('_', ' ').title()}: {counts[key]}\n")
 
 
