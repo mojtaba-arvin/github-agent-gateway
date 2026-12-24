@@ -54,6 +54,7 @@ jobs:
 
       - name: Verify the newest stable Bootstrap release and classify consumer impact
         id: classify
+        continue-on-error: true
         env:
           BOOTSTRAP_GITHUB_TOKEN: ${{ steps.inventory-token.outputs.token }}
           GATEWAY_GITHUB_TOKEN: ${{ steps.inventory-token.outputs.token }}
@@ -87,8 +88,26 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Preview and Apply exact plans for enrolled App-installation consumers
-        if: steps.source-pin.outputs.ready == 'true'
+      - name: Resolve the immutable initial-adoption source pin
+        id: legacy-source-pin
+        run: |
+          python - <<'PY'
+          import os
+          from gateway.api_contract import BOOTSTRAP_SOURCE_COMMIT
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write("commit=" + BOOTSTRAP_SOURCE_COMMIT + "\n")
+          PY
+
+      - name: Check out the exact pinned legacy-adoption source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: mojtaba-arvin/github-repository-bootstrap
+          ref: ${{ steps.legacy-source-pin.outputs.commit }}
+          path: bootstrap-legacy-source
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Preview and Apply exact plans for enrolled and legacy App-installation consumers
         env:
           GATEWAY_APP_ID: ${{ vars.GATEWAY_APP_ID }}
           GATEWAY_APP_PRIVATE_KEY: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
@@ -99,21 +118,9 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           GATEWAY_ACTOR_ID: ${{ github.actor_id }}
           GATEWAY_ACTOR_LOGIN: ${{ github.actor }}
-          BOOTSTRAP_SOURCE_ROOT: bootstrap-source
+          BOOTSTRAP_SOURCE_ROOT: ${{ steps.source-pin.outputs.ready == 'true' && 'bootstrap-source' || '' }}
           BOOTSTRAP_SOURCE_COMMIT: ${{ steps.classify.outputs.source_commit }}
+          BOOTSTRAP_TEMPLATE_SOURCE_READY: ${{ steps.source-pin.outputs.ready || 'false' }}
+          BOOTSTRAP_LEGACY_SOURCE_ROOT: bootstrap-legacy-source
         run: python scripts/run_bootstrap_consumer_rollout.py
 
-      - name: Record safe no-op or blocked classification
-        if: steps.classify.outputs.consumer_update_required != 'true' || steps.classify.outputs.classification == 'INCOMPATIBLE_UNSAFE' || (steps.classify.outputs.consumer_update_required == 'true' && steps.source-pin.outputs.ready != 'true')
-        env:
-          CLASSIFICATION: ${{ steps.classify.outputs.classification }}
-          TARGET_VERSION: ${{ steps.classify.outputs.target_version }}
-          SOURCE_READY: ${{ steps.source-pin.outputs.ready || 'false' }}
-        run: |
-          {
-            echo "## Bootstrap consumer rollout gate"
-            echo "- Classification: ${CLASSIFICATION:-unavailable}"
-            echo "- Target version: ${TARGET_VERSION:-none}"
-            echo "- Gateway source pin ready: ${SOURCE_READY}"
-            echo "- No destination writes were attempted by this gate."
-          } >> "$GITHUB_STEP_SUMMARY"

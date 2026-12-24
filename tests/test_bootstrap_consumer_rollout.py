@@ -5,6 +5,7 @@ import unittest
 from unittest.mock import patch
 
 from gateway.api_contract import (
+    BOOTSTRAP_SOURCE_COMMIT,
     BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
     required_permissions_for_request,
     template_update_idempotency_key,
@@ -101,6 +102,66 @@ class BootstrapConsumerRolloutTests(unittest.TestCase):
                         6081322, "private-key", 456, 123, rollout.READ_PERMISSIONS
                     )
 
+    def test_legacy_preview_uses_the_immutable_initial_adoption_source_and_read_scope(self):
+        request = rollout._legacy_request(
+            "owner/legacy-consumer", "bootstrap-legacy-123-preview", "preview"
+        )
+        self.assertEqual(request.params, {
+            "contract_version": 1,
+            "operation": "preview",
+            "source_commit": BOOTSTRAP_SOURCE_COMMIT,
+            "profile": "standard-agent",
+        })
+        self.assertEqual(rollout._target_permissions(request), {
+            "metadata": "read", "contents": "read", "issues": "read", "pull_requests": "read",
+        })
+
+    def test_legacy_apply_binds_exact_preview_and_uses_registered_write_scopes(self):
+        base_sha = "a" * 40
+        digest = "b" * 64
+        key = rollout._legacy_idempotency_key("owner/legacy-consumer", base_sha, digest)
+        request = rollout._legacy_request(
+            "owner/legacy-consumer", "bootstrap-legacy-123-apply", "apply",
+            {
+                "destination_base_sha": base_sha,
+                "plan_digest": digest,
+                "idempotency_key": key,
+            },
+        )
+        self.assertTrue(key.startswith("bootstrap-adoption-v1:"))
+        self.assertEqual(len(key), len("bootstrap-adoption-v1:") + 64)
+        self.assertEqual(rollout._target_permissions(request), {
+            "metadata": "read", "contents": "write", "workflows": "write",
+            "issues": "write", "pull_requests": "write",
+        })
+
+    def test_legacy_apply_counts_only_verified_pull_request_readback(self):
+        created = {"status": "ok", "data": {
+            "adoption_status": "PULL_REQUEST_CREATED",
+            "read_back_verified": True,
+            "apply_result": {"pull_request_number": 18},
+        }}
+        existing = {"status": "ok", "data": {
+            "adoption_status": "EXISTING_PR",
+            "read_back_verified": True,
+            "apply_result": {"pull_request_number": 18},
+        }}
+        partial = {"status": "partial", "data": {
+            "adoption_status": "PARTIAL",
+            "read_back_verified": False,
+            "apply_result": {"pull_request_number": 18},
+        }}
+        self.assertEqual(rollout._legacy_apply_result_disposition(created), "updated")
+        self.assertEqual(rollout._legacy_apply_result_disposition(existing), "no_change")
+        self.assertEqual(rollout._legacy_apply_result_disposition(partial), "failed")
+
+    def test_legacy_idempotency_key_is_deterministic_and_bound_to_preview(self):
+        base_sha, digest = "a" * 40, "b" * 64
+        first = rollout._legacy_idempotency_key("owner/legacy-consumer", base_sha, digest)
+        self.assertEqual(first, rollout._legacy_idempotency_key("OWNER/LEGACY-CONSUMER", base_sha, digest))
+        self.assertNotEqual(first, rollout._legacy_idempotency_key("owner/legacy-consumer", "c" * 40, digest))
+        self.assertNotEqual(first, rollout._legacy_idempotency_key("owner/legacy-consumer", base_sha, "d" * 64))
+
     def test_apply_result_disposition_accepts_created_and_idempotently_reused_prs(self):
         created = {"status": "ok", "data": {
             "adoption_status": "PULL_REQUEST_CREATED",
@@ -139,6 +200,10 @@ class BootstrapConsumerRolloutTests(unittest.TestCase):
         self.assertIn("cancel-in-progress: false", workflow)
         self.assertIn("scripts/run_bootstrap_consumer_rollout.py", workflow)
         self.assertIn("steps.source-pin.outputs.ready == 'true'", workflow)
+        self.assertIn("bootstrap-legacy-source", workflow)
+        self.assertIn("BOOTSTRAP_LEGACY_SOURCE_ROOT", workflow)
+        self.assertIn("BOOTSTRAP_TEMPLATE_SOURCE_READY", workflow)
+        self.assertIn("continue-on-error: true", workflow)
         self.assertIn("permission-contents: read", workflow)
         self.assertNotIn("permission-contents: write", workflow)
         runner = (rollout.ROOT / "scripts/run_bootstrap_consumer_rollout.py").read_text(encoding="utf-8")
