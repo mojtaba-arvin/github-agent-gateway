@@ -159,25 +159,36 @@ def validate_duplicate_request(
         retry_params = retry_payload.get("params") if retry_payload else None
         retry_target = retry_payload.get("target") if retry_payload else None
         retry_request_id = retry_payload.get("request_id") if retry_payload else None
+        diagnostics = {
+            "issue_number_matches": retry_issue.get("number") == retry_of_issue_number,
+            "issue_is_closed": retry_issue.get("state") == "CLOSED",
+            "request_body_parsed": bool(retry_payload),
+            "comments_complete": isinstance(retry_comment_nodes, list) and retry_comments.get("pageInfo", {}).get("hasPreviousPage") is False,
+            "operation_matches": bool(retry_payload and retry_payload.get("operation") == operation),
+            "target_matches": bool(isinstance(retry_target, dict) and retry_target.get("repository") == target_repository),
+            "retry_request_not_chained": bool(isinstance(retry_params, dict) and retry_params.get("retry_of_issue_number") is None),
+            "trusted_result_count": 0,
+            "result_digest_matches": False,
+            "result_is_pre_execution_failure": False,
+            "mutation_evidence_empty": False,
+            "target_workflow_run_absent": False,
+            "idempotency_key_matches": False,
+        }
+        try:
+            retry_digest = canonical_request_digest(retry_body) if isinstance(retry_body, str) else ""
+        except (TypeError, ValueError):
+            retry_digest = ""
         retry_result_matches = []
         if (
-            retry_issue.get("number") == retry_of_issue_number
-            and retry_issue.get("state") == "CLOSED"
-            and isinstance(retry_body, str)
-            and isinstance(retry_comment_nodes, list)
-            and retry_comments.get("pageInfo", {}).get("hasPreviousPage") is False
-            and retry_payload
-            and retry_payload.get("operation") == operation
-            and isinstance(retry_params, dict)
-            and retry_params.get("retry_of_issue_number") is None
-            and isinstance(retry_target, dict)
-            and retry_target.get("repository") == target_repository
+            diagnostics["issue_number_matches"]
+            and diagnostics["issue_is_closed"]
+            and diagnostics["request_body_parsed"]
+            and diagnostics["comments_complete"]
+            and diagnostics["operation_matches"]
+            and diagnostics["target_matches"]
+            and diagnostics["retry_request_not_chained"]
             and isinstance(retry_request_id, str)
         ):
-            try:
-                retry_digest = canonical_request_digest(retry_body)
-            except (TypeError, ValueError):
-                retry_digest = ""
             for comment in retry_comment_nodes:
                 author = (comment.get("author") or {}).get("login") if isinstance(comment, dict) else None
                 body = comment.get("body", "") if isinstance(comment, dict) else ""
@@ -191,15 +202,20 @@ def validate_duplicate_request(
                     line.partition(":")[0].strip(): line.partition(":")[2].strip()
                     for line in body.splitlines() if ":" in line
                 }
-                if (
+                digest_match = lines.get("Request digest") == retry_digest
+                failure_match = (
                     lines.get("Status") == "failed"
-                    and lines.get("Request digest") == retry_digest
                     and lines.get("Error category") in {"PRE_EXECUTION_FAILURE", "EXECUTOR_REJECTED"}
-                    and lines.get("Mutation evidence") == "[]"
-                    and not lines.get("Target workflow run")
-                ):
+                )
+                mutation_empty = lines.get("Mutation evidence") == "[]"
+                target_run_absent = not lines.get("Target workflow run") and "target_workflow_run" not in body.casefold()
+                diagnostics["result_digest_matches"] = diagnostics["result_digest_matches"] or digest_match
+                diagnostics["result_is_pre_execution_failure"] = diagnostics["result_is_pre_execution_failure"] or failure_match
+                diagnostics["mutation_evidence_empty"] = diagnostics["mutation_evidence_empty"] or mutation_empty
+                diagnostics["target_workflow_run_absent"] = diagnostics["target_workflow_run_absent"] or target_run_absent
+                if digest_match and failure_match and mutation_empty and target_run_absent:
                     retry_result_matches.append(body)
-        retry_predecessor_safe = len(retry_result_matches) == 1
+        diagnostics["trusted_result_count"] = len(retry_result_matches)
         retry_predecessor_key = retry_params.get("idempotency_key") if isinstance(retry_params, dict) else ""
         if not retry_predecessor_key and isinstance(retry_params, dict) and isinstance(retry_target, dict):
             try:
@@ -208,11 +224,25 @@ def validate_duplicate_request(
                 )
             except (KeyError, TypeError, ValueError):
                 retry_predecessor_key = ""
-        retry_predecessor_safe = retry_predecessor_safe and retry_predecessor_key == idempotency_key
+        diagnostics["idempotency_key_matches"] = retry_predecessor_key == idempotency_key
+        retry_predecessor_safe = (
+            all((
+                diagnostics["issue_number_matches"],
+                diagnostics["issue_is_closed"],
+                diagnostics["request_body_parsed"],
+                diagnostics["comments_complete"],
+                diagnostics["operation_matches"],
+                diagnostics["target_matches"],
+                diagnostics["retry_request_not_chained"],
+                diagnostics["idempotency_key_matches"],
+            ))
+            and len(retry_result_matches) == 1
+        )
         if not retry_predecessor_safe:
             raise DuplicateValidationError(
                 "UNSAFE_RELEASE_RETRY_REFERENCE",
-                "The referenced Issue is not a closed, exact, trusted no-mutation GH-008 failure.",
+                "The referenced Issue is not a closed, exact, trusted no-mutation GH-008 failure. "
+                + json.dumps(diagnostics, sort_keys=True, separators=(",", ":")),
             )
 
     requires_idempotency_search = bool(idempotency_key and operation in {"bootstrap.adoption", "bootstrap.self_adoption", "workflow.dispatch", "rest.releases.publish_bundle", "rest.releases.publish_from_workflow"})
