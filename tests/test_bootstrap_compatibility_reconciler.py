@@ -207,6 +207,13 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
         self.assertEqual(reconciler.changed_files(original, rendered), expected)
         self.assertEqual(reconciler.changed_files(rendered, rendered), {})
 
+    def test_generated_compatibility_pr_uses_canonical_branch_and_lowercase_subject(self):
+        source = (ROOT / "scripts/reconcile_bootstrap_compatibility.py").read_text(encoding="utf-8")
+        self.assertIn('branch = f"feat/issue-{issue_number}"', source)
+        self.assertNotIn("issue-{issue_number}-bootstrap-", source)
+        self.assertIn('fix(bootstrap): reconcile template update source', source)
+        self.assertIn("Do not bump Gateway VERSION or its product release", source)
+
     def test_new_descriptor_updates_only_template_update_contract_and_preserves_history(self):
         paths = [
             "gateway/api_contract.py",
@@ -216,6 +223,7 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
             ".github/agent-capabilities.md",
             "tests/test_bootstrap_adoption_contract.py",
             "tests/test_gateway_api_contract.py",
+            "tests/test_gateway_queue.py",
             "VERSION",
             "templates/target-agent-skill.json",
             "CHANGELOG.md",
@@ -239,6 +247,10 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
         )
         self.assertEqual(assertion_count, 1)
         files["tests/test_bootstrap_adoption_contract.py"] = contract_test
+        files["tests/test_gateway_queue.py"] = files["tests/test_gateway_queue.py"].replace(
+            '"source_commit":"4aef0587d5adb5b06a1f2405c0f9f803ea65346d"',
+            f'"source_commit":"{old_primary}"',
+        )
         files["VERSION"] = "0.3.5\n"
         original_version = files["VERSION"]
         original_target_skill = files["templates/target-agent-skill.json"]
