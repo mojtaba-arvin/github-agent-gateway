@@ -166,3 +166,8 @@ The Gateway Issue Inbox is not a native ChatGPT tool or MCP endpoint. ChatGPT us
 - **Read-back:** independently fetch repository metadata and the requested branch ref; require the new default and target SHA to match exactly. A stale precondition returns a structured error without mutation.
 - **Boundary:** no PAT, direct API fallback, branch deletion, force-push, protection bypass, or unrelated settings update.
 
+## Bootstrap consumer rollout safety
+
+- Scheduled consumer-rollout executions are Preview-only and must never call Apply, auto-merge, close tracking Issues, or request branch cleanup.
+- Manual workflow dispatch defaults to Preview. Apply is allowed only for `workflow_dispatch` with `mode=apply` and `apply_scope_confirmed=true`.
+- The rollout script enforces the event/mode contract independently before inventory or target-repository operations.
