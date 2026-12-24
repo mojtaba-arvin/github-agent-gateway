@@ -757,6 +757,101 @@ class ExactTerminalReconciliationTests(unittest.TestCase):
         self.assertEqual(decision["close_reason"], "completed")
         self.assertEqual(decision["evidence"]["mutation_count"], 0)
 
+    def test_blocked_self_adoption_preview_with_explicit_no_writes_resolves(self):
+        repository = "mojtaba-arvin/github-repository-bootstrap"
+        request = SimpleNamespace(
+            repository=repository,
+            operation="bootstrap.self_adoption",
+            params={"operation": "preview"},
+        )
+        record = {
+            "request_id": "bootstrap-self-adoption-preview-blocked-1",
+            "request_digest": "f" * 64,
+            "repository": repository,
+            "operation": "bootstrap.self_adoption",
+            "mutation_count": 0,
+            "mutation_evidence_sha256": "",
+        }
+        result = {
+            "status": "error",
+            "payload": {
+                "operation": "bootstrap.self_adoption",
+                "repository": repository,
+                "data": {
+                    "result": {
+                        "status": "BLOCKED",
+                        "no_writes": True,
+                        "writes_performed": False,
+                        "operations": [],
+                        "changed_paths": [],
+                    },
+                },
+                "mutation_evidence": [],
+            },
+        }
+
+        def unexpected_read(*_args):
+            raise AssertionError("an explicit zero-write self-adoption Preview needs no target-side business read")
+
+        decision = diagnose_read_only(request, record, result, unexpected_read)
+        self.assertEqual(decision["status"], "resolved")
+        self.assertEqual(decision["reason_code"], "NO_REACHABLE_CHANGE")
+        self.assertEqual(decision["resolution"], "no_target_mutation")
+        self.assertEqual(decision["close_reason"], "completed")
+        self.assertEqual(decision["evidence"]["mutation_count"], 0)
+
+    def test_blocked_self_adoption_preview_requires_complete_no_write_proof(self):
+        repository = "mojtaba-arvin/github-repository-bootstrap"
+        request = SimpleNamespace(
+            repository=repository,
+            operation="bootstrap.self_adoption",
+            params={"operation": "preview"},
+        )
+        base = {
+            "status": "error",
+            "payload": {
+                "operation": "bootstrap.self_adoption",
+                "repository": repository,
+                "data": {
+                    "result": {
+                        "status": "BLOCKED",
+                        "no_writes": True,
+                        "writes_performed": False,
+                        "operations": [],
+                        "changed_paths": [],
+                    },
+                },
+                "mutation_evidence": [],
+            },
+        }
+        record = {
+            "request_id": "bootstrap-self-adoption-preview-blocked-2",
+            "request_digest": "e" * 64,
+            "repository": repository,
+            "operation": "bootstrap.self_adoption",
+            "mutation_count": 0,
+            "mutation_evidence_sha256": "",
+        }
+
+        def read_public(repo, path):
+            if path == f"/repos/{repository}":
+                return 200, {"private": False, "default_branch": "main"}
+            raise AssertionError(f"unexpected read: {path}")
+
+        variants = [
+            (request, {**base, "payload": {**base["payload"], "data": {"result": {**base["payload"]["data"]["result"], "no_writes": False}}}}, record),
+            (request, {**base, "payload": {**base["payload"], "data": {"result": {**base["payload"]["data"]["result"], "writes_performed": True}}}}, record),
+            (request, {**base, "payload": {**base["payload"], "data": {"result": {**base["payload"]["data"]["result"], "operations": [{"kind": "write"}]}}}}, record),
+            (request, {**base, "payload": {**base["payload"], "mutation_evidence": [{"accepted": True}]}}, record),
+            (request, base, {**record, "mutation_count": 1}),
+            (SimpleNamespace(repository=repository, operation="bootstrap.self_adoption", params={"operation": "apply"}), base, record),
+        ]
+        for candidate_request, candidate_result, candidate_record in variants:
+            with self.subTest(candidate_request=candidate_request, candidate_result=candidate_result, candidate_record=candidate_record):
+                decision = diagnose_read_only(candidate_request, candidate_record, candidate_result, read_public)
+                self.assertEqual(decision["status"], "unresolved")
+                self.assertFalse(decision.get("retry_authorized", False))
+
     def test_initial_bootstrap_preview_exception_requires_exact_read_only_no_write_proof(self):
         repository = "mojtaba-arvin/agent-native"
         request = SimpleNamespace(
