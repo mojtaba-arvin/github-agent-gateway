@@ -386,6 +386,7 @@ class ReplacementTreeEquivalenceTests(unittest.TestCase):
         candidate = "f" * 40
         default = "a" * 40
         responses = [
+            self._tree("docs/guide.md", changed),
             {"merge_base_commit": {"sha": base}, "files": [{"filename": "docs/guide.md", "status": "modified"}]},
             self._tree("docs/guide.md", changed),
             self._tree("docs/guide.md", changed),
@@ -401,6 +402,7 @@ class ReplacementTreeEquivalenceTests(unittest.TestCase):
     def test_rejects_candidate_only_change_and_preserves_mode_and_type_checks(self):
         base, candidate, default = "e" * 40, "f" * 40, "a" * 40
         responses = [
+            self._tree("src/module.py", "c" * 40),
             {"merge_base_commit": {"sha": base}, "files": [{"filename": "src/module.py", "status": "modified"}]},
             self._tree("src/module.py", "b" * 40),
             self._tree("src/module.py", "c" * 40),
