@@ -721,6 +721,7 @@ def render_updates(files: dict[str, str], releases: list[dict[str, Any]]) -> dic
     capability = find_capability(catalog)
     template = capability["parameters"]["template_update"]
     current = template.get("release_version")
+    old_functional_source = template.get("functional_source_commit")
     if not current:
         raise ReconcileError("GH-021 template_update.release_version must be initialized before automated reconciliation")
     current_version = semver(current)
@@ -767,6 +768,14 @@ def render_updates(files: dict[str, str], releases: list[dict[str, Any]]) -> dic
         f'assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "{old_sha}")',
         f'assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "{newest["release_commit"]}")',
     )
+    if isinstance(old_functional_source, str):
+        files["tests/test_gateway_api_contract.py"] = files["tests/test_gateway_api_contract.py"].replace(
+            f'self.assertIn("{old_functional_source}", source_comment)',
+            f'self.assertIn("{newest["functional_source_commit"]}", source_comment)',
+        )
+    files["tests/test_gateway_queue.py"] = update_queue_test_contract(
+        files["tests/test_gateway_queue.py"], old_sha, newest["release_commit"]
+    )
     # Bootstrap source compatibility is reconciled independently of Gateway product releases.
     return files
 
@@ -777,6 +786,17 @@ def update_api_contract(content: str, newest: dict[str, Any], compatibility: lis
     updated, count = re.subn(pattern, replacement, content, count=1)
     if count != 1:
         raise ReconcileError("Cannot locate executable Template Update primary source pin")
+    child = newest.get("gateway_child")
+    if not isinstance(child, dict):
+        raise ReconcileError("Verified Bootstrap release has no qualified Gateway child pin")
+    comment_pattern = r"# Immutable Bootstrap v[0-9.]+ release commit; its manifest pins functional source [0-9a-f]{40} and Gateway child v[0-9.]+ at [0-9a-f]{40}\."
+    comment_replacement = (
+        f"# Immutable Bootstrap v{newest['version']} release commit; its manifest pins functional source "
+        f"{newest['functional_source_commit']} and Gateway child v{child['gateway_version']} at {child['gateway_ref']}."
+    )
+    updated, comment_count = re.subn(comment_pattern, comment_replacement, updated, count=1)
+    if comment_count != 1:
+        raise ReconcileError("Cannot locate the executable Template Update source provenance comment")
     start = updated.index("BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS = frozenset({")
     end = updated.index("\n})", start)
     block = updated[start:end]
@@ -825,6 +845,14 @@ def update_test_contract(content: str, newest: dict[str, Any], old_sha: str) -> 
     )
     if updated == content and f'assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "{newest["release_commit"]}")' not in content:
         raise ReconcileError("Cannot update or verify the Template Update source assertion in contract tests")
+    updated, independence_count = re.subn(
+        r"assertEqual\(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT\)",
+        "assertNotEqual(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT)",
+        updated,
+        count=1,
+    )
+    if independence_count != 1 and "assertNotEqual(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT)" not in updated:
+        raise ReconcileError("Cannot preserve independent self-adoption and Template Update source pins in contract tests")
     start = updated.find("expected_sources = [")
     if start < 0:
         raise ReconcileError("Cannot locate the expected Template Update source list")
@@ -834,6 +862,18 @@ def update_test_contract(content: str, newest: dict[str, Any], old_sha: str) -> 
     expected = updated[start:end]
     if old_sha != newest["release_commit"] and old_sha not in expected:
         updated = updated[:end] + f', "{old_sha}"' + updated[end:]
+    return updated
+
+
+def update_queue_test_contract(content: str, old_sha: str, new_sha: str) -> str:
+    updated, count = re.subn(
+        rf'("source_commit"\s*:\s*"){re.escape(old_sha)}(")',
+        rf'\g<1>{new_sha}\g<2>',
+        content,
+        count=1,
+    )
+    if count != 1 and f'"source_commit":"{new_sha}"' not in content:
+        raise ReconcileError("Cannot update the queue Preview fixture to the new primary source pin")
     return updated
 
 
@@ -869,7 +909,7 @@ def create_or_reuse_issue(gh: GitHub, release: dict[str, Any]) -> dict[str, Any]
         if marker in item.get("body", ""):
             return item
     return gh.api("POST", f"/repos/{GATEWAY_REPOSITORY}/issues", {
-        "title": f"fix(bootstrap): reconcile Template Update source {release['tag']}",
+        "title": f"fix(bootstrap): reconcile template update source {release['tag']}",
         "body": marker + "\n\nAutomatically generated from the verified public Bootstrap release descriptor. Review the exact source provenance and generated compatibility contract before merge.",
     })
 
@@ -899,7 +939,7 @@ def changed_files(original: dict[str, str], rendered: dict[str, str]) -> dict[st
 def reconcile(gh: GitHub, release: dict[str, Any]) -> str:
     issue = create_or_reuse_issue(gh, release)
     issue_number = issue["number"]
-    branch = f"feat/issue-{issue_number}-bootstrap-{release['version'].replace('.', '-')}-compat"
+    branch = f"feat/issue-{issue_number}"
     pulls = gh.api("GET", f"/repos/{GATEWAY_REPOSITORY}/pulls?state=all&head={urllib.parse.quote(GATEWAY_REPOSITORY.split('/')[0] + ':' + branch)}&base=main&per_page=100")
     for pull in pulls:
         if pull.get("merged_at"):
@@ -918,9 +958,7 @@ def reconcile(gh: GitHub, release: dict[str, Any]) -> str:
         ".github/agent-capabilities.md",
         "tests/test_bootstrap_adoption_contract.py",
         "tests/test_gateway_api_contract.py",
-        "VERSION",
-        "templates/target-agent-skill.json",
-        "CHANGELOG.md",
+        "tests/test_gateway_queue.py",
     ]
     files = {}
     main_shas = {}
@@ -938,10 +976,10 @@ def reconcile(gh: GitHub, release: dict[str, Any]) -> str:
         if branch_content != content:
             gh.put_file(path, branch, content, branch_sha, "fix(bootstrap): reconcile verified template update source")
     pr = gh.api("POST", f"/repos/{GATEWAY_REPOSITORY}/pulls", {
-        "title": f"fix(bootstrap): reconcile Template Update source {release['tag']}",
+        "title": f"fix(bootstrap): reconcile template update source {release['tag']}",
         "head": branch,
         "base": "main",
-        "body": f"## Summary\n\n- Update existing-consumer Template Update to verified Bootstrap {release['version']}.\n- Preserve all previous immutable sources as compatibility-only for already-bound work.\n- Keep initial-adoption pins independent.\n- Update executable contract, strict schema, capability catalog, documentation, tests, and Gateway patch version together.\n\nCloses #{issue_number}\n\nDescriptor SHA-256: `{release['descriptor_sha256']}`\nTag commit: `{release['release_commit']}`\nFunctional source commit: `{release['functional_source_commit']}`",
+        "body": f"## Summary\n\n- Update existing-consumer Template Update to verified Bootstrap {release['version']}.\n- Preserve previous immutable sources only for already-bound work.\n- Keep initial-adoption and self-adoption source pins independent.\n- Update the executable contract, strict schema, capability catalog, documentation, and regression tests.\n- Do not bump Gateway VERSION or its product release; Bootstrap and Gateway release lifecycles remain independent.\n\nCloses #{issue_number}\n\nDescriptor SHA-256: \`{release['descriptor_sha256']}\`\nTag commit: \`{release['release_commit']}\`\nFunctional source commit: \`{release['functional_source_commit']}\`",
     })
     return pr["html_url"]
 
