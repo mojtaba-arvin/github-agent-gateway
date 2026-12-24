@@ -276,6 +276,7 @@ SUPPORTED_MIGRATION_IDS = {
     "gateway-capabilities-v1",
     "gateway-capabilities-v2",
     "legacy-inspect-preserve-v1",
+    "update-policy-v1",
 }
 MANAGED_OWNERS = {"bootstrap-managed", "repository-owned", "owner-managed", "externally-managed"}
 
@@ -578,7 +579,7 @@ def classify_release_impact(baseline: dict[str, Any], target: dict[str, Any]) ->
         source_owner = source_owners.get(path)
         destination = source_owner[0] if source_owner else None
         migration = new_managed.get(destination, {}).get("reconciliation") if destination else None
-        if migration and migration["migration_id"] in {"gateway-capabilities-v1", "gateway-capabilities-v2"}:
+        if migration and migration["migration_id"] in {"gateway-capabilities-v1", "gateway-capabilities-v2", "update-policy-v1"}:
             protocol_migration_ids.add(migration["migration_id"])
         else:
             unsafe.append({"code": "SCHEMA_FILE_CHANGED_WITHOUT_PATH_BOUND_MIGRATION", "path": path})
