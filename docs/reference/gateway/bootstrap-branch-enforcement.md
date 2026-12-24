@@ -17,7 +17,7 @@ The policy is pinned to Bootstrap v1.0.5 source commit `7851d6633de8749b8567cd02
 
 ### Enterprise Organization
 
-<badge label="Pre-create enforcement" color="success" />
+**Pre-create enforcement**
 
 When the target is an Enterprise Organization that supports branch-name metadata Rulesets, Gateway mints a separate, short-lived, target-scoped App token only after the exact-head PR gate succeeds. That token has only:
 
@@ -38,7 +38,7 @@ Gateway then GETs the complete Ruleset and verifies its ID, scope, pattern, enfo
 
 ### Personal account or non-Enterprise Organization
 
-<badge label="Post-create cleanup" color="warning" />
+**Post-create cleanup**
 
 GitHub does not expose the `branch_name_pattern` Ruleset capability for personal-account repositories, and Bootstrap deliberately uses a create-event cleanup guard for personal and non-Enterprise targets. Gateway must not misclassify this platform limitation as a missing App permission or repeatedly attempt an unsupported Ruleset.
 
