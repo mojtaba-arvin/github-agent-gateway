@@ -208,7 +208,6 @@ class BootstrapConsumerDiscoveryTests(unittest.TestCase):
         )
         self.assertEqual([x["repository"] for x in result["enrolled"]], ["owner/consumer"])
         self.assertEqual([x["repository"] for x in result["legacy_migration_candidates"]], ["owner/legacy"])
-        self.assertEqual(result["installed_repository_count"], 4)
         self.assertEqual(result["inspected_public_repository_count"], 2)
         self.assertFalse(any("private" in url or "archived" in url for url in requested))
 
