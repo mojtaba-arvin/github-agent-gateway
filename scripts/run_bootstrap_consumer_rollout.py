@@ -18,15 +18,16 @@ sys.path.insert(0, str(ROOT))
 from discover_bootstrap_consumers import GitHub as InventoryGitHub, discover
 from classify_bootstrap_release_impact import classify_latest
 from reconcile_bootstrap_compatibility import GitHub as ReleaseGitHub, ReconcileError
-from gateway.api_contract import BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS, parse_request
-from gateway import bootstrap_template_update
+from gateway.api_contract import (
+    BOOTSTRAP_SOURCE_COMMIT,
+    BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS,
+    parse_request,
+    required_permissions_for_request,
+)
+from gateway import bootstrap_adoption, bootstrap_template_update
 
 API = "https://api.github.com"
-READ_PERMISSIONS = {"metadata": "read", "contents": "read"}
-WRITE_PERMISSIONS = {
-    "metadata": "read", "contents": "write", "workflows": "write",
-    "issues": "write", "pull_requests": "write",
-}
+CHILD_READ_PERMISSIONS = {"metadata": "read", "contents": "read"}
 
 
 class RolloutError(RuntimeError):
