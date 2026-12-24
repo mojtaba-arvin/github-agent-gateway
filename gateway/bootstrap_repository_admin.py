@@ -52,8 +52,11 @@ def _branch_enforcement_observation(
     rulesets: list[dict[str, Any]],
 ) -> dict[str, Any]:
     from .bootstrap_repository_admin_apply import (
+        BOOTSTRAP_RULESET_SOURCE_SHA,
         BRANCH_NAME_PATTERN,
         BRANCH_NAME_VALIDATOR_PATTERN,
+        BRANCH_NAME_POLICY_WORKFLOW_BLOB_SHA,
+        BRANCH_NAME_POLICY_VALIDATOR_BLOB_SHA,
         BRANCH_RULESET_NAME,
         branch_name_metadata_supported,
     )
@@ -168,13 +171,19 @@ def _branch_enforcement_observation(
         and 'name == "main"' in valid_branch_function
         and "BRANCH_NAME_RE.fullmatch(name)" in valid_branch_function
     )
-    verified = workflow_verified and validator_verified
+    pinned_blob_shas_verified = (
+        workflow_response.get("sha") == BRANCH_NAME_POLICY_WORKFLOW_BLOB_SHA
+        and validator_response.get("sha") == BRANCH_NAME_POLICY_VALIDATOR_BLOB_SHA
+    )
+    verified = workflow_verified and validator_verified and pinned_blob_shas_verified
     return {
         "mode": mode,
         "status": "POST_CREATE_CLEANUP_VERIFIED" if verified else "NOT_CONFIGURED",
         "reason": capability.get("reason") if verified else "POST_CREATE_GUARD_POLICY_MISMATCH",
         "pre_create_blocking": False,
         "post_create_cleanup_verified": verified,
+        "pinned_source_commit": BOOTSTRAP_RULESET_SOURCE_SHA,
+        "pinned_blob_shas_verified": pinned_blob_shas_verified,
         "verified_files": [
             {"path": workflow_path, "blob_sha": workflow_response.get("sha")},
             {"path": validator_path, "blob_sha": validator_response.get("sha")},
