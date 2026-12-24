@@ -427,6 +427,9 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertEqual(rejected.count('gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments"'),2)
         self.assertIn("gateway-preview:v1",rejected)
         self.assertIn("gateway-inbox:v1",rejected)
+        self.assertIn("gateway-result-unconfirmed",rejected)
+        self.assertNotIn("name=gateway-manual-review",rejected)
+        self.assertIn("state_reason=not_planned",rejected)
 
     def test_workflow_dispatch_receives_reauthenticated_source_issue_identity(self):
         request_step=self.apply.split("Re-fetch and authenticate the exact source Issue",1)[1].split("Queue transient source Issue read failure for scheduled retry",1)[0]
