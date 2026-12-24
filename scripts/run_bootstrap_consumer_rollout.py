@@ -718,7 +718,27 @@ def run() -> int:
                         reason = preview_data.get("reason") or preview_data.get("error_code") or preview_data.get("adoption_status")
                         if not isinstance(reason, str) or not re.fullmatch(r"[A-Z0-9_]{2,80}", reason):
                             reason = "UNCLASSIFIED_PREVIEW"
-                        diagnostics[reason] = diagnostics.get(reason, 0) + 1
+                        # Preserve actionable, bounded diagnostics while keeping the
+                        # installation-wide rollout summary free of consumer identities.
+                        category = preview_data.get("error_category")
+                        stage = preview_data.get("stage")
+                        summary = preview_data.get("summary")
+                        detail = ""
+                        if isinstance(summary, str) and summary.strip():
+                            detail = " ".join(summary.split())
+                            detail = detail.replace(repository, "[consumer]")
+                            detail = re.sub(r"(?i)bearer\s+\S+", "Bearer [redacted]", detail)
+                            detail = re.sub(r"\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\b", "[redacted]", detail)
+                            detail = detail[:180]
+                        diagnostic_parts = [reason]
+                        if isinstance(category, str) and re.fullmatch(r"[A-Z0-9_]{2,80}", category):
+                            diagnostic_parts.append(category)
+                        if isinstance(stage, str) and re.fullmatch(r"[a-z0-9_]{2,80}", stage):
+                            diagnostic_parts.append(stage)
+                        if detail:
+                            diagnostic_parts.append(detail)
+                        diagnostic = ":".join(diagnostic_parts)
+                        diagnostics[diagnostic] = diagnostics.get(diagnostic, 0) + 1
                         continue
                     if preview_data.get("no_writes") is not True or preview_data.get("writes_performed") is not False:
                         raise RolloutError("PREVIEW_READ_ONLY_CONTRACT_VIOLATION")
