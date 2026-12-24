@@ -1295,8 +1295,11 @@ class GatewayQueueRecordTests(unittest.TestCase):
             "data":{"adoption_status":"STALE_DESTINATION","no_writes":True,"writes_performed":False}}
         with patch("scripts.process_gateway_queue.api") as api_mock:
             self.assertTrue(close_terminal_issue("token","owner","repo",123,"error",payload))
-        api_mock.assert_called_once_with("token","PATCH","/repos/owner/repo/issues/123",
+        api_mock.assert_any_call("token","PATCH","/repos/owner/repo/issues/123",
             {"state":"closed","state_reason":"not_planned","assignees":[]})
+        for label in ("gateway-request","gateway-reconciliation-required","gateway-manual-review","gateway-awaiting-merge"):
+            api_mock.assert_any_call("token","DELETE",f"/repos/owner/repo/issues/123/labels/{label}")
+        self.assertEqual(api_mock.call_count,5)
 
     def test_result_for_another_request_does_not_match(self):
         comments=[{"id":1,"user":{"login":"github-actions[bot]"},"body":"\n".join(["gateway-result:v1","","Request: other","Status: ok","Workflow run: https://github.com/o/r/actions/runs/41"])}]
