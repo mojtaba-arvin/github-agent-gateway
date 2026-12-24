@@ -2596,7 +2596,7 @@ class PreviewOnlyMarkerConflictTests(unittest.TestCase):
 
     def setUp(self):
         from gateway.api_contract import request_digest
-        self.body="gateway-request:v1\\n"+json.dumps({
+        self.body="gateway-request:v1\n"+json.dumps({
             "schema_version":1,
             "request_id":"phdnews-preview-conflict",
             "operation":"bootstrap.adoption",
@@ -2705,13 +2705,13 @@ class PreviewOnlyMarkerConflictTests(unittest.TestCase):
 
     def test_resolver_publishes_only_after_no_target_mutation_verifier_agrees(self):
         with patch("scripts.process_gateway_queue.inspect_preview_run",
-                side_effect=lambda _token,_repo,run_id,_issue,_sha:self.valid_preview(run_id)), \\
-             patch("scripts.process_gateway_queue.publish_reconciliation_resolution",return_value=True) as publish, \\
-             patch("scripts.process_gateway_queue.read_public_target",side_effect=AssertionError("no target read required")):
-            resolved=resolve_preview_only_marker_conflict(
-                "token","mojtaba-arvin","github-agent-gateway",self.gateway_repository,
-                self.issue,self.markers,self.comments
-            )
+                side_effect=lambda _token,_repo,run_id,_issue,_sha:self.valid_preview(run_id)):
+            with patch("scripts.process_gateway_queue.publish_reconciliation_resolution",return_value=True) as publish:
+                with patch("scripts.process_gateway_queue.read_public_target",side_effect=AssertionError("no target read required")):
+                    resolved=resolve_preview_only_marker_conflict(
+                        "token","mojtaba-arvin","github-agent-gateway",self.gateway_repository,
+                        self.issue,self.markers,self.comments
+                    )
         self.assertTrue(resolved)
         args=publish.call_args.args
         self.assertIsNone(args[5])
@@ -2721,15 +2721,15 @@ class PreviewOnlyMarkerConflictTests(unittest.TestCase):
 
     def test_unresolved_diagnosis_never_closes_issue(self):
         with patch("scripts.process_gateway_queue.inspect_preview_run",
-                side_effect=lambda _token,_repo,run_id,_issue,_sha:self.valid_preview(run_id)), \\
-             patch("scripts.process_gateway_queue.diagnose_read_only",return_value={
+                side_effect=lambda _token,_repo,run_id,_issue,_sha:self.valid_preview(run_id)):
+            with patch("scripts.process_gateway_queue.diagnose_read_only",return_value={
                 "status":"unresolved","reason_code":"UNKNOWN_MUTATION_OUTCOME","retry_authorized":False,
-             }), \\
-             patch("scripts.process_gateway_queue.publish_reconciliation_resolution") as publish:
-            resolved=resolve_preview_only_marker_conflict(
-                "token","mojtaba-arvin","github-agent-gateway",self.gateway_repository,
-                self.issue,self.markers,self.comments
-            )
+            }):
+                with patch("scripts.process_gateway_queue.publish_reconciliation_resolution") as publish:
+                    resolved=resolve_preview_only_marker_conflict(
+                        "token","mojtaba-arvin","github-agent-gateway",self.gateway_repository,
+                        self.issue,self.markers,self.comments
+                    )
         self.assertFalse(resolved)
         publish.assert_not_called()
 
