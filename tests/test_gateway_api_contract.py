@@ -129,6 +129,10 @@ class GatewayRequestContractTests(unittest.TestCase):
             BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
             "1eefd7daca9214dc1599807ba7b4048c9aa5fc3c",
         )
+        self.assertIn(
+            "6dba46f05c1137346650f5a624454d1c5b3a14c7",
+            BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS,
+        )
         for value in (
             BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
             "Bootstrap v0.3.0",
