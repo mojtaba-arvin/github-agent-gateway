@@ -296,6 +296,7 @@ def inspect_bootstrap_archive(payload: bytes, version: str) -> dict[str, Any]:
     """Index exact archive file content and validate its declared consumer ownership metadata."""
     prefix = f"github-repository-bootstrap-{version}/"
     files: dict[str, str] = {}
+    schema_documents: dict[str, Any] = {}
     manifest: dict[str, Any] | None = None
     compatibility: dict[str, Any] | None = None
     total_uncompressed = 0
@@ -322,6 +323,14 @@ def inspect_bootstrap_archive(payload: bytes, version: str) -> dict[str, Any]:
                     raise ReconcileError(f"Bootstrap archive contains a duplicate path: {relative}")
                 content = archive.read(info)
                 files[relative] = sha256(content)
+                if relative.endswith(".schema.json") or (relative.startswith("migration-bases/") and relative.endswith(".json")):
+                    try:
+                        schema_value = json.loads(content.decode("utf-8"))
+                    except (UnicodeError, json.JSONDecodeError) as error:
+                        raise ReconcileError(f"Bootstrap archive has invalid schema document {relative}") from error
+                    if not isinstance(schema_value, dict):
+                        raise ReconcileError(f"Bootstrap archive schema document {relative} must be a JSON object")
+                    schema_documents[relative] = schema_value
                 if relative in {"bootstrap-manifest.json", "component-compatibility.json"}:
                     try:
                         value = json.loads(content.decode("utf-8"))
@@ -411,6 +420,7 @@ def inspect_bootstrap_archive(payload: bytes, version: str) -> dict[str, Any]:
 
     return {
         "archive_file_hashes": files,
+        "archive_schema_documents": schema_documents,
         "consumer_manifest": manifest,
         "component_compatibility": compatibility,
         "managed_paths": normalized_managed,
@@ -425,6 +435,57 @@ def _component_manifest(manifest: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(bootstrap, dict):
         raise ReconcileError("Bootstrap release manifest component is missing")
     return bootstrap
+
+
+def _is_additive_optional_schema_extension(old_schema: Any, new_schema: Any) -> bool:
+    """Accept only optional property/definition additions with every old contract unchanged."""
+    if not isinstance(old_schema, dict) or not isinstance(new_schema, dict):
+        return False
+
+    map_keys = {"properties", "$defs", "definitions"}
+    unsafe_property_guards = {
+        "additionalProperties",
+        "unevaluatedProperties",
+        "propertyNames",
+        "patternProperties",
+    }
+
+    def compatible(old_value: Any, new_value: Any) -> bool:
+        if isinstance(old_value, dict) and isinstance(new_value, dict):
+            for key, old_child in old_value.items():
+                if key not in new_value:
+                    return False
+                if key in map_keys:
+                    old_map = old_child
+                    new_map = new_value[key]
+                    if not isinstance(old_map, dict) or not isinstance(new_map, dict):
+                        return False
+                    added = set(new_map) - set(old_map)
+                    if key == "properties" and added and any(
+                        guard in old_value for guard in unsafe_property_guards
+                    ):
+                        return False
+                    for name, old_definition in old_map.items():
+                        if name not in new_map or not compatible(old_definition, new_map[name]):
+                            return False
+                elif not compatible(old_child, new_value[key]):
+                    return False
+
+            for key, new_child in new_value.items():
+                if key not in old_value:
+                    if key not in map_keys or not isinstance(new_child, dict):
+                        return False
+                    if key == "properties" and new_child and any(
+                        guard in old_value for guard in unsafe_property_guards
+                    ):
+                        return False
+            return True
+
+        if isinstance(old_value, list) or isinstance(new_value, list):
+            return type(old_value) is type(new_value) and old_value == new_value
+        return type(old_value) is type(new_value) and old_value == new_value
+
+    return compatible(old_schema, new_schema)
 
 
 def classify_release_impact(baseline: dict[str, Any], target: dict[str, Any]) -> dict[str, Any]:
@@ -579,8 +640,20 @@ def classify_release_impact(baseline: dict[str, Any], target: dict[str, Any]) ->
         source_owner = source_owners.get(path)
         destination = source_owner[0] if source_owner else None
         migration = new_managed.get(destination, {}).get("reconciliation") if destination else None
-        if migration and migration["migration_id"] in {"gateway-capabilities-v1", "gateway-capabilities-v2", "update-policy-v1"}:
-            protocol_migration_ids.add(migration["migration_id"])
+        migration_id = migration.get("migration_id") if isinstance(migration, dict) else None
+        if migration_id in {"gateway-capabilities-v1", "gateway-capabilities-v2"}:
+            protocol_migration_ids.add(migration_id)
+        elif migration_id == "update-policy-v1" and path == "bootstrap-manifest.schema.json":
+            old_schema = (baseline.get("archive_schema_documents") or {}).get(path)
+            new_schema = (target.get("archive_schema_documents") or {}).get(path)
+            base_schema = (target.get("archive_schema_documents") or {}).get(migration.get("base_source_path"))
+            if (
+                base_schema == old_schema
+                and _is_additive_optional_schema_extension(old_schema, new_schema)
+            ):
+                protocol_migration_ids.add(migration_id)
+            else:
+                unsafe.append({"code": "UPDATE_POLICY_SCHEMA_NOT_ADDITIVE_OPTIONAL", "path": path})
         else:
             unsafe.append({"code": "SCHEMA_FILE_CHANGED_WITHOUT_PATH_BOUND_MIGRATION", "path": path})
     if compatibility_contract_break:
