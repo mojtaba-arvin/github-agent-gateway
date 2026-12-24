@@ -165,5 +165,143 @@ class BootstrapConsumerRolloutTests(unittest.TestCase):
         )
 
 
+    def test_reconciler_enables_native_auto_merge_only_when_repository_policy_allows_it(self):
+        pull = {
+            "number": 12, "state": "open", "merged": False, "draft": False,
+            "node_id": "PR_node", "mergeable": True, "mergeable_state": "clean",
+            "body": "Closes #7",
+            "head": {"sha": "a" * 40, "ref": "chore/issue-7", "repo": {"full_name": "owner/consumer"}},
+            "base": {"ref": "main", "repo": {"full_name": "owner/consumer"}},
+            "labels": [],
+        }
+        issue = {"number": 7, "state": "open", "body": "Machine correlation marker: x\ntemplate-update-source:" + "b" * 40}
+        calls = []
+        def api(token, method, path, payload=None):
+            calls.append((method, path, payload))
+            if path.endswith("/pulls/12"):
+                return pull
+            if path.endswith("/issues/7") and method == "GET":
+                return issue
+            if path == "/repos/owner/consumer":
+                return {"allow_auto_merge": True, "allow_squash_merge": True}
+            if path == "/graphql" and "query(" in payload["query"]:
+                return {"data": {"node": {"autoMergeRequest": None}}}
+            if path == "/graphql" and "mutation(" in payload["query"]:
+                return {"data": {"enablePullRequestAutoMerge": {"pullRequest": {
+                    "autoMergeRequest": {"enabledAt": "2026-12-24T00:00:00Z", "mergeMethod": "SQUASH"}
+                }}}}
+            raise AssertionError((method, path))
+        applied = {"status": "ok", "data": {
+            "pull_request_number": 12, "head_sha": "a" * 40,
+            "apply_result": {"issue_number": 7},
+        }}
+        with patch.object(rollout, "_api_request", side_effect=api):
+            result = rollout._reconcile_applied_pull_request(
+                "owner/consumer", applied, target_token="token", source_commit="b" * 40
+            )
+        self.assertEqual(result["outcome"], "auto_merge_enabled")
+        self.assertTrue(any(method == "POST" and path == "/graphql" for method, path, _ in calls))
+
+    def test_reconciler_respects_explicit_auto_merge_opt_out(self):
+        pull = {
+            "number": 12, "state": "open", "merged": False, "draft": False,
+            "node_id": "PR_node", "mergeable": True, "mergeable_state": "clean",
+            "body": "Closes #7\nBootstrap-Auto-Merge: disabled",
+            "head": {"sha": "a" * 40, "ref": "chore/issue-7", "repo": {"full_name": "owner/consumer"}},
+            "base": {"ref": "main", "repo": {"full_name": "owner/consumer"}},
+            "labels": [],
+        }
+        issue = {"number": 7, "state": "open", "body": "Machine correlation marker: x\ntemplate-update-source:" + "b" * 40}
+        def api(token, method, path, payload=None):
+            if path.endswith("/pulls/12"):
+                return pull
+            if path.endswith("/issues/7"):
+                return issue
+            raise AssertionError("policy opt-out must stop before repository policy or GraphQL writes")
+        applied = {"status": "ok", "data": {
+            "pull_request_number": 12, "head_sha": "a" * 40,
+            "apply_result": {"issue_number": 7},
+        }}
+        with patch.object(rollout, "_api_request", side_effect=api):
+            result = rollout._reconcile_applied_pull_request(
+                "owner/consumer", applied, target_token="token", source_commit="b" * 40
+            )
+        self.assertEqual(result["reason"], "AUTO_MERGE_EXPLICITLY_DISABLED")
+
+    def test_reconciler_closes_tracking_issue_only_after_merged_pr_readback(self):
+        pull = {
+            "number": 12, "state": "closed", "merged": True, "merged_at": "2026-12-24T00:00:00Z",
+            "body": "Closes #7",
+            "head": {"sha": "a" * 40, "ref": "chore/issue-7", "repo": {"full_name": "owner/consumer"}},
+            "base": {"ref": "main", "repo": {"full_name": "owner/consumer"}},
+        }
+        issue = {"number": 7, "state": "open", "body": "Machine correlation marker: x\ntemplate-update-source:" + "b" * 40}
+        calls = []
+        def api(token, method, path, payload=None):
+            calls.append((method, path, payload))
+            if path.endswith("/pulls/12"):
+                return pull
+            if path.endswith("/issues/7") and method == "GET":
+                return {**issue, "state": "closed" if any(x[0] == "PATCH" for x in calls) else "open"}
+            if path.endswith("/issues/7") and method == "PATCH":
+                self.assertEqual(payload, {"state": "closed", "state_reason": "completed"})
+                return {**issue, "state": "closed"}
+            raise AssertionError((method, path))
+        applied = {"status": "ok", "data": {
+            "pull_request_number": 12, "head_sha": "a" * 40,
+            "apply_result": {"issue_number": 7},
+        }}
+        with patch.object(rollout, "_api_request", side_effect=api):
+            result = rollout._reconcile_applied_pull_request(
+                "owner/consumer", applied, target_token="token", source_commit="b" * 40
+            )
+        self.assertEqual(result["outcome"], "merged")
+        self.assertTrue(result["tracking_issue_closed"])
+        self.assertTrue(any(x[0] == "PATCH" for x in calls))
+
+
+
+    def test_gateway_branch_cleanup_is_requested_only_after_verified_public_merge(self):
+        calls = []
+        def api(token, method, path, payload=None):
+            calls.append((token, method, path, payload))
+            if path.endswith("/git/ref/heads/chore%2Fissue-7"):
+                return {"object": {"sha": "a" * 40}}
+            if path.endswith("/git/ref/heads/main"):
+                return {"object": {"sha": "c" * 40}}
+            if path.startswith("/search/issues?"):
+                return {"items": []}
+            if path.endswith("/repos/mojtaba-arvin/github-agent-gateway/issues") and method == "POST":
+                return {"number": 14750}
+            raise AssertionError((method, path))
+        consumer = {"visibility": "public", "repository": "owner/consumer", "repository_id": 123}
+        lifecycle = {
+            "outcome": "merged", "tracking_issue_closed": True, "pull_request_number": 12,
+            "head_branch": "chore/issue-7", "head_sha": "a" * 40,
+            "base_branch": "main", "merge_commit_sha": "b" * 40,
+        }
+        with patch.object(rollout, "_api_request", side_effect=api):
+            result = rollout._request_gateway_branch_cleanup(
+                consumer, lifecycle, target_token="target", gateway_token="gateway"
+            )
+        self.assertEqual(result, "gateway_request_created")
+        created = next(call for call in calls if call[1] == "POST")
+        request_body = json.loads(created[3]["body"].split("\n", 1)[1])
+        self.assertEqual(request_body["operation"], "rest.refs.delete")
+        self.assertEqual(request_body["params"]["expected_sha"], "a" * 40)
+        self.assertEqual(request_body["params"]["expected_default_branch_sha"], "c" * 40)
+
+    def test_gateway_branch_cleanup_does_not_disclose_private_consumer_identity(self):
+        with patch.object(rollout, "_api_request") as api:
+            result = rollout._request_gateway_branch_cleanup(
+                {"visibility": "private", "repository": "owner/private", "repository_id": 456},
+                {"outcome": "merged"},
+                target_token="target", gateway_token="gateway",
+            )
+        self.assertEqual(result, "private_target_cleanup_not_disclosed")
+        api.assert_not_called()
+
+
+
 if __name__ == "__main__":
     unittest.main()
