@@ -13,8 +13,10 @@ from gateway.api_executor import GitHubClient
 from gateway.bootstrap_repository_admin_apply import (
     BRANCH_NAME_PATTERN,
     execute as apply_branch_ruleset,
+    branch_name_metadata_supported,
     verify_initialization_pr,
     verify_initiating_admin,
+    verify_post_create_guard,
 )
 
 
@@ -93,6 +95,7 @@ def verify() -> int:
         if type(repository_id) is not int or repository_id <= 0 or not isinstance(default_branch, str) or not default_branch:
             raise ValueError("target repository identity or default branch is unavailable")
         client.expected_repository_id = repository_id
+        enforcement = branch_name_metadata_supported(client, target)
         verify_initiating_admin(
             client, repository=repository, repository_id=repository_id,
             actor_id=actor_id, actor_login=actor_login,
@@ -111,6 +114,8 @@ def verify() -> int:
                     "head_sha": head_sha,
                     "default_branch": default_branch,
                     "repository_id": repository_id,
+                    "enforcement_mode": enforcement["mode"],
+                    "enforcement_mode_reason": enforcement["reason"],
                     "reason": "",
                 })
                 return 0
@@ -125,6 +130,8 @@ def verify() -> int:
             "head_sha": head_sha,
             "default_branch": default_branch,
             "repository_id": repository_id,
+            "enforcement_mode": enforcement["mode"],
+            "enforcement_mode_reason": enforcement["reason"],
             "reason": "EXACT_HEAD_PR_GATE_DID_NOT_COMPLETE_WITHIN_10_MINUTES",
         })
         return 0
@@ -136,6 +143,8 @@ def verify() -> int:
             "head_sha": os.environ.get("HEAD_SHA", ""),
             "default_branch": "",
             "repository_id": "",
+            "enforcement_mode": "UNKNOWN",
+            "enforcement_mode_reason": "ENFORCEMENT_CAPABILITY_UNVERIFIED",
             "reason": " ".join(str(exc).split())[:300] or "INITIALIZATION_PR_GATE_VERIFICATION_FAILED",
         })
         return 0
@@ -151,11 +160,19 @@ def _merge_apply_result(result: dict[str, Any], apply_result: dict[str, Any]) ->
     data["ruleset_apply"] = apply_result.get("data", {})
     data["ruleset_apply_errors"] = apply_result.get("errors", [])
     ruleset_data = apply_result.get("data") if isinstance(apply_result.get("data"), dict) else {}
+    enforcement_mode = ruleset_data.get("enforcement_mode") or "RULESET"
+    data["branch_enforcement_mode"] = enforcement_mode
+    data["branch_enforcement_verified"] = (
+        ruleset_data.get("ruleset_readback_verified") is True
+        or ruleset_data.get("post_create_cleanup_verified") is True
+    )
     data["ruleset_verified"] = ruleset_data.get("ruleset_readback_verified") is True
+    data["post_create_cleanup_verified"] = ruleset_data.get("post_create_cleanup_verified") is True
+    data["pre_create_blocking"] = enforcement_mode == "RULESET"
     data["ruleset_writes_performed"] = ruleset_data.get("writes_performed") is True
     data["installation_operational"] = False
-    if apply_result.get("status") == "ok" and data["ruleset_verified"]:
-        data["adoption_status"] = "PULL_REQUEST_CREATED_RULESET_VERIFIED"
+    if apply_result.get("status") == "ok" and data["branch_enforcement_verified"]:
+        data["adoption_status"] = "PULL_REQUEST_CREATED_BRANCH_ENFORCEMENT_VERIFIED"
         data["next_action"] = "merge_initialization_pr_then_run_post_merge_admin_audit"
         result["status"] = "ok"
     elif apply_result.get("status") == "partial":
@@ -201,15 +218,21 @@ def apply() -> int:
         result_path.write_text(json.dumps(result, ensure_ascii=False, sort_keys=True, indent=2) + "\n", encoding="utf-8")
         return 0
 
-    token = os.environ.get("GATEWAY_RULESET_TOKEN", "")
+    enforcement_mode = os.environ.get("ENFORCEMENT_MODE", "UNKNOWN")
+    token = (
+        os.environ.get("GATEWAY_RULESET_TOKEN", "")
+        if enforcement_mode == "RULESET"
+        else os.environ.get("GATEWAY_INITIALIZATION_TOKEN", "")
+    )
     source_root = os.environ.get("BOOTSTRAP_RULESET_SOURCE_ROOT", "")
-    if not token or not source_root or not Path(source_root).is_dir():
+    if enforcement_mode not in {"RULESET", "POST_CREATE_CLEANUP"} or not token or not source_root or not Path(source_root).is_dir():
         apply_result = {
             "operation": "bootstrap.adoption",
             "status": "error",
             "data": {
-                "adoption_status": "BLOCKED_RULESET_TOKEN_OR_SOURCE_UNAVAILABLE",
-                "reason": "separate Administration:write token or pinned Bootstrap source checkout is unavailable",
+                "adoption_status": "BLOCKED_ENFORCEMENT_TOKEN_OR_SOURCE_UNAVAILABLE",
+                "enforcement_mode": enforcement_mode,
+                "reason": "required target-scoped token or pinned Bootstrap source checkout is unavailable",
                 "ruleset_name": "canonical-branch-naming",
                 "writes_performed": False,
                 "no_writes": True,
@@ -234,16 +257,28 @@ def apply() -> int:
         if type(repository_id) is not int or repository_id <= 0:
             raise ValueError("target repository ID is unavailable to the Ruleset token")
         client.expected_repository_id = repository_id
-        apply_result = apply_branch_ruleset(
-            client=client,
-            repository=repository,
-            repository_id=repository_id,
-            actor_id=actor_id,
-            actor_login=actor_login,
-            pr_number=pr_number,
-            expected_head_sha=head_sha,
-            source_root=source_root,
-        )
+        if enforcement_mode == "POST_CREATE_CLEANUP":
+            apply_result = verify_post_create_guard(
+                client,
+                repository=repository,
+                repository_id=repository_id,
+                actor_id=actor_id,
+                actor_login=actor_login,
+                pr_number=pr_number,
+                expected_head_sha=head_sha,
+                source_root=source_root,
+            )
+        else:
+            apply_result = apply_branch_ruleset(
+                client=client,
+                repository=repository,
+                repository_id=repository_id,
+                actor_id=actor_id,
+                actor_login=actor_login,
+                pr_number=pr_number,
+                expected_head_sha=head_sha,
+                source_root=source_root,
+            )
     except Exception as exc:
         apply_result = {
             "operation": "bootstrap.adoption",
