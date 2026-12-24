@@ -66,12 +66,10 @@ Zero matches, multiple matches, malformed identity, or a mismatch returns dispat
 
     Gateway request Issue: queued -> dispatching -> closed(completed: dispatched)
                                                     -> manual_review (only when dispatch identity is missing/ambiguous)
-    Target workflow:        not_observed -> target_running -> target_succeeded / target_failed / target_cancelled / target_unavailable
-
-    Target workflow: not_observed -> target_running -> target_succeeded
-                                                    -> target_failed
-                                                    -> target_cancelled
-                                     -> target_unavailable
+    Target workflow:        not_observed -> target_running -> target_succeeded
+                                                            -> target_failed
+                                                            -> target_cancelled
+                                             -> target_unavailable
 
 The two state machines are independent. Target observation never changes Gateway queue state.
 
