@@ -17,6 +17,10 @@ concurrency:
 jobs:
   discover:
     name: Discover installed Bootstrap consumers (read-only)
+    outputs:
+      consumer_matrix: ${{ steps.discover.outputs.consumer_matrix }}
+      eligible_count: ${{ steps.discover.outputs.eligible_count }}
+      legacy_count: ${{ steps.discover.outputs.legacy_count }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -44,6 +48,7 @@ jobs:
           permission-contents: read
 
       - name: Discover complete installation inventory and validate Bootstrap manifests
+        id: discover
         env:
           GATEWAY_INSTALLATION_TOKEN: ${{ steps.inventory-token.outputs.token }}
           GATEWAY_APP_ID: ${{ vars.GATEWAY_APP_ID }}
