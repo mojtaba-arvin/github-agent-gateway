@@ -404,8 +404,8 @@ class ReplacementTreeEquivalenceTests(unittest.TestCase):
         responses = [
             self._tree("src/module.py", "c" * 40),
             {"merge_base_commit": {"sha": base}, "files": [{"filename": "src/module.py", "status": "modified"}]},
-            self._tree("src/module.py", "b" * 40),
-            self._tree("src/module.py", "c" * 40),
+            self._tree("src/module.py", "d" * 40),
+            self._tree("src/module.py", "b" * 40, mode="100755"),
         ]
         with patch("scripts.cleanup_branch_batch._run_gh", side_effect=responses):
             proofs = _replacement_tree_proofs("token", REPO, [
