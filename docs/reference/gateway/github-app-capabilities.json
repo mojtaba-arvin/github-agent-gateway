@@ -2343,7 +2343,7 @@
         "self_adoption": {
           "engine": {
             "repository": "mojtaba-arvin/github-repository-bootstrap",
-            "commit": "20541eb7158e24abcb2539ce8a8d5ba5bb4a2732",
+            "commit": "5b0d08943b5e79e0db2dd24561dc88c0f85953e3",
             "purpose": "immutable code snapshot used to execute self-adoption; distinct from the prior-release source_commit"
           },
           "preview": {
