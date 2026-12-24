@@ -157,12 +157,15 @@ def classify_manifest(
     schema_version = manifest.get("schema_version")
     if type(schema_version) is not int or schema_version not in {1, 2} or manifest.get("repository") != repository:
         return None
+    owner, repository_name = repository.split("/", 1)
     declared_branch = manifest.get("default_branch")
     if declared_branch is not None and declared_branch != default_branch:
         return None
     if schema_version == 1:
         return {
             "repository": repository,
+            "owner": owner,
+            "repository_name": repository_name,
             "default_branch": default_branch,
             "manifest_schema_version": 1,
             "repository_id": repository_id,
@@ -222,6 +225,8 @@ def classify_manifest(
             return None
     return {
         "repository": repository,
+        "owner": owner,
+        "repository_name": repository_name,
         "repository_id": repository_id,
         "default_branch": default_branch,
         "manifest_schema_version": schema_version,
@@ -297,12 +302,14 @@ def main() -> int:
         encoded = json.dumps(result, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
         output = os.environ.get("GITHUB_OUTPUT")
         if output:
-            matrix = result["enrolled"] + result["legacy_migration_candidates"]
+            matrix = result["enrolled"] or [{"skip": True}]
             matrix_json = json.dumps(matrix, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+            legacy_json = json.dumps(result["legacy_migration_candidates"], sort_keys=True, separators=(",", ":"), ensure_ascii=False)
             if len(matrix_json.encode("utf-8")) > 800_000:
                 raise DiscoveryError("public consumer matrix exceeds the bounded workflow-output limit")
             with open(output, "a", encoding="utf-8") as handle:
                 handle.write("consumer_matrix=" + matrix_json + "\n")
+                handle.write("legacy_matrix=" + legacy_json + "\n")
                 handle.write("eligible_count=" + str(len(result["enrolled"])) + "\n")
                 handle.write("legacy_count=" + str(len(result["legacy_migration_candidates"])) + "\n")
         summary = os.environ.get("GITHUB_STEP_SUMMARY")
