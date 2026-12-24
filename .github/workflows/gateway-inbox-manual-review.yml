@@ -22,6 +22,11 @@ on:
         type: string
         required: false
         default: default
+      gateway_reconcile_issue_numbers:
+        description: Optional comma-separated list of up to 25 exact open reconciliation Issue numbers for a targeted read-only batch
+        type: string
+        required: false
+        default: ""
   issue_comment:
     types: [created]
   schedule:
@@ -59,6 +64,73 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Resolve exact public target repositories for the requested reconciliation batch
+        if: >-
+          (github.event_name == 'workflow_dispatch' && inputs.gateway_reconcile_issue_numbers != '') ||
+          (github.event_name == 'issue_comment' && github.event.issue.pull_request == null &&
+           (github.event.comment.user.login == 'github-actions[bot]' ||
+            github.event.comment.user.login == 'mojtaba-repository-automation[bot]') &&
+           startsWith(github.event.comment.body, 'gateway-result:v1'))
+        id: target
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          ISSUE_NUMBERS: ${{ inputs.gateway_reconcile_issue_numbers || github.event.issue.number }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, os, re, subprocess
+          gateway = os.environ["GITHUB_REPOSITORY"]
+          raw = os.environ["ISSUE_NUMBERS"]
+          numbers = [item.strip() for item in raw.split(",") if item.strip()]
+          if not numbers or len(numbers) > 25 or any(not item.isdigit() or int(item) <= 0 for item in numbers):
+              raise SystemExit("targeted reconciliation requires 1-25 positive Issue numbers")
+          if len(set(numbers)) != len(numbers):
+              raise SystemExit("targeted reconciliation Issue list contains duplicates")
+          targets = set()
+          for number in numbers:
+              issue = json.loads(subprocess.check_output(
+                  ["gh", "api", f"repos/{gateway}/issues/{int(number)}"], text=True
+              ))
+              body = issue.get("body") or ""
+              lines = body.splitlines()
+              if not lines or lines[0] != "gateway-request:v1":
+                  raise SystemExit(f"Issue #{number} is not a canonical Gateway request")
+              payload = json.loads("\n".join(lines[1:]))
+              target = payload.get("target", {}).get("repository", "")
+              if not isinstance(target, str) or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", target):
+                  raise SystemExit(f"Issue #{number} has an invalid immutable target")
+              metadata = json.loads(subprocess.check_output(["gh", "api", f"repos/{target}"], text=True))
+              if metadata.get("private") is not False or metadata.get("full_name", "").casefold() != target.casefold():
+                  raise SystemExit(f"Issue #{number} target is not positively verified public")
+              targets.add(target)
+          owners = {item.split("/", 1)[0].casefold() for item in targets}
+          if len(owners) != 1:
+              raise SystemExit("one targeted reconciliation batch must use a single verified target owner")
+          owner = next(iter(targets)).split("/", 1)[0]
+          repositories = sorted(item.split("/", 1)[1] for item in targets)
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write(f"owner={owner}\n")
+              output.write(f"repositories={','.join(repositories)}\n")
+              output.write(f"repositories_full_name={','.join(sorted(targets))}\n")
+          PY
+      - name: Mint least-privilege target Actions read token
+        if: steps.target.outputs.repositories != ''
+        id: target-read-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.GATEWAY_APP_ID }}
+          private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
+          owner: ${{ steps.target.outputs.owner }}
+          repositories: ${{ steps.target.outputs.repositories }}
+          permission-metadata: read
+          permission-administration: read
+          permission-contents: read
+          permission-issues: read
+          permission-pull-requests: read
+          permission-actions: read
+          permission-checks: read
+          permission-deployments: read
       - name: Recover closed terminal queue records
         if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.scan_mode == 'terminal_recovery')
         env:
@@ -70,7 +142,10 @@ jobs:
           QUEUE_SCAN_MODE: terminal_recovery
         run: python scripts/process_gateway_queue.py
       - name: Dry-run legacy manual-review inventory
-        if: github.event_name == 'schedule' || github.event_name == 'issue_comment' || (github.event_name == 'workflow_dispatch' && inputs.scan_mode == 'manual_review')
+        if: >-
+          (github.event_name == 'schedule' || github.event_name == 'issue_comment' ||
+           (github.event_name == 'workflow_dispatch' && inputs.scan_mode == 'manual_review')) &&
+          !inputs.gateway_reconcile_issue_numbers
         env:
           GH_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
@@ -85,4 +160,7 @@ jobs:
           GITHUB_SERVER_URL: ${{ github.server_url }}
           GITHUB_EVENT_NAME: ${{ github.event_name }}
           GITHUB_EVENT_PATH: ${{ github.event_path }}
+          GATEWAY_RECONCILE_ISSUE_NUMBERS: ${{ inputs.gateway_reconcile_issue_numbers }}
+          GATEWAY_TARGET_READ_TOKEN: ${{ steps.target-read-token.outputs.token }}
+          GATEWAY_TARGET_READ_REPOSITORIES: ${{ steps.target.outputs.repositories_full_name }}
         run: python scripts/reconcile_gateway_manual_review.py

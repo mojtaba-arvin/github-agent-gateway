@@ -1,3 +1,4 @@
+import os
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -445,6 +446,34 @@ class QueueReconciliationIntegrationTests(unittest.TestCase):
         request = urlopen.call_args.args[0]
         self.assertNotIn("Authorization", request.headers)
 
+    def test_public_target_reader_uses_only_the_matching_target_scoped_token(self):
+        from scripts.process_gateway_queue import read_public_target
+        class FakeResponse:
+            status = 200
+            def __enter__(self):
+                return self
+            def __exit__(self, *_args):
+                return False
+            def geturl(self):
+                return "https://api.github.com/repos/mojtaba-arvin/ghif/actions/runs/99"
+            def read(self, _limit):
+                return b'{"id":99}'
+        with patch.dict(os.environ, {
+            "GATEWAY_TARGET_READ_TOKEN": "scoped-token",
+            "GATEWAY_TARGET_READ_REPOSITORIES": "mojtaba-arvin/ghif,mojtaba-arvin/github-agent-gateway",
+        }, clear=False), patch(
+            "scripts.process_gateway_queue.urllib.request.urlopen"
+        ) as urlopen:
+            urlopen.return_value.__enter__.return_value = FakeResponse()
+            status, body = read_public_target(
+                "mojtaba-arvin/ghif",
+                "/repos/mojtaba-arvin/ghif/actions/runs/99",
+            )
+            self.assertEqual(status, 200)
+            self.assertEqual(body, {"id": 99})
+            request = urlopen.call_args.args[0]
+            self.assertEqual(request.get_header("Authorization"), "Bearer scoped-token")
+
     def test_terminal_record_retains_unconfirmed_payload_and_typed_reason(self):
         from scripts.process_gateway_queue import terminal_record
         import json
@@ -480,6 +509,165 @@ class QueueReconciliationIntegrationTests(unittest.TestCase):
         self.assertEqual(terminal["terminal_status"], "RESULT_UNCONFIRMED")
         self.assertEqual(terminal["reconciliation_reason_code"], ReasonCode.SEMANTIC_READBACK_UNVERIFIED.value)
         self.assertEqual(terminal["terminal_result_payload"], payload)
+
+
+class ExactTerminalReconciliationTests(unittest.TestCase):
+    def test_malformed_batch_authorization_is_a_proven_pre_dispatch_noop(self):
+        request = SimpleNamespace(
+            repository="mojtaba-arvin/ai-service-marketplace",
+            operation="rest.refs.delete",
+            params={"ref": "heads/chore/old-branch", "expected_sha": "b" * 40,
+                    "expected_default_branch_sha": "a" * 40},
+        )
+        record = {
+            "request_id": "aimarket-gh005-20261223-v2-001",
+            "request_digest": "4" * 64,
+            "repository": request.repository,
+            "operation": "rest.refs.delete",
+            "reason": "batch authorization contains a malformed branch entry",
+            "attempt": 0,
+            "dispatch_authorized": True,
+            "mutation_count": 0,
+        }
+
+        def unexpected_read(*_args):
+            raise AssertionError("a proven pre-dispatch rejection must not probe or mutate the target")
+
+        decision = diagnose_read_only(request, record, None, unexpected_read)
+        self.assertEqual(decision["status"], "resolved")
+        self.assertEqual(decision["resolution"], "no_target_mutation")
+        self.assertEqual(decision["close_reason"], "not_planned")
+        self.assertIs(decision["retry_authorized"], False)
+
+    def test_exact_workflow_dispatch_run_success_resolves_completed(self):
+        repository = "mojtaba-arvin/ghif"
+        request_id = "gateway-20261224-ghif-issue433-linux-baseline-rerun-02"
+        request = SimpleNamespace(repository=repository, operation="workflow.dispatch", params={})
+        record = {
+            "request_id": request_id,
+            "request_digest": "d" * 64,
+            "repository": repository,
+            "operation": "workflow.dispatch",
+            "terminal_status": "RESULT_UNCONFIRMED",
+        }
+        result = {
+            "status": "RESULT_UNCONFIRMED",
+            "payload": {
+                "operation": "workflow.dispatch",
+                "repository": repository,
+                "request_id": request_id,
+                "data": {
+                    "request_id": request_id,
+                    "run_id": 51438726286,
+                    "run_url": f"https://github.com/{repository}/actions/runs/51438726286",
+                    "workflow_id": 456327140,
+                    "workflow_path": ".github/workflows/local-product-e2e.yml",
+                    "target_ref": "main",
+                },
+                "mutation_evidence": [{"accepted": True, "method": "POST", "outcome": "accepted"}],
+            },
+        }
+        run = {
+            "id": 51438726286,
+            "workflow_id": 456327140,
+            "path": ".github/workflows/local-product-e2e.yml",
+            "event": "workflow_dispatch",
+            "head_branch": "main",
+            "name": f"Local product E2E / {request_id}",
+            "status": "completed",
+            "conclusion": "success",
+        }
+
+        def read_public(repo, path):
+            if path == f"/repos/{repository}":
+                return 200, {"private": False, "default_branch": "main"}
+            if path == f"/repos/{repository}/actions/runs/51438726286":
+                return 200, run
+            raise AssertionError(path)
+
+        decision = diagnose_read_only(request, record, result, read_public)
+        self.assertEqual(decision["status"], "resolved")
+        self.assertEqual(decision["resolution"], "semantic_postcondition_verified")
+        self.assertEqual(decision["close_reason"], "completed")
+        self.assertEqual(decision["evidence"]["exact_run_inventory"].split(":")[0], "51438726286")
+
+    def test_resolution_notice_retains_terminal_mutation_evidence(self):
+        record = {
+            "request_id": "dispatch-1",
+            "request_digest": "a" * 64,
+            "repository": "mojtaba-arvin/ghif",
+            "operation": "workflow.dispatch",
+            "terminal_result_run": "https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/99",
+        }
+        result = {
+            "status": "RESULT_UNCONFIRMED",
+            "payload": {
+                "operation": "workflow.dispatch",
+                "mutation_evidence": [{"method": "POST", "accepted": True, "path": "/actions/workflows/check.yml/dispatches"}],
+            },
+        }
+        diagnosis = {
+            "status": "resolved",
+            "evidence": {"exact_run_inventory": "99:34:check.yml:completed:success"},
+        }
+        notice = build_reconciliation_notice(
+            14359, record, "mojtaba-arvin", "2026-12-24T05:00:00Z",
+            result=result, diagnosis=diagnosis,
+        )
+        self.assertEqual(notice["evidence"]["mutation_count"], 1)
+        self.assertEqual(len(notice["evidence"]["mutation_evidence_sha256"]), 64)
+        self.assertTrue(notice["evidence_complete"])
+        self.assertEqual(notice["missing_evidence"], [])
+
+    def test_workflow_dispatch_run_identity_mismatch_stays_unresolved(self):
+        repository = "mojtaba-arvin/ghif"
+        request_id = "request-123"
+        request = SimpleNamespace(repository=repository, operation="workflow.dispatch", params={})
+        record = {"request_id": request_id, "request_digest": "d" * 64, "repository": repository}
+        result = {"status": "result_unconfirmed", "payload": {
+            "operation": "workflow.dispatch", "repository": repository, "request_id": request_id,
+            "data": {"request_id": request_id, "run_id": 12,
+                "run_url": f"https://github.com/{repository}/actions/runs/12",
+                "workflow_id": 34, "workflow_path": ".github/workflows/check.yml", "target_ref": "main"},
+        }}
+
+        def read_public(repo, path):
+            if path == f"/repos/{repository}":
+                return 200, {"private": False, "default_branch": "main"}
+            return 200, {"id": 99, "workflow_id": 34, "path": ".github/workflows/check.yml",
+                "event": "workflow_dispatch", "head_branch": "main", "name": "unrelated",
+                "status": "completed", "conclusion": "success"}
+
+        decision = diagnose_read_only(request, record, result, read_public)
+        self.assertEqual(decision["status"], "unresolved")
+        self.assertEqual(decision["reason_code"], ReasonCode.UNMATCHED_WORKFLOW_DISPATCH.value)
+
+    def test_update_branch_422_rejection_is_a_proven_noop(self):
+        repository = "mojtaba-arvin/ios-sim-call-recorder"
+        request = SimpleNamespace(repository=repository, operation="rest.pull_requests.update_branch",
+                                  params={"pull_number": 315})
+        record = {"request_id": "iossim-pr315-sync-20261224-01",
+                  "request_digest": "8" * 64, "repository": repository,
+                  "operation": "rest.pull_requests.update_branch"}
+        result = {"status": "error", "payload": {
+            "data": {"errors": [{"code": "UPDATE_REJECTED"}]},
+            "mutation_evidence": [{
+                "method": "PUT",
+                "path": f"/repos/{repository}/pulls/315/update-branch",
+                "http_status": 422,
+                "accepted": False,
+                "outcome": "rejected",
+                "retry_safe": True,
+            }],
+        }}
+
+        def unexpected_read(*_args):
+            raise AssertionError("a definitive HTTP 422 rejection needs no target mutation")
+
+        decision = diagnose_read_only(request, record, result, unexpected_read)
+        self.assertEqual(decision["status"], "resolved")
+        self.assertEqual(decision["resolution"], "no_reachable_change")
+        self.assertEqual(decision["close_reason"], "not_planned")
 
 if __name__ == "__main__":
     unittest.main()

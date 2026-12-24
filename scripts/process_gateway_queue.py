@@ -146,7 +146,14 @@ def index_manual_review(token:str,owner:str,name:str,repository:str,repository_i
     if not isinstance(due,str) or not due:
         due=(datetime.now(timezone.utc)+timedelta(minutes=60)).replace(microsecond=0).isoformat().replace("+00:00","Z")
     record["reconciliation_due_at"]=due
-    notice=build_reconciliation_notice(number,record,owner,due,diagnosis=diagnosis)
+    terminal_payload=record.get("terminal_result_payload")
+    reconciliation_result=(
+        {"status":record.get("terminal_status") or "", "payload":terminal_payload}
+        if isinstance(terminal_payload,dict) else None
+    )
+    notice=build_reconciliation_notice(
+        number,record,owner,due,result=reconciliation_result,diagnosis=diagnosis
+    )
     body=render_reconciliation_notice(notice)
     if existing:
         if existing[1]!=notice:
@@ -173,11 +180,20 @@ def read_public_target(repository:str,path:str)->tuple[int|None,Any]:
         or ".." in path.split("/")
     ):
         return None,None
-    request=urllib.request.Request(API+path,method="GET",headers={
+    headers={
         "Accept":"application/vnd.github+json",
         "User-Agent":"github-agent-gateway-reconciliation",
         "X-GitHub-Api-Version":"2022-11-28",
-    })
+    }
+    target_token=os.environ.get("GATEWAY_TARGET_READ_TOKEN","")
+    allowed_targets={
+        item.strip().casefold()
+        for item in os.environ.get("GATEWAY_TARGET_READ_REPOSITORIES","").split(",")
+        if item.strip()
+    }
+    if target_token and repository.casefold() in allowed_targets:
+        headers["Authorization"]="Bearer "+target_token
+    request=urllib.request.Request(API+path,method="GET",headers=headers)
     try:
         with urllib.request.urlopen(request,timeout=8) as response:
             final=urllib.parse.urlsplit(response.geturl())

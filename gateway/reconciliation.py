@@ -306,6 +306,103 @@ def diagnose_read_only(
     data = payload.get("data") if isinstance(payload.get("data"), dict) else {}
     evidence = _mutation_evidence(result_source)
 
+    # A malformed batch authorization is rejected before the queue creates an
+    # Apply run. The preview run is read-only and is not mutation evidence.
+    if (
+        operation == "rest.refs.delete"
+        and "batch authorization contains a malformed branch entry" in str(record.get("reason") or "").casefold()
+    ):
+        try:
+            attempt = int(record.get("attempt", -1))
+            mutation_count = int(record.get("mutation_count", 0) or 0)
+        except (TypeError, ValueError, OverflowError):
+            attempt, mutation_count = -1, -1
+        if (
+            attempt == 0
+            and record.get("dispatch_authorized") is True
+            and not record.get("queue_run_id")
+            and not record.get("terminal_result_comment_id")
+            and not record.get("terminal_result_run")
+            and not record.get("mutation_evidence_sha256")
+            and mutation_count == 0
+            and not evidence
+        ):
+            return {
+                "status": "resolved",
+                "reason_code": ReasonCode.NO_REACHABLE_CHANGE.value,
+                "reason": "Batch authorization was rejected before queue dispatch; attempt zero and the absence of an Apply run or mutation evidence prove that no target mutation occurred.",
+                "resolution": "no_target_mutation",
+                "close_reason": "not_planned",
+                "evidence": {
+                    "queue_attempt": 0,
+                    "read_only_observation": "BATCH_AUTHORIZATION_INVALID before Apply dispatch; no queue run, terminal result, or mutation evidence exists",
+                },
+                "retry_authorized": False,
+            }
+
+    if operation == "workflow.dispatch":
+        run_id = data.get("run_id")
+        workflow_id = data.get("workflow_id")
+        workflow_path = data.get("workflow_path")
+        target_ref = data.get("target_ref")
+        run_url = data.get("run_url")
+        if (
+            type(run_id) is not int or run_id <= 0
+            or type(workflow_id) is not int or workflow_id <= 0
+            or not isinstance(workflow_path, str)
+            or not workflow_path.startswith(".github/workflows/")
+            or not workflow_path.endswith((".yml", ".yaml"))
+            or not isinstance(target_ref, str) or not target_ref
+            or data.get("request_id") != request_id
+            or payload.get("request_id") != request_id
+            or payload.get("repository") != repository
+            or payload.get("operation") != "workflow.dispatch"
+            or not isinstance(run_url, str)
+        ):
+            return _unresolved(reason_code, "Workflow dispatch result lacks an exact request-bound target run identity.")
+        parsed_run_url = urllib.parse.urlsplit(run_url)
+        expected_run_path = f"/{owner}/{name}/actions/runs/{run_id}"
+        if (
+            parsed_run_url.scheme != "https"
+            or parsed_run_url.hostname != "github.com"
+            or parsed_run_url.path != expected_run_path
+            or parsed_run_url.query
+            or parsed_run_url.fragment
+        ):
+            return _unresolved(reason_code, "Workflow dispatch run URL does not match the immutable target repository and run ID.")
+    elif operation == "rest.pull_requests.update_branch":
+        pull_number = params.get("pull_number")
+        expected_path = f"/repos/{repository}/pulls/{pull_number}/update-branch"
+        if (
+            type(pull_number) is int and pull_number > 0
+            and len(evidence) == 1
+            and evidence[0].get("method") == "PUT"
+            and str(evidence[0].get("path") or "").lstrip("/") == expected_path.lstrip("/")
+            and evidence[0].get("http_status") == 422
+            and evidence[0].get("accepted") is False
+            and evidence[0].get("outcome") == "rejected"
+            and evidence[0].get("retry_safe") is True
+            and isinstance(data.get("errors"), list)
+            and any(
+                isinstance(error, dict) and error.get("code") == "UPDATE_REJECTED"
+                for error in data["errors"]
+            )
+        ):
+            return {
+                "status": "resolved",
+                "reason_code": ReasonCode.NO_REACHABLE_CHANGE.value,
+                "reason": "GitHub rejected the exact update-branch request with HTTP 422 before applying it; the terminal mutation evidence proves no branch update occurred.",
+                "resolution": "no_reachable_change",
+                "close_reason": "not_planned",
+                "evidence": {
+                    "read_only_observation": "UPDATE_REJECTED HTTP 422; accepted=false; outcome=rejected; retry_safe=true",
+                    "pull_number": pull_number,
+                    "github_http_status": 422,
+                },
+                "retry_authorized": False,
+            }
+        return _unresolved(reason_code, "Update-branch outcome is not a proven GitHub 422 rejection; target-side reconciliation remains required.")
+
     if operation == "rest.request":
         method = str(params.get("method") or "").upper()
         path = str(params.get("path") or "")
@@ -321,6 +418,9 @@ def diagnose_read_only(
             or not re.fullmatch(r"[0-9a-f]{40}", expected_default_sha)
         ):
             return _unresolved(reason_code, "Branch deletion request lacks exact ref/default-SHA evidence.")
+    elif operation == "workflow.dispatch":
+        # The exact run identity was validated above; verify its public target read-back below.
+        pass
     elif operation == "bootstrap.adoption":
         if not (
             data.get("adoption_status") == "PARTIAL"
@@ -342,6 +442,67 @@ def diagnose_read_only(
     status, metadata = read_public(repository, f"/repos/{owner}/{name}")
     if status != 200 or not isinstance(metadata, dict) or metadata.get("private") is not False:
         return _unresolved(reason_code, "Target visibility or repository metadata could not be verified as public; no target read was attempted.")
+
+    if operation == "workflow.dispatch":
+        run_id = data["run_id"]
+        workflow_id = data["workflow_id"]
+        workflow_path = data["workflow_path"]
+        target_ref = data["target_ref"]
+        run_status, run = read_public(repository, f"/repos/{owner}/{name}/actions/runs/{run_id}")
+        if run_status != 200 or not isinstance(run, dict):
+            return _unresolved(
+                ReasonCode.UNMATCHED_WORKFLOW_DISPATCH.value,
+                "The exact target Actions run could not be read with the scoped Actions:read credential.",
+                {"exact_run_inventory": {"run_id": run_id, "http_status": run_status}},
+            )
+        observed_name = str(run.get("name") or run.get("display_title") or "")
+        if not (
+            run.get("id") == run_id
+            and run.get("workflow_id") == workflow_id
+            and run.get("path") == workflow_path
+            and run.get("event") == "workflow_dispatch"
+            and run.get("head_branch") == target_ref
+            and request_id in observed_name
+        ):
+            return _unresolved(
+                ReasonCode.UNMATCHED_WORKFLOW_DISPATCH.value,
+                "The target Actions run inventory does not match the exact dispatched request, workflow, ref, and run ID.",
+                {"exact_run_inventory": {
+                    "run_id": run.get("id"),
+                    "workflow_id": run.get("workflow_id"),
+                    "workflow_path": run.get("path"),
+                    "event": run.get("event"),
+                    "head_branch": run.get("head_branch"),
+                    "name": observed_name[:300],
+                }},
+            )
+        run_evidence = {
+            "run_id": run_id,
+            "run_url": str(data.get("run_url") or ""),
+            "workflow_id": workflow_id,
+            "workflow_path": workflow_path,
+            "request_id": request_id,
+            "event": run.get("event"),
+            "head_branch": run.get("head_branch"),
+            "status": run.get("status"),
+            "conclusion": run.get("conclusion"),
+            "exact_run_inventory": f"{run_id}:{workflow_id}:{workflow_path}:{run.get('status')}:{run.get('conclusion')}",
+        }
+        if run.get("status") == "completed" and run.get("conclusion") == "success":
+            return {
+                "status": "resolved",
+                "reason_code": ReasonCode.SEMANTIC_POSTCONDITION_VERIFIED.value,
+                "reason": "The exact target workflow run is correlated to this request and completed successfully.",
+                "resolution": "semantic_postcondition_verified",
+                "close_reason": "completed",
+                "evidence": run_evidence,
+                "retry_authorized": False,
+            }
+        return _unresolved(
+            ReasonCode.UNMATCHED_WORKFLOW_DISPATCH.value,
+            f"The exact target workflow run is correlated but ended with status={run.get('status')} conclusion={run.get('conclusion')}; side effects require operation-specific review.",
+            run_evidence,
+        )
 
     if operation == "rest.request":
         read_status, readback = read_public(repository, f"/repos/{owner}/{name}/immutable-releases")
