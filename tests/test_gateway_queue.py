@@ -2601,7 +2601,7 @@ class PreviewOnlyMarkerConflictTests(unittest.TestCase):
             "request_id":"phdnews-preview-conflict",
             "operation":"bootstrap.adoption",
             "target":{"repository":self.target_repository},
-            "params":{"contract_version":1,"operation":"template_update_preview","source_commit":"6cfed00429b8ee662978b7f9fe3f1369268173db"},
+            "params":{"contract_version":1,"operation":"template_update_preview","source_commit":"92b040156a49e87f9dce5b8cb03bfb64d4ae9659"},
         },sort_keys=True)
         self.digest=request_digest(self.body)
         self.issue={

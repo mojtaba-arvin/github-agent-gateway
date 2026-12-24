@@ -225,7 +225,7 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
 
 
     def test_gh021_engines_share_current_release_pin_and_keep_initial_adoption_separate(self):
-        self.assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "6cfed00429b8ee662978b7f9fe3f1369268173db")
+        self.assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "92b040156a49e87f9dce5b8cb03bfb64d4ae9659")
         self.assertIn("f15d9003f51495a3998a972b7306a77f71852492", BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS)
         self.assertIn("1eefd7daca9214dc1599807ba7b4048c9aa5fc3c", BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS)
         self.assertIn(BOOTSTRAP_PREVIOUS_RELEASE_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS)
@@ -459,9 +459,10 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
         preview = next(item for item in variants if item["properties"]["operation"]["const"] == "template_update_preview")
         apply = next(item for item in variants if item["properties"]["operation"]["const"] == "template_update_apply")
         expected_sources = [
-    "dfafe3aabcf6e17a655f77eae0b8ecfdede77199",
+    "92b040156a49e87f9dce5b8cb03bfb64d4ae9659",
     "6cfed00429b8ee662978b7f9fe3f1369268173db",
     "4aef0587d5adb5b06a1f2405c0f9f803ea65346d",
+    "dfafe3aabcf6e17a655f77eae0b8ecfdede77199",
     "1eefd7daca9214dc1599807ba7b4048c9aa5fc3c",
     "6dba46f05c1137346650f5a624454d1c5b3a14c7",
     "5ee42534d48b3a4ce0ded5daf30e669754735dee",
@@ -471,9 +472,12 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
     "1b409e11345615b2a363d42bc8df2fd6697b01ea",
     "55603992cf3fcc220fe5971596797dc6523fb47f",
     "9c9ee1d4e5d7c2e9502c37b5c2a2d93808f3cc4e",
+    "ce6a95f57bb04c658e725558e0dcfad3318d522d",
+    "069145619687583c7f3bf0143cf6dc9c0007e9d5",
+    "b1056ee6f0f9f7af55bd55ea49e5792b4967845e",
     "d6a3224b288fbc5ee1afef74d691b22894589c59",
-    "a4ce7368e78392e6fb118a5a893864ba653e2762",
     "13371ad7e87c9536f518e5b344ea23f3d8a01a6a",
+    "a4ce7368e78392e6fb118a5a893864ba653e2762",
     "3e0f4d0ade3872075fd6fc37a27ff02b5dcc9d5e",
     "7004bd60698fdb575a26720dfd09a1871d97d3a5",
     "dd88da09f93df369efea093e99c3cc1a148c1951",
@@ -499,10 +503,7 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
     "ef7512189ca516b2279925cfe361324f11c33aa6",
     "8d648c91cca290e0b238747093491fce6d87f764",
     "d353cfce18f9e16836dd86541a3119de4c73392a",
-    "e6bae7a2be0bb20ce78536e1da6869564685a3db",
-    "b1056ee6f0f9f7af55bd55ea49e5792b4967845e",
-    "ce6a95f57bb04c658e725558e0dcfad3318d522d",
-    "069145619687583c7f3bf0143cf6dc9c0007e9d5"
+    "e6bae7a2be0bb20ce78536e1da6869564685a3db"
 ]
         self.assertEqual(set(preview["properties"]["source_commit"]["enum"]), set(expected_sources))
         self.assertEqual(set(apply["properties"]["source_commit"]["enum"]), set(expected_sources))
