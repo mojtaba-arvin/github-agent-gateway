@@ -6,6 +6,23 @@ on:
   schedule:
     - cron: "*/15 * * * *"
   workflow_dispatch:
+    inputs:
+      gateway_request_id:
+        description: Opaque Gateway request correlation ID
+        required: false
+        type: string
+      source_issue_number:
+        description: Source Gateway Issue number
+        required: false
+        type: string
+      actor_id:
+        description: Trusted Gateway actor ID
+        required: false
+        type: string
+      actor_login:
+        description: Trusted Gateway actor login
+        required: false
+        type: string
 
 permissions:
   contents: read
