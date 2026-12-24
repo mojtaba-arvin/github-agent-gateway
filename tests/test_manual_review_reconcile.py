@@ -55,7 +55,7 @@ class ManualReviewReconciliationTests(unittest.TestCase):
         self.assertIn("matrix.kind == 'workflow_cancel_reconcile'", content)
         self.assertIn("matrix.target_repository_name", content)
         self.assertIn("SOURCE_ISSUE_NUMBER", content)
-        self.assertIn("reconcile_bootstrap_post_merge_audit.py reconcile", content)
+        self.assertIn("python -m scripts.reconcile_bootstrap_post_merge_audit reconcile", content)
 
     def test_bootstrap_execution_mints_gateway_source_read_token_and_gates_dispatch_marker(self):
         workflow = Path(__file__).resolve().parents[1] / ".github/workflows/gateway-inbox-apply.yml"
