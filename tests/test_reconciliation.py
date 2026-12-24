@@ -296,7 +296,7 @@ class QueueReconciliationIntegrationTests(unittest.TestCase):
                 api_mock.reset_mock()
                 queue.index_manual_review("token","mojtaba-arvin","github-agent-gateway",
                     "mojtaba-arvin/github-agent-gateway","repo-id",issue,record,items,comments=comments)
-                api_mock.assert_not_called()
+                api_mock.assert_called_once_with("token","PATCH","/repos/mojtaba-arvin/github-agent-gateway/issues/13697",{"assignees":[]})
             self.assertEqual(len(items),1)
             self.assertEqual(items[0]["reason_code"],ReasonCode.SEMANTIC_READBACK_UNVERIFIED.value)
         finally:
