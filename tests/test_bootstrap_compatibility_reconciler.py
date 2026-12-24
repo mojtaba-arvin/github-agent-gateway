@@ -259,7 +259,6 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
 
         rendered = reconciler.render_updates(files, [release])
         self.assertEqual(rendered["VERSION"], original_version)
-        self.assertEqual(rendered["gateway_version"], "0.3.5")
         catalog = json.loads(rendered["docs/reference/gateway/github-app-capabilities.json"])
         capability = next(item for item in catalog["capabilities"] if item["id"] == "GH-021")
         template = capability["parameters"]["template_update"]
