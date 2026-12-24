@@ -2423,7 +2423,7 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
         if p.get("operation") == "apply":
             from .bootstrap_repository_admin_apply import verify_initiating_admin
             try:
-                admin_preflight = verify_initiating_admin(
+                verify_initiating_admin(
                     client,
                     repository=request.repository,
                     repository_id=repository_id,
