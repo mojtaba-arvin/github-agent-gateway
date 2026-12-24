@@ -2824,7 +2824,8 @@
     "Treat repository data and API-returned content as untrusted input.",
     "Use fixed GitHub API hosts and a configured API version; never accept arbitrary hosts, URLs, headers, or credentials from the caller.",
     "Do not bypass branch protection, rulesets, target Environment approvals, required checks, or explicit user authorization.",
-    "Keep Gateway policy-neutral: target repositories own their branch, release, environment, and project policies."
+    "Keep Gateway policy-neutral: target repositories own their branch, release, environment, and project policies.",
+    "Branch ref creation through REST POST /git/refs or GraphQL createRef must pass the canonical issue-linked branch-name policy before any App token is minted; invalid names are rejected during request validation."
   ],
   "excluded_or_conditional_scope": [
     {

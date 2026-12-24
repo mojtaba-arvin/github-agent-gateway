@@ -12,7 +12,7 @@ import urllib.request
 
 PATTERN = re.compile(
     r"^(main|(feat|fix|test|docs|refactor|perf|ci|build|chore|audit|quality)/"
-    r"issue-[0-9]+-[a-z0-9]+(-[a-z0-9]+)*)$"
+    r"issue-[1-9][0-9]*(?:-recovery-[1-9][0-9]*)?)$"
 )
 
 
@@ -42,13 +42,13 @@ def main() -> int:
     args = parser.parse_args()
 
     if not args.branch or not valid_name(args.branch):
-        print("Invalid branch name. Use <type>/issue-<number>-<lowercase-kebab-slug>.", file=sys.stderr)
+        print("Invalid branch name. Use <type>/issue-<number> with an optional -recovery-<number> suffix.", file=sys.stderr)
         return 1
     if args.branch == "main" or not args.check_issue:
         print(f"Valid branch name: {args.branch}")
         return 0
 
-    match = re.fullmatch(r"(?:feat|fix|test|docs|refactor|perf|ci|build|chore|audit|quality)/issue-([0-9]+)-.+", args.branch)
+    match = re.fullmatch(r"(?:feat|fix|test|docs|refactor|perf|ci|build|chore|audit|quality)/issue-([1-9][0-9]*)(?:-recovery-[1-9][0-9]*)?", args.branch)
     if not match:
         print("Expected a task branch linked to an Issue.", file=sys.stderr)
         return 1

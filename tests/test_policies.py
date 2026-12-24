@@ -21,15 +21,17 @@ import check_pr_commits
 class BranchNameTests(unittest.TestCase):
     def test_main_and_every_allowed_type(self):
         self.assertTrue(valid_name("main"))
+        self.assertTrue(valid_name("fix/issue-123-recovery-1"))
         for kind in ("feat", "fix", "test", "docs", "refactor", "perf", "ci", "build", "chore", "audit", "quality"):
             with self.subTest(kind=kind):
-                self.assertTrue(valid_name(f"{kind}/issue-123-add-policy-tests"))
+                self.assertTrue(valid_name(f"{kind}/issue-123"))
 
     def test_invalid_branch_names(self):
         invalid = [
             "master", "develop", "agent/issue-1-agent-task", "feature/issue-1-new-feature",
-            "feat/no-issue-marker", "feat/issue-x-no-number", "feat/issue-1-", "Feat/issue-1-uppercase",
+            "feat/no-issue-marker", "feat/issue-x-no-number", "feat/issue-01", "feat/issue-0", "Feat/issue-1",
             "feat/issue-1/extra/path", "feat/issue-1-add__tests", "feat/issue-1--double",
+            "docs/issue-123-add-policy-tests", "feat/issue-123-extra", "fix/issue-123-recovery-0", "fix/issue-123-recovery-1-extra",
             "feat/issue-1-add-task\n",
         ]
         for branch in invalid:
@@ -39,7 +41,7 @@ class BranchNameTests(unittest.TestCase):
     def test_cli_exit_codes_and_diagnostics(self):
         script = ROOT / "scripts" / "check_branch_name.py"
         valid = subprocess.run(
-            [sys.executable, str(script), "feat/issue-123-add-policy-tests"],
+            [sys.executable, str(script), "feat/issue-123"],
             capture_output=True, text=True, check=False,
         )
         invalid = subprocess.run(
