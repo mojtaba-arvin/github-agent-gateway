@@ -22,7 +22,7 @@ class BootstrapInitializationRulesetWorkflowTests(unittest.TestCase):
         self.assertIn("permission-administration: write", token_block)
         self.assertIn("permission-checks: read", token_block)
         self.assertIn("permission-pull-requests: read", token_block)
-        self.assertIn("permission-metadata: read", token_block)
+        self.assertNotIn("permission-metadata: read", token_block)
         self.assertNotIn("permission-contents: write", token_block)
         self.assertNotIn("permission-issues: write", token_block)
 
