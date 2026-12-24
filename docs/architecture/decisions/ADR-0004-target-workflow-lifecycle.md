@@ -17,10 +17,11 @@ A caller-supplied run URL or run ID is not trustworthy. A target run must be cor
 
 - Gateway queue state describes admission and completion of the Gateway control-plane operation.
 - Target lifecycle describes the independently executing target workflow.
-- dispatched means the target dispatch was accepted and one exact run was correlated. It does not mean the target run succeeded.
+- `dispatched` means the target dispatch was accepted and one exact run was correlated. This is terminal success for the Gateway delivery operation and closes the Gateway request Issue as `completed`; it does not mean the target run succeeded.
 - dispatched_unmatched and already_dispatched are non-success outcomes and require manual review unless an exact run is independently correlated.
 - Target lifecycle states are target_running, target_succeeded, target_failed, target_cancelled, and target_unavailable.
-- Target observation must never rewrite the Gateway queue's terminal result.
+- Target observation must never rewrite the Gateway queue's terminal result, delay Gateway Issue closure, or reopen a finalized Gateway request Issue.
+- Target execution status, conclusion, PR/Issue state, tests, and product acceptance are owned by the target repository and its agent. Gateway may record a read-only observation, but must not use it as a Gateway closure prerequisite.
 
 ### 2. Persist a separate authenticated correlation marker
 
@@ -49,7 +50,7 @@ Zero matches, multiple matches, malformed identity, or a mismatch returns dispat
 - A separate observer validates the Gateway marker and mints a short-lived GitHub App token scoped to exactly one target repository with Actions: read only.
 - The observer reads only the exact target workflow run and verifies repository, run ID, workflow ID/path, head SHA/ref, and canonical URL again.
 - Missing, inaccessible, or malformed target runs become target_unavailable; they are not treated as failure or permission to redispatch.
-- Queued/in-progress runs remain target_running. Completed conclusions map to success, failure, or cancellation distinctly.
+- Queued/in-progress runs remain target_running. Completed conclusions map to success, failure, or cancellation distinctly. These target states are observational only and do not alter the already-finalized Gateway delivery record.
 - The observer updates the same Gateway-authored marker idempotently and emits only sanitized state and a trusted run link.
 
 ### 5. Preserve no-blind-replay and least privilege
@@ -63,8 +64,9 @@ Zero matches, multiple matches, malformed identity, or a mismatch returns dispat
 
 ## State model
 
-    Gateway queue: queued -> dispatching -> completed(dispatched)
-                                          -> manual_review (unmatched / already_dispatched)
+    Gateway request Issue: queued -> dispatching -> closed(completed: dispatched)
+                                                    -> manual_review (only when dispatch identity is missing/ambiguous)
+    Target workflow:        not_observed -> target_running -> target_succeeded / target_failed / target_cancelled / target_unavailable
 
     Target workflow: not_observed -> target_running -> target_succeeded
                                                     -> target_failed
