@@ -2356,7 +2356,7 @@
             "values": {
               "contract_version": 1,
               "operation": "preview",
-              "source_commit": "92b040156a49e87f9dce5b8cb03bfb64d4ae9659"
+              "source_commit": "7851d6633de8749b8567cd02bcc12e2fa36025fd"
             },
             "constraints": {
               "candidate_commit": "distinct full lowercase SHA descended from source_commit and created after the immutable Release publication timestamp"
@@ -2378,7 +2378,7 @@
             "values": {
               "contract_version": 1,
               "operation": "apply",
-              "source_commit": "92b040156a49e87f9dce5b8cb03bfb64d4ae9659"
+              "source_commit": "7851d6633de8749b8567cd02bcc12e2fa36025fd"
             },
             "constraints": {
               "destination_base_sha": "exact destination default-branch SHA returned by READY Preview; independently re-read before Apply",

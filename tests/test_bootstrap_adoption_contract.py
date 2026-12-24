@@ -155,7 +155,7 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
         self.assertNotIn("604104d67db2b75e0e70e792d840b3db7c4b4533", catalog)
         self.assertNotIn("b0022e0f41b89c1aca5b31681bb7d0f24c999652", catalog)
         self.assertNotIn("249950ff6854e23864ad0bd71ef1534c3ea58e7e", catalog)
-        self.assertIn(f"Bootstrap v1.0.4 Release commit `{SELF_SOURCE}`", catalog)
+        self.assertIn(f"Bootstrap v1.0.5 Release commit `{SELF_SOURCE}`", catalog)
         self.assertIn(f"immutable Bootstrap commit `{BOOTSTRAP_SELF_ADOPTION_ENGINE_COMMIT}`", catalog)
 
     def test_machine_readable_schema_matches_the_executable_source_pin(self):
@@ -168,7 +168,7 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
 
 
     def test_self_adoption_preview_is_read_only_and_target_bound(self):
-        self.assertEqual(SELF_SOURCE, "92b040156a49e87f9dce5b8cb03bfb64d4ae9659")
+        self.assertEqual(SELF_SOURCE, "7851d6633de8749b8567cd02bcc12e2fa36025fd")
         req=parse_request(make_self({"contract_version":1,"operation":"preview",
             "source_commit":SELF_SOURCE,"candidate_commit":"d"*40}))
         self.assertEqual(req.spec.capability_id,"GH-021")
@@ -237,12 +237,12 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
         self.assertEqual(BOOTSTRAP_SOURCE_COMMIT, "f15d9003f51495a3998a972b7306a77f71852492")
         self.assertEqual(BOOTSTRAP_LEGACY_SOURCE_COMMIT, "5a970416f0ad503f5f91aca231ab87ec5e30e6cb")
         self.assertEqual(BOOTSTRAP_SELF_ADOPTION_ENGINE_COMMIT, "222f4cfe13f1a578d95fa112c4ba5ab5efca501a")
-        self.assertEqual(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, "92b040156a49e87f9dce5b8cb03bfb64d4ae9659")
+        self.assertEqual(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, "7851d6633de8749b8567cd02bcc12e2fa36025fd")
         self.assertNotEqual(BOOTSTRAP_SELF_ADOPTION_ENGINE_COMMIT, BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT)
-        self.assertNotEqual(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT)
+        self.assertEqual(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT)
         self.assertNotEqual(BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT)
         schema_text = (Path(__file__).resolve().parents[1] / "schemas/gateway-request-v1.schema.json").read_text(encoding="utf-8")
-        self.assertEqual(schema_text.count(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT), 7)
+        self.assertEqual(schema_text.count(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT), 11)
         self.assertEqual(schema_text.count("8d41897a096cb8377b26150914ca40a962114134"), 2)
 
 
