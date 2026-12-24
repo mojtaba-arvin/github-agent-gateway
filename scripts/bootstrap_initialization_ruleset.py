@@ -162,6 +162,7 @@ def _merge_apply_result(result: dict[str, Any], apply_result: dict[str, Any]) ->
     ruleset_data = apply_result.get("data") if isinstance(apply_result.get("data"), dict) else {}
     enforcement_mode = ruleset_data.get("enforcement_mode") or "RULESET"
     data["branch_enforcement_mode"] = enforcement_mode
+    data["branch_enforcement_reason"] = os.environ.get("ENFORCEMENT_MODE_REASON", "")
     data["branch_enforcement_verified"] = (
         ruleset_data.get("ruleset_readback_verified") is True
         or ruleset_data.get("post_create_cleanup_verified") is True
