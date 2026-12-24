@@ -767,6 +767,9 @@ def render_updates(files: dict[str, str], releases: list[dict[str, Any]]) -> dic
         f'assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "{old_sha}")',
         f'assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "{newest["release_commit"]}")',
     )
+    files["tests/test_gateway_queue.py"] = update_queue_test_contract(
+        files["tests/test_gateway_queue.py"], old_sha, newest["release_commit"]
+    )
     # Bootstrap source compatibility is reconciled independently of Gateway product releases.
     return files
 
@@ -856,6 +859,18 @@ def update_test_contract(content: str, newest: dict[str, Any], old_sha: str) -> 
     return updated
 
 
+def update_queue_test_contract(content: str, old_sha: str, new_sha: str) -> str:
+    updated, count = re.subn(
+        rf'("source_commit"\\s*:\\s*"){re.escape(old_sha)}(")',
+        rf'\\g<1>{new_sha}\\g<2>',
+        content,
+        count=1,
+    )
+    if count != 1 and f'"source_commit":"{new_sha}"' not in content:
+        raise ReconcileError("Cannot update the queue Preview fixture to the new primary source pin")
+    return updated
+
+
 def bump_patch(content: str) -> str:
     version = content.strip()
     major, minor, patch = semver(version)
@@ -888,7 +903,7 @@ def create_or_reuse_issue(gh: GitHub, release: dict[str, Any]) -> dict[str, Any]
         if marker in item.get("body", ""):
             return item
     return gh.api("POST", f"/repos/{GATEWAY_REPOSITORY}/issues", {
-        "title": f"fix(bootstrap): reconcile Template Update source {release['tag']}",
+        "title": f"fix(bootstrap): reconcile template update source {release['tag']}",
         "body": marker + "\n\nAutomatically generated from the verified public Bootstrap release descriptor. Review the exact source provenance and generated compatibility contract before merge.",
     })
 
@@ -918,7 +933,7 @@ def changed_files(original: dict[str, str], rendered: dict[str, str]) -> dict[st
 def reconcile(gh: GitHub, release: dict[str, Any]) -> str:
     issue = create_or_reuse_issue(gh, release)
     issue_number = issue["number"]
-    branch = f"feat/issue-{issue_number}-bootstrap-{release['version'].replace('.', '-')}-compat"
+    branch = f"feat/issue-{issue_number}"
     pulls = gh.api("GET", f"/repos/{GATEWAY_REPOSITORY}/pulls?state=all&head={urllib.parse.quote(GATEWAY_REPOSITORY.split('/')[0] + ':' + branch)}&base=main&per_page=100")
     for pull in pulls:
         if pull.get("merged_at"):
@@ -937,9 +952,7 @@ def reconcile(gh: GitHub, release: dict[str, Any]) -> str:
         ".github/agent-capabilities.md",
         "tests/test_bootstrap_adoption_contract.py",
         "tests/test_gateway_api_contract.py",
-        "VERSION",
-        "templates/target-agent-skill.json",
-        "CHANGELOG.md",
+        "tests/test_gateway_queue.py",
     ]
     files = {}
     main_shas = {}
