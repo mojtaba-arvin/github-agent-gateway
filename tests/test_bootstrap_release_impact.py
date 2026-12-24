@@ -321,7 +321,6 @@ class BootstrapReleaseImpactTests(unittest.TestCase):
             "1.0.5",
             files={
                 "bootstrap-manifest.schema.json": new_schema,
-                "migration-bases/bootstrap-manifest-schema-v2.json": b"wrong base",
             },
             managed_paths={
                 "bootstrap-manifest.schema.json": {
