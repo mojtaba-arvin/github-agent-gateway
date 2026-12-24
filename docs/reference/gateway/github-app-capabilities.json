@@ -2333,7 +2333,6 @@
             "workflows": "write",
             "issues": "write",
             "pull_requests": "write",
-            "administration": "read",
             "checks": "read"
           },
           "compatibility_source_commits": [
