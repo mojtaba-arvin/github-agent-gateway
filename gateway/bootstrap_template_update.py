@@ -351,7 +351,7 @@ def _result(operation: str, status: str, data: dict[str, Any]) -> dict[str, Any]
 
 
 def _call_with_template_update_source_compat(
-    callback: Any, *args: Any, source_commit: str | None = None, **kwargs: Any
+    callback: Any, *args: Any, compat_source_commit: str | None = None, **kwargs: Any
 ) -> Any:
     """Preserve the pinned v1.0.5 three-value contract; adapt older two-value consumers.
 
@@ -365,7 +365,7 @@ def _call_with_template_update_source_compat(
     if not callable(loader):
         return callback(*args, **kwargs)
 
-    preserve_three_values = source_commit == BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT
+    preserve_three_values = compat_source_commit == BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT
 
     def compatible_loader(*loader_args: Any, **loader_kwargs: Any) -> Any:
         result = loader(*loader_args, **loader_kwargs)
@@ -561,7 +561,7 @@ def execute(
             )
             preview = _call_with_template_update_source_compat(
                 preview_template_update,
-                source_commit=source_commit,
+                compat_source_commit=source_commit,
                 target_repository=request.repository,
                 source_commit=source_commit,
                 source_root=root,
@@ -662,7 +662,7 @@ def execute(
                 applied = _call_with_template_update_source_compat(
                     apply_template_update,
                     preview,
-                    source_commit=source_commit,
+                    compat_source_commit=source_commit,
                     idempotency_key=idempotency_key,
                     source_root=root,
                     github_api_client=client,
