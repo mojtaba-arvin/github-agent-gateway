@@ -861,8 +861,8 @@ def update_test_contract(content: str, newest: dict[str, Any], old_sha: str) -> 
 
 def update_queue_test_contract(content: str, old_sha: str, new_sha: str) -> str:
     updated, count = re.subn(
-        rf'("source_commit"\\s*:\\s*"){re.escape(old_sha)}(")',
-        rf'\\g<1>{new_sha}\\g<2>',
+        rf'("source_commit"\s*:\s*"){re.escape(old_sha)}(")',
+        rf'\g<1>{new_sha}\g<2>',
         content,
         count=1,
     )
