@@ -59,6 +59,16 @@ class ReleaseWorkflowContractTests(unittest.TestCase):
         with self.assertRaisesRegex(TaskError, "exact workflow file"):
             make_request(workflow_path="../release.yml")
 
+    def test_explicit_tag_input_is_validated_and_bound_to_idempotency(self):
+        request = make_request(tag_input="release_tag")
+        self.assertEqual(request.params["tag_input"], "release_tag")
+        default_key = release_workflow_idempotency_key(REPO, {
+            key: value for key, value in request.params.items() if key != "tag_input"
+        })
+        self.assertNotEqual(request.params["idempotency_key"], default_key)
+        with self.assertRaisesRegex(TaskError, "tag_input must be one safe declared workflow input"):
+            make_request(tag_input="release-tag")
+
     def test_rejects_key_not_bound_to_exact_release_intent(self):
         params = {
             "tag_name": "v1.2.3", "target_sha": SHA, "tag_message": "Release v1.2.3",
@@ -296,6 +306,67 @@ class ArtifactInventoryTests(unittest.TestCase):
         self.assertTrue(source["dispatch_requested"])
         self.assertEqual(set(files), {"distribution.zip", "release-manifest.json"})
         self.assertEqual(len(assets), 2)
+
+    def test_inventory_dispatches_explicit_release_tag_input(self):
+        from gateway.api_executor import _release_workflow_artifact_inventory
+
+        request = make_request(tag_input="release_tag")
+
+        class ExplicitInputClient(ArtifactInventoryClient):
+            def __init__(self):
+                self.dispatched = False
+                self.dispatch_payload = None
+
+            def paginate(self, path):
+                if path.endswith("/actions/workflows"):
+                    return super().paginate(path)
+                if "/actions/workflows/55/runs?" in path:
+                    if not self.dispatched:
+                        return []
+                    return [{
+                        "id": 123, "workflow_id": 55, "event": "workflow_dispatch",
+                        "status": "completed", "conclusion": "success",
+                        "head_branch": "v1.2.3", "head_sha": SHA,
+                        "path": ".github/workflows/release-distribution.yml",
+                        "display_title": "Release workflow / release-workflow-test-0001 / v1.2.3",
+                    }]
+                return super().paginate(path)
+
+            def get(self, path):
+                if path.endswith("/actions/runs/123"):
+                    return {
+                        "id": 123, "workflow_id": 55, "event": "workflow_dispatch",
+                        "status": "completed", "conclusion": "success",
+                        "head_branch": "v1.2.3", "head_sha": SHA,
+                        "path": ".github/workflows/release-distribution.yml",
+                        "display_title": "Release workflow / release-workflow-test-0001 / v1.2.3",
+                    }
+                return super().get(path)
+
+            def request(self, method, path, payload=None, **kwargs):
+                self.dispatch_payload = payload
+                self.dispatched = True
+                return {}, {}
+
+        client = ExplicitInputClient()
+        def download(command, **kwargs):
+            root = __import__("pathlib").Path(command[command.index("--dir") + 1])
+            (root / "distribution.zip").write_bytes(b"archive")
+        with patch("gateway.api_executor.time.monotonic", side_effect=[0, 5, 11, 12]), \
+             patch("gateway.api_executor.time.sleep"), \
+             patch("gateway.api_executor.subprocess.run", side_effect=download):
+            run_id, _, _, source = _release_workflow_artifact_inventory(
+                client, request, "token", 55, "v1.2.3", SHA, "release-distribution", 60,
+            )
+        self.assertEqual(run_id, 123)
+        self.assertEqual(client.dispatch_payload, {
+            "ref": "v1.2.3",
+            "inputs": {
+                "gateway_request_id": request.request_id,
+                "release_tag": "v1.2.3",
+            },
+        })
+        self.assertEqual(source["tag_input"], "release_tag")
 
     def test_inventory_rejects_uncorrelated_manual_dispatch(self):
         from gateway.api_executor import _release_workflow_artifact_inventory
