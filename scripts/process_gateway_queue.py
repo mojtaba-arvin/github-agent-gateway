@@ -146,7 +146,14 @@ def index_manual_review(token:str,owner:str,name:str,repository:str,repository_i
     if not isinstance(due,str) or not due:
         due=(datetime.now(timezone.utc)+timedelta(minutes=60)).replace(microsecond=0).isoformat().replace("+00:00","Z")
     record["reconciliation_due_at"]=due
-    notice=build_reconciliation_notice(number,record,owner,due,diagnosis=diagnosis)
+    terminal_payload=record.get("terminal_result_payload")
+    reconciliation_result=(
+        {"status":record.get("terminal_status") or "", "payload":terminal_payload}
+        if isinstance(terminal_payload,dict) else None
+    )
+    notice=build_reconciliation_notice(
+        number,record,owner,due,result=reconciliation_result,diagnosis=diagnosis
+    )
     body=render_reconciliation_notice(notice)
     if existing:
         if existing[1]!=notice:
