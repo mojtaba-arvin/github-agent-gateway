@@ -8,7 +8,7 @@ from .api_executor import GitHubAPIError, _result
 
 RULESET_NAME = "canonical-branch-naming"
 BOOTSTRAP_RULESET_SOURCE_SHA = "91c08240e8e767d795540ff3d0b57417e63f4e3f"
-BRANCH_NAME_PATTERN = r"^(main|(feat|fix|test|docs|refactor|perf|ci|build|chore|audit|quality)/issue-[1-9][0-9]*(?:-recovery-[1-9][0-9]*)?)\n?$"
+BRANCH_NAME_PATTERN = r"^(main|(feat|fix|test|docs|refactor|perf|ci|build|chore|audit|quality)/issue-[1-9][0-9]*(?:-recovery-[1-9][0-9]*)?)$"
 
 
 def _ruleset_payload() -> dict[str, Any]:
