@@ -164,7 +164,7 @@ class GatewayRequestContractTests(unittest.TestCase):
         quarantine = workflow.split(
             "      - name: Quarantine ambiguous atomic-claim failures", 1
         )[1].split("\n  privacy-cleanup:", 1)[0]
-        self.assertIn("gateway-reconciliation-required", quarantine)
+        self.assertNotIn("gateway-reconciliation-required", quarantine)
         self.assertIn("gateway-request", quarantine)
 
     def test_product_release_workflow_accepts_gateway_dispatch_correlation(self):
