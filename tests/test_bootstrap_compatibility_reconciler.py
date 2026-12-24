@@ -214,11 +214,19 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
         self.assertIn('fix(bootstrap): reconcile template update source', source)
         self.assertIn("Do not bump Gateway VERSION or its product release", source)
 
+    def test_generated_compatibility_pr_uses_canonical_branch_and_lowercase_subject(self):
+        source = (ROOT / "scripts/reconcile_bootstrap_compatibility.py").read_text(encoding="utf-8")
+        self.assertIn('branch = f"feat/issue-{issue_number}"', source)
+        self.assertNotIn("issue-{issue_number}-bootstrap-", source)
+        self.assertIn('fix(bootstrap): reconcile template update source v', source)
+        self.assertIn("Do not bump Gateway VERSION or its product release", source)
+
     def test_new_descriptor_updates_only_template_update_contract_and_preserves_history(self):
         paths = [
             "gateway/api_contract.py",
             "schemas/gateway-request-v1.schema.json",
             "docs/reference/gateway/github-app-capabilities.json",
+            "docs/product/capabilities.md",
             "skills/github-agent-gateway/SKILL.md",
             ".github/agent-capabilities.md",
             "tests/test_bootstrap_adoption_contract.py",
@@ -248,8 +256,14 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
         self.assertEqual(assertion_count, 1)
         files["tests/test_bootstrap_adoption_contract.py"] = contract_test
         files["tests/test_gateway_queue.py"] = files["tests/test_gateway_queue.py"].replace(
-            '"source_commit":"4aef0587d5adb5b06a1f2405c0f9f803ea65346d"',
-            f'"source_commit":"{old_primary}"',
+            r'\\"source_commit\\":\\"4aef0587d5adb5b06a1f2405c0f9f803ea65346d\\"',
+            rf'\\"source_commit\\":\\"{old_primary}\\"',
+        )
+        files["docs/product/capabilities.md"] = (
+            files["docs/product/capabilities.md"]
+            .replace("Bootstrap v1.0.0", "Bootstrap v0.2.23")
+            .replace("Bootstrap component version " + "\x60" + "1.0.0" + "\x60", "Bootstrap component version " + "\x60" + "0.2.23" + "\x60")
+            .replace("4aef0587d5adb5b06a1f2405c0f9f803ea65346d", old_primary)
         )
         files["VERSION"] = "0.3.5\n"
         original_version = files["VERSION"]
