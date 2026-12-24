@@ -5589,10 +5589,10 @@ class BootstrapRepositoryAdministrationAuditTests(unittest.TestCase):
                 }
             if path == f"/repos/{REPO}/contents/.github/workflows/branch-name-enforcement.yml?ref={SHA}":
                 raw = ("name: Branch name enforcement\non:\n  create:\npermissions:\n  contents: write\n      persist-credentials: false\n      python3 scripts/enforce_branch_name.py\n").encode("utf-8")
-                return {"encoding": "base64", "content": base64.b64encode(raw).decode("ascii"), "sha": "branch-workflow-sha"}
+                return {"encoding": "base64", "content": base64.b64encode(raw).decode("ascii"), "sha": "9c815d0f3c0095ce833e3f70ac67fcf4feaa782b"}
             if path == f"/repos/{REPO}/contents/scripts/enforce_branch_name.py?ref={SHA}":
                 raw = ("import re\nBRANCH_NAME_RE = re.compile(r\"(?:feat|fix|test|docs|refactor|perf|ci|build|chore|audit|quality)/issue-[1-9][0-9]*(?:-recovery-[1-9][0-9]*)?\")\ndef valid_branch_name(name):\n    return name == \"main\" or BRANCH_NAME_RE.fullmatch(name) is not None\n").encode("utf-8")
-                return {"encoding": "base64", "content": base64.b64encode(raw).decode("ascii"), "sha": "branch-validator-sha"}
+                return {"encoding": "base64", "content": base64.b64encode(raw).decode("ascii"), "sha": "4f9001029885575760609c3309330a7c1e75cafa"}
             if path == f"/repos/{REPO}/branches/main/protection":
                 if self.branch_protection_404:
                     raise GitHubAPIError(404, "Not Found")
