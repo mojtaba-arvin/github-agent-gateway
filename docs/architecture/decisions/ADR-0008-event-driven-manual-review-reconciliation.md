@@ -37,10 +37,11 @@ A second lifecycle gap was found during live acceptance: closing a source Issue 
 - A targeted event may reconcile a verified terminal result, extend a verifiably active lease, or move an ambiguous dispatch to manual review. It cannot admit or dispatch Apply.
 - The event is a wake-up signal only, not proof of a terminal result or authorization for Apply.
 
-### 3. Close only after verified reconciliation
+### 3. Close after the Gateway operation is terminal
 
 - The Apply workflow publishes the terminal result but does not close the source Issue or remove its `gateway-request` label.
-- The exact result reconciler updates the durable queue marker first. Only after a verified `ok`/cancellable terminal result does it apply the shared `close_reason_for_result` lifecycle policy and close the Issue.
+- The exact result reconciler updates the durable queue marker first. After a verified `ok`, `dispatched` (exact run correlation), or deterministic cancellable/rejected terminal result is durably published/reconciled, it applies the shared `close_reason_for_result` lifecycle policy and closes the Gateway request Issue.
+- A `dispatched` result closes the Gateway request Issue even while the target run is queued/in progress or if it later fails/cancels. Target execution, target PR/Issue state, tests, and product acceptance are outside Gateway Issue lifecycle.
 - Technical failures remain open for follow-up; `partial`, ambiguous, or uncorrelated outcomes remain indexed for manual review.
 - The five-minute open-queue scan can therefore recover a missed or cancelled result event: the source Issue remains open and indexed until reconciliation completes.
 - A separate `terminal_recovery` scan reads only closed Issues still carrying `gateway-request`. It reconciles terminal results or moves ambiguous records to manual review, and it never admits or dispatches Apply. This recovers legacy records closed by earlier Apply workflow versions.

@@ -648,7 +648,8 @@ class ExactTerminalReconciliationTests(unittest.TestCase):
 
         decision = diagnose_read_only(request, record, result, read_public)
         self.assertEqual(decision["status"], "resolved")
-        self.assertEqual(decision["resolution"], "semantic_postcondition_verified")
+        self.assertEqual(decision["resolution"], "dispatch_confirmed")
+        self.assertEqual(decision["reason_code"], ReasonCode.DISPATCH_CONFIRMED.value)
         self.assertEqual(decision["close_reason"], "completed")
         self.assertEqual(decision["evidence"]["exact_run_inventory"].split(":")[0], "51438726286")
 
@@ -680,7 +681,7 @@ class ExactTerminalReconciliationTests(unittest.TestCase):
         self.assertTrue(notice["evidence_complete"])
         self.assertEqual(notice["missing_evidence"], [])
 
-    def test_successful_mutating_workflow_dispatch_requires_semantic_postcondition(self):
+    def test_exact_mutating_workflow_dispatch_resolves_when_run_is_correlated_regardless_of_target_state(self):
         repository = "mojtaba-arvin/github-agent-gateway"
         request_id = "gateway-branch-cleanup-batch-20261223-006"
         request = SimpleNamespace(repository=repository, operation="workflow.dispatch", params={})
@@ -692,16 +693,29 @@ class ExactTerminalReconciliationTests(unittest.TestCase):
                 "workflow_id": 55, "workflow_path": ".github/workflows/gateway-branch-cleanup-batch.yml",
                 "target_ref": "main"},
         }}
-        run = {"id": 123, "workflow_id": 55, "path": ".github/workflows/gateway-branch-cleanup-batch.yml",
-               "event": "workflow_dispatch", "head_branch": "main",
-               "name": f"Gateway batch cleanup / {request_id}", "status": "completed", "conclusion": "success"}
-        def read_public(repo, path):
-            if path == f"/repos/{repository}":
-                return 200, {"private": False, "default_branch": "main"}
-            return 200, run
-        decision = diagnose_read_only(request, record, result, read_public)
-        self.assertEqual(decision["status"], "unresolved")
-        self.assertIn("not registered as read-only", decision["reason"])
+        states = [
+            ("queued", None),
+            ("in_progress", None),
+            ("completed", "success"),
+            ("completed", "failure"),
+            ("completed", "cancelled"),
+        ]
+        for status, conclusion in states:
+            with self.subTest(status=status, conclusion=conclusion):
+                run = {"id": 123, "workflow_id": 55, "path": ".github/workflows/gateway-branch-cleanup-batch.yml",
+                       "event": "workflow_dispatch", "head_branch": "main",
+                       "name": f"Gateway batch cleanup / {request_id}", "status": status, "conclusion": conclusion}
+                def read_public(repo, path):
+                    if path == f"/repos/{repository}":
+                        return 200, {"private": False, "default_branch": "main"}
+                    return 200, run
+                decision = diagnose_read_only(request, record, result, read_public)
+                self.assertEqual(decision["status"], "resolved")
+                self.assertEqual(decision["reason_code"], ReasonCode.DISPATCH_CONFIRMED.value)
+                self.assertEqual(decision["resolution"], "dispatch_confirmed")
+                self.assertEqual(decision["close_reason"], "completed")
+                self.assertEqual(decision["evidence"]["status"], status)
+                self.assertEqual(decision["evidence"]["conclusion"], conclusion)
 
     def test_initial_bootstrap_preview_exception_with_explicit_no_write_resolves(self):
         repository = "mojtaba-arvin/agent-native"

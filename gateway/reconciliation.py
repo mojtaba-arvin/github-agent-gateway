@@ -27,6 +27,7 @@ class ReasonCode(str, Enum):
     CONFLICTING_TERMINAL_RESULTS = "CONFLICTING_TERMINAL_RESULTS"
     NO_REACHABLE_CHANGE = "NO_REACHABLE_CHANGE"
     SEMANTIC_POSTCONDITION_VERIFIED = "SEMANTIC_POSTCONDITION_VERIFIED"
+    DISPATCH_CONFIRMED = "DISPATCH_CONFIRMED"
 
 
 REASON_REQUIRED_EVIDENCE: dict[str, tuple[str, ...]] = {
@@ -68,6 +69,10 @@ REASON_REQUIRED_EVIDENCE: dict[str, tuple[str, ...]] = {
     ReasonCode.SEMANTIC_POSTCONDITION_VERIFIED.value: (
         "request_id", "request_digest", "repository", "operation",
         "readback_path", "verified_fields",
+    ),
+    ReasonCode.DISPATCH_CONFIRMED.value: (
+        "request_id", "request_digest", "repository", "operation",
+        "workflow_run", "exact_run_inventory",
     ),
 }
 
@@ -583,31 +588,18 @@ def diagnose_read_only(
             "conclusion": run.get("conclusion"),
             "exact_run_inventory": f"{run_id}:{workflow_id}:{workflow_path}:{run.get('status')}:{run.get('conclusion')}",
         }
-        if run.get("status") == "completed" and run.get("conclusion") == "success":
-            read_only_workflows = {
-                ".github/workflows/gateway-admission-observer.yml",
-                ".github/workflows/local-product-e2e.yml",
-            }
-            if workflow_path not in read_only_workflows:
-                return _unresolved(
-                    ReasonCode.UNMATCHED_WORKFLOW_DISPATCH.value,
-                    "The exact workflow run succeeded, but this workflow is not registered as read-only; a workflow-specific semantic postcondition is required before closure.",
-                    run_evidence,
-                )
-            return {
-                "status": "resolved",
-                "reason_code": ReasonCode.SEMANTIC_POSTCONDITION_VERIFIED.value,
-                "reason": "The exact request-correlated read-only workflow run completed successfully.",
-                "resolution": "semantic_postcondition_verified",
-                "close_reason": "completed",
-                "evidence": run_evidence,
-                "retry_authorized": False,
-            }
-        return _unresolved(
-            ReasonCode.UNMATCHED_WORKFLOW_DISPATCH.value,
-            f"The exact target workflow run is correlated but ended with status={run.get('status')} conclusion={run.get('conclusion')}; side effects require operation-specific review.",
-            run_evidence,
-        )
+        # Exact identity correlation is the Gateway delivery postcondition.
+        # Target execution may still be queued/running or may later fail/cancel;
+        # those outcomes belong to the target repository and never delay Gateway closure.
+        return {
+            "status": "resolved",
+            "reason_code": ReasonCode.DISPATCH_CONFIRMED.value,
+            "reason": "The exact target workflow run is correlated; Gateway delivery is complete. Target execution status is observational only.",
+            "resolution": "dispatch_confirmed",
+            "close_reason": "completed",
+            "evidence": run_evidence,
+            "retry_authorized": False,
+        }
 
     if operation == "rest.request":
         read_status, readback = read_public(repository, f"/repos/{owner}/{name}/immutable-releases")

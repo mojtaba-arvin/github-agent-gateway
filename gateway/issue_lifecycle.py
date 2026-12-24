@@ -8,6 +8,8 @@ from gateway.reconciliation import is_verified_no_reachable_change
 _CLOSE_REASONS: Final[dict[str, str]] = {
     "ok": "completed",
     "success": "completed",
+    # Exact run correlation proves Gateway delivery; target execution has its own lifecycle.
+    "dispatched": "completed",
     "cancelled": "not_planned",
     "rejected": "not_planned",
     "duplicate": "not_planned",
@@ -22,8 +24,10 @@ def bootstrap_template_apply_waits_for_merge(result: object) -> bool:
 def close_reason_for_result(status: object, result: object = None) -> str | None:
     """Return a GitHub close reason only when a published result is terminal.
 
-    Ordinary execution errors, partial results, dispatched work, and unknown
-    statuses remain open. The sole error-status exception is a GH-021 Bootstrap
+    A dispatched result is terminal for Gateway delivery once the executor
+    has uniquely correlated the exact target run; target execution status is
+    independent. Ordinary execution errors, partial results, unmatched dispatches,
+    and unknown statuses remain open. The sole error-status exception is a GH-021 Bootstrap
     Preview that explicitly proves it performed no writes and reached a
     terminal BLOCKED or non-retryable Preview-failure outcome. Closing that
     request tracker does not mean the target adoption succeeded.
