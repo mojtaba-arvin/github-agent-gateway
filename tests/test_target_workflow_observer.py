@@ -514,7 +514,7 @@ class TargetTrackerIssueLifecycleTests(unittest.TestCase):
         def fake_request(token, method, path, payload=None, **kwargs):
             if method == "GET" and path.endswith("/labels/gateway-target-unavailable"):
                 return {"name":"gateway-target-unavailable","color":"b60205",
-                    "description":"Target workflow run could not be observed; Gateway dispatch receipt is finalized."}, {}
+                    "description":"Target workflow run could not be observed; Gateway dispatch receipt is finalized. Target follow-up is target-owned; no automatic replay."}, {}
             if method == "GET" and path.endswith("/issues/44"):
                 return {"state":"closed","state_reason":"completed"}, {}
             if method == "GET" and path.endswith("/issues/44/labels?per_page=100"):
