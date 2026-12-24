@@ -17,6 +17,7 @@ from scripts.cleanup_branch_batch import (
     _ruleset_applies,
     _graphql_state,
     _merged_pr_proofs,
+    _replacement_tree_proofs,
     _normalize_ref_name,
 )
 
@@ -188,7 +189,7 @@ class BatchPreflightTests(unittest.TestCase):
 
     def test_delete_rejects_missing_merged_pr_proof(self):
         record = make_record("DELETE")
-        with self.assertRaisesRegex(CleanupError, "exact merged-PR content proof"):
+        with self.assertRaisesRegex(CleanupError, "replacement-tree equivalence"):
             validate_inventory(record, make_inventory())
 
 
@@ -373,6 +374,70 @@ class BatchedGraphQLInventoryTests(unittest.TestCase):
                 _merged_pr_proofs("token", "owner", "repo", [ref])
 
 
+
+
+class ReplacementTreeEquivalenceTests(unittest.TestCase):
+    def _tree(self, path, sha, mode="100644", kind="blob"):
+        return {"truncated": False, "tree": [{"path": path, "type": kind, "mode": mode, "sha": sha}]}
+
+    def test_accepts_candidate_when_every_changed_path_matches_default_tree(self):
+        changed = "d" * 40
+        base = "e" * 40
+        candidate = "f" * 40
+        default = "a" * 40
+        responses = [
+            self._tree("docs/guide.md", changed),
+            {"merge_base_commit": {"sha": base}, "files": [{"filename": "docs/guide.md", "status": "modified"}]},
+            self._tree("docs/guide.md", changed),
+            self._tree("docs/guide.md", changed),
+        ]
+        with patch("scripts.cleanup_branch_batch._run_gh", side_effect=responses):
+            proofs = _replacement_tree_proofs("token", REPO, [
+                {"disposition": "DELETE", "expected_sha": candidate}
+            ], default)
+        self.assertTrue(proofs[candidate]["equivalent"])
+        self.assertEqual(proofs[candidate]["merge_base_sha"], base)
+        self.assertEqual(proofs[candidate]["changed_paths"], 1)
+
+    def test_rejects_candidate_only_change_and_preserves_mode_and_type_checks(self):
+        base, candidate, default = "e" * 40, "f" * 40, "a" * 40
+        responses = [
+            self._tree("src/module.py", "c" * 40),
+            {"merge_base_commit": {"sha": base}, "files": [{"filename": "src/module.py", "status": "modified"}]},
+            self._tree("src/module.py", "d" * 40),
+            self._tree("src/module.py", "b" * 40, mode="100755"),
+        ]
+        with patch("scripts.cleanup_branch_batch._run_gh", side_effect=responses):
+            proofs = _replacement_tree_proofs("token", REPO, [
+                {"disposition": "DELETE", "expected_sha": candidate}
+            ], default)
+        self.assertFalse(proofs[candidate]["equivalent"])
+        self.assertEqual(proofs[candidate]["mismatched_paths"], ["src/module.py"])
+
+    def test_fails_closed_on_truncated_tree_or_compare_file_limit(self):
+        candidate, default = "f" * 40, "a" * 40
+        with patch("scripts.cleanup_branch_batch._run_gh", return_value={"truncated": True, "tree": []}):
+            with self.assertRaisesRegex(CleanupError, "truncated"):
+                _replacement_tree_proofs("token", REPO, [
+                    {"disposition": "DELETE", "expected_sha": candidate}
+                ], default)
+        compare = {"merge_base_commit": {"sha": "e" * 40}, "files": [{} for _ in range(300)]}
+        with patch("scripts.cleanup_branch_batch._run_gh", side_effect=[self._tree("x", "b" * 40), compare]):
+            proofs = _replacement_tree_proofs("token", REPO, [
+                {"disposition": "DELETE", "expected_sha": candidate}
+            ], default)
+        self.assertFalse(proofs[candidate]["equivalent"])
+        self.assertIn("potentially truncated", proofs[candidate]["reason"])
+
+    def test_validate_inventory_accepts_only_positive_replacement_tree_proof(self):
+        record = make_record("DELETE")
+        inventory = make_inventory(replacement_tree_proofs={
+            BRANCH_SHA: {"equivalent": True, "merge_base_sha": "c" * 40}
+        })
+        self.assertEqual(validate_inventory(record, inventory)[0]["disposition"], "DELETE")
+        inventory["replacement_tree_proofs"][BRANCH_SHA]["equivalent"] = False
+        with self.assertRaisesRegex(CleanupError, "replacement-tree equivalence"):
+            validate_inventory(record, inventory)
 
 
 class RefNameNormalizationTests(unittest.TestCase):

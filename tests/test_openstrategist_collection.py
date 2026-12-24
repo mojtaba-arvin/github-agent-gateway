@@ -27,6 +27,7 @@ class FakeClient:
 
 class OpenStrategistCollectionTests(unittest.TestCase):
     def test_inventory_contains_only_public_repositories_in_selected_installations(self):
+        recent_push = (collection.datetime.now(collection.timezone.utc) - collection.timedelta(days=1)).isoformat()
         client = FakeClient(
             [
                 {"id": 20, "account": {"login": "maintainer-b"}, "repository_selection": "selected"},
@@ -35,13 +36,13 @@ class OpenStrategistCollectionTests(unittest.TestCase):
             ],
             {
                 20: [
-                    {"id": 200, "full_name": "maintainer-b/public-project", "private": False, "visibility": "public", "archived": False, "fork": False, "pushed_at": "2026-12-10T00:00:00Z", "default_branch": "main"},
+                    {"id": 200, "full_name": "maintainer-b/public-project", "private": False, "visibility": "public", "archived": False, "fork": False, "pushed_at": recent_push, "default_branch": "main"},
                     {"id": 201, "full_name": "maintainer-b/private-project", "private": True, "visibility": "private"},
                     {"id": 202, "full_name": "maintainer-b/internal-project", "private": False, "visibility": "internal"},
                     {"id": 203, "full_name": "maintainer-b/unknown-project", "private": False},
                 ],
                 10: [
-                    {"id": 100, "full_name": "maintainer-a/another-project", "private": False, "visibility": "public", "archived": False, "fork": False, "pushed_at": "2026-12-10T00:00:00Z", "default_branch": "trunk"},
+                    {"id": 100, "full_name": "maintainer-a/another-project", "private": False, "visibility": "public", "archived": False, "fork": False, "pushed_at": recent_push, "default_branch": "trunk"},
                 ],
             },
         )
@@ -84,6 +85,7 @@ class OpenStrategistCollectionTests(unittest.TestCase):
         ))
 
     def test_inaccessible_installation_isolated_without_blocking_other_sources(self):
+        recent_push = (collection.datetime.now(collection.timezone.utc) - collection.timedelta(days=1)).isoformat()
         client = FakeClient(
             [
                 {"id": 11, "account": {"login": "owner-a"}},
@@ -92,7 +94,7 @@ class OpenStrategistCollectionTests(unittest.TestCase):
             {
                 11: collection.CollectionError("GitHub API rejected the request (HTTP 403)"),
                 22: [
-                    {"id": 220, "full_name": "owner-b/public-project", "private": False, "visibility": "public", "archived": False, "fork": False, "pushed_at": "2026-12-10T00:00:00Z"}
+                    {"id": 220, "full_name": "owner-b/public-project", "private": False, "visibility": "public", "archived": False, "fork": False, "pushed_at": recent_push}
                 ],
             },
         )
