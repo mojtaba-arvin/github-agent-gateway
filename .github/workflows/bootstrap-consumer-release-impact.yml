@@ -1,6 +1,6 @@
 name: Bootstrap consumer release impact classification
 
-run-name: Bootstrap release impact / ${{ github.run_id }}
+run-name: Bootstrap release impact / ${{ inputs.gateway_request_id || github.run_id }}
 
 on:
   schedule:
