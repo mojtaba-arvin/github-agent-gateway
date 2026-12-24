@@ -368,29 +368,42 @@ class ArtifactInventoryTests(unittest.TestCase):
         })
         self.assertEqual(source["tag_input"], "release_tag")
 
-    def test_inventory_rejects_uncorrelated_manual_dispatch(self):
+    def test_inventory_ignores_unrelated_historical_dispatch_and_starts_exact_request(self):
         from gateway.api_executor import _release_workflow_artifact_inventory
 
         class UncorrelatedManualDispatchClient(ArtifactInventoryClient):
+            def __init__(self):
+                self.dispatch_payload = None
+
             def paginate(self, path):
                 if path.endswith("/actions/workflows"):
                     return super().paginate(path)
                 if "/actions/workflows/55/runs?" in path:
                     return [{
                         "id": 123, "workflow_id": 55, "event": "workflow_dispatch",
-                        "status": "completed", "conclusion": "success",
+                        "status": "completed", "conclusion": "failure",
                         "head_branch": "v1.2.3", "head_sha": SHA,
                         "path": ".github/workflows/release-distribution.yml",
-                        "display_title": "Manual release / v1.2.3",
+                        "display_title": "Manual release / unrelated-request / v1.2.3",
                     }]
                 raise AssertionError("unexpected PAGINATE " + path)
 
-        with patch("gateway.api_executor.time.monotonic", side_effect=[0, 1]):
-            with self.assertRaisesRegex(TaskError, "exact Gateway request and tag correlation"):
+            def request(self, method, path, payload=None, **kwargs):
+                self.dispatch_payload = {"method": method, "path": path, "payload": payload}
+                return {}, {}
+
+        client = UncorrelatedManualDispatchClient()
+        request = make_request()
+        with patch("gateway.api_executor.time.monotonic", side_effect=[0, 1, 11, 61]), \
+             patch("gateway.api_executor.time.sleep"):
+            with self.assertRaisesRegex(TaskError, "did not complete successfully before timeout"):
                 _release_workflow_artifact_inventory(
-                    UncorrelatedManualDispatchClient(), make_request(), "token", 55,
+                    client, request, "token", 55,
                     "v1.2.3", SHA, "release-distribution", 60,
                 )
+        self.assertEqual(client.dispatch_payload["method"], "POST")
+        self.assertEqual(client.dispatch_payload["payload"]["inputs"]["gateway_request_id"], request.request_id)
+        self.assertEqual(client.dispatch_payload["payload"]["inputs"]["tag"], "v1.2.3")
 
     def test_inventory_fails_closed_on_failed_tag_run_without_retry(self):
         from gateway.api_executor import _release_workflow_artifact_inventory
@@ -440,7 +453,7 @@ class ArtifactInventoryTests(unittest.TestCase):
                 raise AssertionError("unexpected PAGINATE " + path)
 
         with patch("gateway.api_executor.time.monotonic", side_effect=[0, 1]):
-            with self.assertRaisesRegex(TaskError, "multiple release workflow runs"):
+            with self.assertRaisesRegex(TaskError, "multiple .* workflow runs"):
                 _release_workflow_artifact_inventory(
                     AmbiguousTagRunClient(), make_request(), "token", 55,
                     "v1.2.3", SHA, "release-distribution", 60,
