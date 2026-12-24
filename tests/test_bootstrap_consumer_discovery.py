@@ -111,6 +111,8 @@ class BootstrapConsumerDiscoveryTests(unittest.TestCase):
             repository_id=9,
         )
         self.assertEqual(value["bootstrap_version"], "1.0.3")
+        self.assertEqual(value["owner"], "owner")
+        self.assertEqual(value["repository_name"], "consumer")
         self.assertFalse(value["migration_required"])
 
     def test_rejects_manifest_for_another_gateway_instance(self):
@@ -207,6 +209,8 @@ class BootstrapConsumerDiscoveryTests(unittest.TestCase):
             app_id=APP_ID,
         )
         self.assertEqual([x["repository"] for x in result["enrolled"]], ["owner/consumer"])
+        self.assertEqual(result["enrolled"][0]["owner"], "owner")
+        self.assertEqual(result["enrolled"][0]["repository_name"], "consumer")
         self.assertEqual([x["repository"] for x in result["legacy_migration_candidates"]], ["owner/legacy"])
         self.assertEqual(result["inspected_public_repository_count"], 2)
         self.assertFalse(any("private" in url or "archived" in url for url in requested))
