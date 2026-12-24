@@ -103,3 +103,15 @@ Do not grant all optional permissions by default. Enable only the capability gro
 The live evidence currently recorded in the machine-readable catalog was collected against the upstream maintainer's own App and an independent Consumer repository. It proves those specific code paths in that environment; it does not prove that a new fork's App, actor allowlist, Actions settings, or target installations are configured correctly. Every fork must complete the [first safe request](../operator/fork-setup.md#6-run-a-first-safe-request).
 
 The GH-021 Fleet report records all 11 adopters as NOT_CONFIGURED (desired=null), with no UNKNOWN or FORBIDDEN reads and no repository-setting or protection mutations.
+
+
+## Unsupported boundary: personal-account GHCR package visibility
+
+Gateway does not expose a package-visibility mutation for user-owned GitHub Container Registry packages. GitHub's documented REST package-management authentication contract requires a classic personal access token for package management; the endpoint list supported by GitHub App user access tokens includes package reads but does not include a package-visibility update endpoint. The GitHub App `packages` permission is not evidence that this user-owned visibility mutation is available to an installation token.
+
+Do not add a PAT, OAuth token, or alternate credential path to Gateway. Do not substitute repository visibility or package workflow permissions for package visibility. The requested `mojtaba-arvin/resilient-delivery-workstation` change must remain outside Gateway until GitHub exposes a supported, least-privilege App-authenticated mutation with independent read-back. The documented GitHub UI path is the only supported owner-operated route currently identified; public visibility is irreversible, so any UI change remains an explicit owner action.
+
+References:
+- [GitHub REST API endpoints for packages](https://docs.github.com/en/rest/packages/packages): package management authentication requirements.
+- [GitHub App user access token endpoint allowlist](https://docs.github.com/en/rest/authentication/endpoints-available-for-github-app-user-access-tokens): supported package endpoints omit visibility mutation.
+- [Configure package visibility](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility): public visibility cannot be reverted to private.
