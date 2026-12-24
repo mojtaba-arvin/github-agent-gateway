@@ -988,6 +988,11 @@ def should_load_issue_comments(issue:dict[str,Any],scan_mode:str)->bool:
         )
     return True
 
+def should_run_manual_review_diagnosis(scan_mode:str,status:str)->bool:
+    """Targeted reconciliation is a read-only manual-review scan for one exact Issue."""
+    return scan_mode in {"manual_review","targeted_reconcile"} and status=="manual_review"
+
+
 def targeted_reconciliation_issue(token:str,owner:str,name:str,issue_number:str)->dict[str,Any]|None:
     if not isinstance(issue_number,str) or not issue_number.isdigit() or int(issue_number)<=0:
         raise ValueError("targeted reconciliation issue number is invalid")
@@ -2437,10 +2442,10 @@ def main()->int:
             summary.append(f"Issue #{issue['number']}: reconciled terminal Apply result ({reconciled.get('terminal_status','conflict')}).")
             note_due_not_selected(issue,record,"matching terminal result reconciled; no replay required")
             continue
-        if scan_mode=="manual_review":
+        if scan_mode in {"manual_review","targeted_reconcile"}:
             if status=="queued":
                 note_due_not_selected(issue,record,"manual-review scan is read-only; active queue scan owns admission")
-            if status=="manual_review":
+            if should_run_manual_review_diagnosis(scan_mode,status):
                 diagnosis=diagnose_read_only(request,record,record.get("terminal_result_payload"),read_public_target)
                 if diagnosis.get("status")=="resolved" and publish_reconciliation_resolution(
                     token,owner,name,repository,issue,comment,record,comments,diagnosis
