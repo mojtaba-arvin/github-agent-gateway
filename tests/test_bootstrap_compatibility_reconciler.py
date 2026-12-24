@@ -143,6 +143,12 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
         self.assertIn("inputs.gateway_request_id || github.run_id", workflow)
         self.assertIn("workflow_dispatch:", workflow)
 
+    def test_release_reconciliation_runs_on_a_fifteen_minute_schedule(self):
+        workflow = (ROOT / ".github/workflows/bootstrap-release-compatibility.yml").read_text(encoding="utf-8")
+        self.assertIn('cron: "*/15 * * * *"', workflow)
+        self.assertNotIn('23 */6 * * *', workflow)
+        self.assertIn("workflow_dispatch:", workflow)
+
     def test_semver_is_stable_and_numeric(self):
         self.assertEqual(reconciler.semver("0.2.20"), (0, 2, 20))
         self.assertGreater(reconciler.semver("0.2.23"), reconciler.semver("0.2.9"))

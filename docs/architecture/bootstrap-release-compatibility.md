@@ -13,6 +13,10 @@ Existing-consumer Template Update consumes an immutable Bootstrap release commit
 - Bootstrap receives no Gateway write credential, PAT, App private key, or cross-repository mutation authority; the Bootstrap-scoped token is read-only and is minted by Gateway at runtime.
 - A Bootstrap release remains valid even when Gateway is offline or rejects its descriptor.
 
+## Discovery cadence
+
+The Gateway-owned reconciler polls the public Bootstrap Releases API every 15 minutes and also supports correlated manual dispatch. This is a bounded pull-discovery interval, not an event-triggered push from Bootstrap. GitHub Actions may delay scheduled starts under platform load, so 15 minutes is the configured cadence rather than a hard real-time SLA. Keep the six-hour fallback removed: the same single-flight concurrency group, deterministic issue/branch/PR reuse, and fail-closed provenance checks make the more frequent polling safe. Bootstrap must not gain Gateway write credentials merely to trigger this workflow; if a future authenticated webhook relay is introduced, it must preserve Gateway-owned verification and least-privilege writes.
+
 ## Release qualification
 
 The scheduled/manual workflow paginates all public stable Bootstrap releases and ignores pre-descriptor historical releases. For each candidate descriptor it verifies:

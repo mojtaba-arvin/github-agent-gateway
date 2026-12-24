@@ -7,6 +7,12 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ## [Unreleased]
 
+## [0.3.11] - 2026-12-24
+
+### Fixed
+- Reduce verified Bootstrap release discovery latency by polling every 15 minutes while preserving Gateway-owned pull verification, least-privilege tokens, and manual recovery dispatch.
+
+
 ## [0.3.10] - 2026-12-24
 
 ### Fixed
