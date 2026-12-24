@@ -5,6 +5,10 @@
 - Owners: Gateway maintainers
 - Related: [ADR-0002](ADR-0002-request-lifecycle-reconciliation.md), [ADR-0003](ADR-0003-bounded-sequential-queue-batches.md), [ADR-0005](ADR-0005-queue-observability-and-manual-review.md), [ADR-0007](ADR-0007-app-api-capacity-efficiency.md), [Issue #3067](https://github.com/mojtaba-arvin/github-agent-gateway/issues/3067)
 
+## Supersession
+
+[ADR-0009](ADR-0009-gateway-delivery-finalization-boundary.md) supersedes the open manual-review Issue/label/assignee model for new requests. This workflow remains a bounded migration and diagnostic path for legacy open records only. New unresolved outcomes are finalized as closed `gateway-result-unconfirmed` receipts; later agent investigation is explicit and never reopens the Gateway request.
+
 ## Context
 
 The durable queue scan inspects active `gateway-request` records every five minutes. Manual-review records are reconciled by a separate workflow. A live scan before the current batching work processed 143 indexed Issues and fetched 102 comment pages:
@@ -79,5 +83,5 @@ A second lifecycle gap was found during live acceptance: closing a source Issue 
 - The 30-minute terminal-recovery scan cleans up legacy closed request records without opening Apply admission.
 - Targeted reconciliation cannot dispatch Apply; the scheduled active queue remains the only admission path.
 - Shared concurrency prevents simultaneous queue-marker writes across the scheduled and event workflows; newer pending events may replace older pending events, so the scheduled scans remain authoritative recovery.
-- A 30-minute manual-review sweep preserves recovery for ambiguous records.
+- A bounded legacy sweep drains historical open records. New ambiguous records are closed receipts and are not part of an automatic human-review queue.
 - The expected reduction is proportional to the number of terminal records removed from the active index before the next five-minute scan; the live baseline suggests removing approximately 50 comment-page reads and 15 seconds from each frequent scan when the 50-record manual-review population is excluded, subject to post-change measurement.
