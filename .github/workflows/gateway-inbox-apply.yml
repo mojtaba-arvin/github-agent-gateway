@@ -619,7 +619,7 @@ jobs:
           BOOTSTRAP_MODE: ${{ steps.validate-request.outputs.bootstrap_mode }}
         run: |
           set -euo pipefail
-          python scripts/bootstrap_initialization_ruleset.py prepare
+          python -m scripts.bootstrap_initialization_ruleset prepare
 
       - name: Verify initiating admin and exact-head initialization PR gate
         id: initialization-pr-gate
@@ -634,7 +634,7 @@ jobs:
           HEAD_SHA: ${{ steps.initialization-pr.outputs.head_sha }}
         run: |
           set -euo pipefail
-          python scripts/bootstrap_initialization_ruleset.py verify
+          python -m scripts.bootstrap_initialization_ruleset verify
 
       - name: Mint a separate target-scoped Ruleset Administration token after PR gate success
         id: ruleset-admin-token
@@ -679,7 +679,7 @@ jobs:
           GATEWAY_EXECUTION_JOURNAL_PATH: gateway-execution-journal.jsonl
         run: |
           set -euo pipefail
-          python scripts/bootstrap_initialization_ruleset.py apply
+          python -m scripts.bootstrap_initialization_ruleset apply
 
       - name: Upload sanitized GitHub App API usage evidence
         if: always() && hashFiles('gateway-api-usage.json') != ''
