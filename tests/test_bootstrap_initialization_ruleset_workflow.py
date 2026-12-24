@@ -18,6 +18,7 @@ class BootstrapInitializationRulesetWorkflowTests(unittest.TestCase):
         self.assertLess(gate, token)
         self.assertLess(token, apply)
         token_block = workflow[token:workflow.index("- name:", token + 1)]
+        self.assertIn("enforcement_mode == 'RULESET'", token_block)
         self.assertIn("permission-administration: write", token_block)
         self.assertIn("permission-checks: read", token_block)
         self.assertIn("permission-pull-requests: read", token_block)
@@ -45,6 +46,8 @@ class BootstrapInitializationRulesetWorkflowTests(unittest.TestCase):
         self.assertIn("BOOTSTRAP_MODE: ${{ steps.validate-request.outputs.bootstrap_mode }}", workflow)
         self.assertIn("steps.initialization-pr.outputs.required == 'true'", workflow)
         self.assertIn("steps.initialization-pr-gate.outputs.verified == 'true'", workflow)
+        self.assertIn("steps.initialization-pr-gate.outputs.enforcement_mode == 'RULESET'", workflow)
+        self.assertIn("GATEWAY_INITIALIZATION_TOKEN:", workflow)
 
 
 if __name__ == "__main__":
