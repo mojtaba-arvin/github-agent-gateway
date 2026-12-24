@@ -40,6 +40,7 @@ This is a hard stop, not an optional recommendation. Perform these checks **befo
 - Check target-local policy before any write, deletion, governance change, workflow dispatch, or other consequential operation.
 - Confirm the authenticated GitHub actor is listed in the Gateway fork's `.github/control-plane-policy.json` `trusted_actor_ids`.
 - Use the minimum operation and parameters necessary.
+- Gateway rejects non-canonical branch names before REST `POST /git/refs` and GraphQL `createRef`; use `main` or an allowed issue-linked branch (`type/issue-N`, optionally `-recovery-N`).
 
 ## Issue Inbox request rules
 
