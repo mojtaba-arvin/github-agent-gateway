@@ -255,10 +255,13 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
         )
         self.assertEqual(assertion_count, 1)
         files["tests/test_bootstrap_adoption_contract.py"] = contract_test
-        files["tests/test_gateway_queue.py"] = files["tests/test_gateway_queue.py"].replace(
-            r'\\"source_commit\\":\\"4aef0587d5adb5b06a1f2405c0f9f803ea65346d\\"',
-            rf'\\"source_commit\\":\\"{old_primary}\\"',
+        files["tests/test_gateway_queue.py"], queue_count = re.subn(
+            r'(\\?"source_commit\\?"\\s*:\\s*\\?")[0-9a-f]{40}(\\?")',
+            rf'\g<1>{old_primary}\g<2>',
+            files["tests/test_gateway_queue.py"],
+            count=1,
         )
+        self.assertEqual(queue_count, 1)
         files["docs/product/capabilities.md"] = (
             files["docs/product/capabilities.md"]
             .replace("Bootstrap v1.0.0", "Bootstrap v0.2.23")
