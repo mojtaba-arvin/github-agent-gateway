@@ -1,0 +1,42 @@
+name: Clean finalized reconciliation receipts
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Preview the legacy cleanup or apply it to closed receipts
+        type: choice
+        required: true
+        default: preview
+        options:
+          - preview
+          - apply
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: gateway-finalized-reconciliation-cleanup
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out protected Gateway source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run bounded legacy receipt cleanup
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          CLEANUP_MODE: ${{ inputs.mode }}
+        run: python scripts/cleanup_finalized_reconciliation_receipts.py
