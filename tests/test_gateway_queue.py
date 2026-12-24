@@ -872,7 +872,7 @@ class GatewayQueueRecordTests(unittest.TestCase):
         self.assertIn("## Unconfirmed Gateway outcome receipts",guide)
         self.assertIn("Never redispatch",guide)
         self.assertIn("new request ID",guide)
-        self.assertIn("does not reopen the Gateway receipt",guide)
+        self.assertIn("Do not reopen the Gateway receipt",guide)
         source=(Path(__file__).resolve().parents[1]/"scripts/process_gateway_queue.py").read_text(encoding="utf-8")
         self.assertIn('if status=="manual_review":',source)
 
@@ -2315,7 +2315,9 @@ class AsynchronousApplyDispatchTests(unittest.TestCase):
 
     def test_preview_rejection_report_heredoc_closes_at_shell_column_zero(self):
         workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/gateway-inbox-preview.yml").read_text(encoding="utf-8")
-        report = workflow.split('case "$ERROR_CODE" in', 1)[1].split("esac", 1)[0]
+        report = workflow.split("Report rejected request without echoing its contents", 1)[1].split(
+            "\n      - name: Dispatch durable Apply queue scan", 1
+        )[0]
         self.assertIn("\n          PY\n", report)
         self.assertNotIn("\n              PY\n", report)
 
