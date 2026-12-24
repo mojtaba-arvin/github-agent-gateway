@@ -767,10 +767,7 @@ def render_updates(files: dict[str, str], releases: list[dict[str, Any]]) -> dic
         f'assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "{old_sha}")',
         f'assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "{newest["release_commit"]}")',
     )
-    files["VERSION"] = bump_patch(files["VERSION"])
-    new_gateway_version = files["VERSION"].strip()
-    files["templates/target-agent-skill.json"] = set_json_value(files["templates/target-agent-skill.json"], "version", new_gateway_version)
-    files["CHANGELOG.md"] = update_changelog(files["CHANGELOG.md"], new_gateway_version, newest)
+    # Bootstrap source compatibility is reconciled independently of Gateway product releases.
     return files
 
 
