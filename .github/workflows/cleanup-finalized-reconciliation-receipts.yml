@@ -1,8 +1,14 @@
 name: Clean finalized reconciliation receipts
 
+run-name: Gateway finalized receipt cleanup / ${{ inputs.gateway_request_id }}
+
 on:
   workflow_dispatch:
     inputs:
+      gateway_request_id:
+        description: Correlation ID injected by the protected Gateway
+        type: string
+        required: true
       mode:
         description: Preview the legacy cleanup or apply it to closed receipts
         type: choice
