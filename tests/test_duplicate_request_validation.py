@@ -335,7 +335,6 @@ class DuplicateRequestValidationTests(unittest.TestCase):
             "tag_input": "release_tag",
         }
         key = release_workflow_idempotency_key("mojtaba-arvin/android-sim-call-recorder", old_params)
-        old_params["idempotency_key"] = key
         old_body = "gateway-request:v1\n" + json.dumps({
             "schema_version": 1, "request_id": "failed-release-request",
             "operation": "rest.releases.publish_from_workflow",
