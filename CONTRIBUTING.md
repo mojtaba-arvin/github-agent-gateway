@@ -1,7 +1,7 @@
 # Contributing
 
 1. Find or create a relevant open Issue. Human-authored Issue titles must follow [Issue title policy](docs/contributing/issue-title-policy.md); validate locally with `python3 scripts/check_issue_title.py --title 'feat(protocol): add request validation'`.
-2. Use `<type>/issue-<number>-<lowercase-kebab-slug>`. Allowed types and the exact regex are defined in [Branch naming policy](docs/contributing/branch-naming-policy.md).
+2. Use `<type>/issue-<number> (optionally followed by -recovery-<number>)`. Allowed types and the exact regex are defined in [Branch naming policy](docs/contributing/branch-naming-policy.md).
 3. Validate locally: `python3 scripts/check_branch_name.py <branch>`.
 4. Use Conventional Commit headers as defined in [Commit message policy](docs/contributing/commit-message-policy.md). Validate with `python3 scripts/check_commit_message.py --message 'type(scope): summary'`.
 5. Install the local commit hook with `python3 scripts/install_git_hooks.py`.
