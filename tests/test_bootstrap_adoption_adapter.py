@@ -432,6 +432,7 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
         self.assertEqual(result["status"],"error")
         self.assertEqual(result["data"]["adoption_status"],"PREVIEW_FAILED")
         self.assertEqual(result["data"]["stage"],"bootstrap_preview")
+        self.assertTrue(result["data"]["no_writes"])
         self.assertFalse(result["data"]["writes_performed"])
 
     def test_apply_uses_commit_identity_for_authenticated_gateway_actor(self):
