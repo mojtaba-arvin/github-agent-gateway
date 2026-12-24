@@ -114,6 +114,27 @@ class BootstrapConsumerDiscoveryTests(unittest.TestCase):
         self.assertEqual(value["owner"], "owner")
         self.assertEqual(value["repository_name"], "consumer")
         self.assertFalse(value["migration_required"])
+        self.assertEqual(value["update_policy"]["auto_merge"], "when_required_checks_pass")
+
+    def test_respects_destination_opt_out_and_auto_merge_restriction(self):
+        value = manifest("owner/consumer")
+        value["update_policy"] = {
+            "contract_version": 1, "enabled": False, "auto_merge": "never",
+            "update_channels": ["compatible"], "require_required_checks": True,
+            "require_exact_preview_apply_binding": True,
+        }
+        result = classify_manifest(value, repository="owner/consumer", default_branch="main",
+            gateway_repository=GATEWAY, gateway_repository_id=GATEWAY_ID,
+            app_id=APP_ID, repository_id=9)
+        self.assertFalse(result["update_policy"]["enabled"])
+        self.assertEqual(result["update_policy"]["auto_merge"], "never")
+
+    def test_rejects_malformed_destination_update_policy(self):
+        value = manifest("owner/consumer")
+        value["update_policy"] = {"contract_version": 1, "enabled": "yes"}
+        self.assertIsNone(classify_manifest(value, repository="owner/consumer", default_branch="main",
+            gateway_repository=GATEWAY, gateway_repository_id=GATEWAY_ID,
+            app_id=APP_ID, repository_id=9))
 
     def test_rejects_manifest_for_another_gateway_instance(self):
         value = manifest("owner/consumer")
