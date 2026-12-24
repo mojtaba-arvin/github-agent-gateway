@@ -135,6 +135,42 @@ class BootstrapConsumerRolloutTests(unittest.TestCase):
             "issues": "write", "pull_requests": "write",
         })
 
+    def test_legacy_apply_result_normalizes_verified_pr_head_and_tracking_issue(self):
+        applied = {"status": "ok", "data": {
+            "adoption_status": "PULL_REQUEST_CREATED",
+            "read_back_verified": True,
+            "apply_result": {
+                "issue_number": 31,
+                "pull_request_number": 32,
+                "head_sha": "a" * 40,
+            },
+        }}
+        self.assertEqual(rollout._legacy_lifecycle_payload(applied), {
+            "status": "ok",
+            "data": {
+                "pull_request_number": 32,
+                "head_sha": "a" * 40,
+                "apply_result": {"issue_number": 31},
+            },
+        })
+
+    def test_legacy_lifecycle_payload_rejects_partial_or_missing_bindings(self):
+        cases = [
+            {"status": "partial", "data": {"read_back_verified": False, "apply_result": {}}},
+            {"status": "ok", "data": {"read_back_verified": False, "apply_result": {}}},
+            {"status": "ok", "data": {
+                "read_back_verified": True,
+                "apply_result": {"pull_request_number": 32, "head_sha": "a" * 40},
+            }},
+            {"status": "ok", "data": {
+                "read_back_verified": True,
+                "apply_result": {"issue_number": 31, "pull_request_number": 32, "head_sha": "bad"},
+            }},
+        ]
+        for applied in cases:
+            with self.subTest(applied=applied):
+                self.assertIsNone(rollout._legacy_lifecycle_payload(applied))
+
     def test_legacy_apply_counts_only_verified_pull_request_readback(self):
         created = {"status": "ok", "data": {
             "adoption_status": "PULL_REQUEST_CREATED",
