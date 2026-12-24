@@ -22,6 +22,7 @@ API = "https://api.github.com"
 MAX_PAGES = 10
 MAX_REPOSITORIES = 1000
 MAX_MANIFEST_BYTES = 1_000_000
+MAX_RESPONSE_BYTES = 8_000_000
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 VERSION_RE = re.compile(r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$")
 GATEWAY_REPOSITORY = "mojtaba-arvin/github-agent-gateway"
@@ -53,8 +54,8 @@ class GitHub:
         )
         try:
             with self.opener(request, timeout=25) as response:
-                raw = response.read(MAX_MANIFEST_BYTES + 1)
-                if len(raw) > MAX_MANIFEST_BYTES:
+                raw = response.read(MAX_RESPONSE_BYTES + 1)
+                if len(raw) > MAX_RESPONSE_BYTES:
                     raise DiscoveryError("GitHub API response exceeds the bounded read limit")
                 value = json.loads(raw.decode("utf-8"))
                 if not isinstance(value, dict):
@@ -118,7 +119,7 @@ class GitHub:
         if payload.get("encoding") != "base64" or not isinstance(payload.get("content"), str):
             raise DiscoveryError("Bootstrap manifest content response is malformed")
         try:
-            raw = base64.b64decode(payload["content"], validate=False)
+            raw = base64.b64decode("".join(payload["content"].split()), validate=True)
             if len(raw) > MAX_MANIFEST_BYTES:
                 raise DiscoveryError("Bootstrap manifest exceeds the size limit")
             manifest = json.loads(raw.decode("utf-8"))
@@ -158,6 +159,15 @@ def classify_manifest(
     declared_branch = manifest.get("default_branch")
     if declared_branch is not None and declared_branch != default_branch:
         return None
+    if schema_version == 1:
+        return {
+            "repository": repository,
+            "default_branch": default_branch,
+            "manifest_schema_version": 1,
+            "bootstrap_version": None,
+            "bootstrap_commit": None,
+            "migration_required": True,
+        }
     gateway = manifest.get("gateway")
     if schema_version == 2:
         if not isinstance(gateway, dict):
