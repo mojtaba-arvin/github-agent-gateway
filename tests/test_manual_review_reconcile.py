@@ -35,7 +35,10 @@ class ManualReviewReconciliationTests(unittest.TestCase):
         self.assertIn("reconciliation_generation", content)
         self.assertIn("inputs.reconciliation_generation || 'default'", content)
         self.assertIn("if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.scan_mode == 'terminal_recovery')", content)
-        self.assertIn("if: github.event_name == 'schedule' || github.event_name == 'issue_comment' || (github.event_name == 'workflow_dispatch' && inputs.scan_mode == 'manual_review')", content)
+        self.assertIn("gateway_reconcile_issue_numbers:", content)
+        self.assertIn("permission-actions: read", content)
+        self.assertIn("GATEWAY_TARGET_READ_TOKEN", content)
+        self.assertIn("!inputs.gateway_reconcile_issue_numbers", content)
 
     def test_manual_review_lifecycle_reconciliation_is_scheduled_and_scoped_to_exact_targets(self):
         workflow = Path(__file__).resolve().parents[1] / ".github/workflows/gateway-bootstrap-post-merge-audit.yml"
@@ -59,6 +62,28 @@ class ManualReviewReconciliationTests(unittest.TestCase):
         self.assertIn("GATEWAY_DISCOVERY_TOKEN: ${{ steps.gateway-audit-read-token.outputs.token || steps.gateway-source-read-token.outputs.token || steps.gateway-app-token.outputs.token }}", content)
         self.assertIn("steps.gateway-source-read-token.outcome == 'success'", content)
         self.assertIn("steps.validate-request.outputs.operation == 'workflow.dispatch'", content)
+
+    def test_workflow_dispatch_runs_exact_targeted_issue_batch(self):
+        observed = []
+        def capture():
+            observed.append((
+                os.environ.get("GATEWAY_RECONCILE_ISSUE_NUMBER"),
+                os.environ.get("QUEUE_SCAN_MODE"),
+            ))
+            return 0
+        with patch.dict(os.environ, {
+            "GITHUB_EVENT_NAME": "workflow_dispatch",
+            "GATEWAY_RECONCILE_ISSUE_NUMBERS": "13655,13656,14262",
+        }, clear=True), patch(
+            "scripts.reconcile_gateway_manual_review.queue_main", side_effect=capture
+        ) as queue:
+            self.assertEqual(main(), 0)
+            self.assertEqual(observed, [
+                ("13655", "targeted_reconcile"),
+                ("13656", "targeted_reconcile"),
+                ("14262", "targeted_reconcile"),
+            ])
+            self.assertEqual(queue.call_count, 3)
 
     def test_schedule_runs_full_manual_review_scan(self):
         with patch.dict(os.environ, {
