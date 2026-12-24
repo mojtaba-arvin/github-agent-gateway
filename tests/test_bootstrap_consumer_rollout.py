@@ -28,6 +28,40 @@ class Response:
 
 
 class BootstrapConsumerRolloutTests(unittest.TestCase):
+    def test_bootstrap_repository_is_routed_to_gh021_self_adoption(self):
+        self.assertTrue(rollout._is_self_adoption_target("mojtaba-arvin/github-repository-bootstrap"))
+        self.assertFalse(rollout._is_self_adoption_target("mojtaba-arvin/example-consumer"))
+        runner = (rollout.ROOT / "scripts/run_bootstrap_consumer_rollout.py").read_text(encoding="utf-8")
+        self.assertIn("if _is_self_adoption_target(repository):", runner)
+        self.assertIn("SELF_ADOPTION_REQUIRES_GH021", runner)
+        self.assertIn("self_adoption_deferred", runner)
+
+    def test_rollout_exception_diagnostics_redact_consumer_urls_and_credentials(self):
+        repository = "owner/private-consumer"
+        token = "ghs_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+        error = RuntimeError(f"HTTP 403 https://api.github.com/repos/{repository}/issues Bearer {token}")
+        diagnostic = rollout._rollout_exception_diagnostic(error, repository, "apply")
+        self.assertIn("apply:RuntimeError", diagnostic)
+        self.assertIn("HTTP 403", diagnostic)
+        self.assertNotIn(repository, diagnostic)
+        self.assertNotIn(token, diagnostic)
+        self.assertNotIn("api.github.com", diagnostic)
+        self.assertLessEqual(len(diagnostic), 220)
+
+    def test_apply_result_diagnostics_preserve_error_codes_and_redact_target_details(self):
+        repository = "owner/private-consumer"
+        result = {
+            "status": "error",
+            "data": {
+                "error_code": "TARGET_TOKEN_PERMISSION_MISMATCH",
+                "summary": f"write grant failed for {repository}: https://api.github.com/repos/{repository}",
+            },
+        }
+        diagnostic = rollout._rollout_result_diagnostic(result, repository, "apply_result")
+        self.assertIn("apply_result:RuntimeError:TARGET_TOKEN_PERMISSION_MISMATCH", diagnostic)
+        self.assertNotIn(repository, diagnostic)
+        self.assertNotIn("api.github.com", diagnostic)
+
     def test_template_source_pin_accepts_exact_primary_commit(self):
         status = rollout._template_source_pin_status(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT)
         self.assertEqual(status, {

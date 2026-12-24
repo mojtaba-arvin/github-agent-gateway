@@ -25,6 +25,7 @@ from classify_bootstrap_release_impact import classify_latest
 from reconcile_bootstrap_compatibility import GitHub as ReleaseGitHub, ReconcileError
 from gateway.api_contract import (
     BOOTSTRAP_SOURCE_COMMIT,
+    BOOTSTRAP_SOURCE_REPOSITORY,
     BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
     BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS,
     parse_request,
@@ -43,6 +44,37 @@ WRITE_PERMISSIONS = {
 
 class RolloutError(RuntimeError):
     """Fail-closed error without repository identifiers."""
+
+
+def _is_self_adoption_target(repository: str) -> bool:
+    return isinstance(repository, str) and repository.casefold() == BOOTSTRAP_SOURCE_REPOSITORY.casefold()
+
+
+def _rollout_exception_diagnostic(error: Exception, repository: str, stage: str) -> str:
+    """Return bounded aggregate diagnostics without consumer identities or credentials."""
+    detail = " ".join(str(error).split())
+    if repository:
+        detail = re.sub(re.escape(repository), "[consumer]", detail, flags=re.IGNORECASE)
+    detail = re.sub(r"https?://[^\s)\]}]+", "[url]", detail)
+    detail = re.sub(r"(?i)\bbearer\s+\S+", "Bearer [redacted]", detail)
+    detail = re.sub(r"\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\b", "[redacted]", detail)
+    detail = re.sub(r"(?i)\b(?:token|private[_ -]?key)\s*[=:]\s*\S+", "[redacted]", detail)
+    detail = " ".join(detail.split())[:160] or "UNSPECIFIED"
+    return f"{stage}:{type(error).__name__}:{detail}"
+
+
+def _rollout_result_diagnostic(result: dict[str, Any], repository: str, stage: str) -> str:
+    data = result.get("data") if isinstance(result, dict) else None
+    data = data if isinstance(data, dict) else {}
+    reason = (
+        data.get("error_code") or data.get("reason") or data.get("adoption_status")
+        or result.get("status") if isinstance(result, dict) else "UNCLASSIFIED_RESULT"
+    )
+    summary = data.get("summary") or data.get("error") or data.get("message")
+    if not summary and isinstance(result, dict):
+        summary = result.get("error") or result.get("message")
+    detail = f"{reason}: {summary}" if isinstance(summary, str) and summary.strip() else str(reason)
+    return _rollout_exception_diagnostic(RuntimeError(detail), repository, stage)
 
 
 def _template_source_pin_status(source_commit: str) -> dict[str, Any]:
@@ -495,7 +527,7 @@ def _write_summary(counts: dict[str, int], classification: str, version: str) ->
             "auto_merge_enabled", "branch_cleanup_requested", "deferred", "failed",
             "legacy", "legacy_updated", "legacy_no_change", "legacy_deferred",
             "legacy_failed", "legacy_merged", "legacy_auto_merge_enabled",
-            "legacy_pr_ready", "legacy_branch_cleanup_requested",
+            "legacy_pr_ready", "legacy_branch_cleanup_requested", "self_adoption_deferred",
         ):
             handle.write(f"- {key.replace('_', ' ').title()}: {counts.get(key, 0)}\n")
 
@@ -682,6 +714,11 @@ def run() -> int:
                 repository_id = consumer["repository_id"]
                 repository = consumer["repository"]
                 policy = consumer.get("update_policy") or DEFAULT_UPDATE_POLICY
+                if _is_self_adoption_target(repository):
+                    counts["deferred"] += 1
+                    counts["self_adoption_deferred"] += 1
+                    diagnostics["SELF_ADOPTION_REQUIRES_GH021"] = diagnostics.get("SELF_ADOPTION_REQUIRES_GH021", 0) + 1
+                    continue
                 if policy.get("enabled") is not True:
                     counts["policy_opt_out"] += 1
                     continue
@@ -693,6 +730,7 @@ def run() -> int:
                 if required_channel not in policy.get("update_channels", []):
                     counts["policy_restricted"] += 1
                     continue
+                stage = "preview"
                 try:
                     preview_request = _request(
                         repository, f"bootstrap-rollout-{version}-{repository_id}-preview",
@@ -727,6 +765,7 @@ def run() -> int:
                         if isinstance(summary, str) and summary.strip():
                             detail = " ".join(summary.split())
                             detail = detail.replace(repository, "[consumer]")
+                            detail = re.sub(r"https?://[^\s)\]}]+", "[url]", detail)
                             detail = re.sub(r"(?i)bearer\s+\S+", "Bearer [redacted]", detail)
                             detail = re.sub(r"\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\b", "[redacted]", detail)
                             detail = detail[:180]
@@ -758,11 +797,13 @@ def run() -> int:
                         repository, f"bootstrap-rollout-{version}-{repository_id}-apply",
                         source_commit, "template_update_apply", binding,
                     )
+                    stage = "apply_token"
                     write_token = mint_target_token(
                         app_id, private_key, installation_id, repository_id,
                         {"metadata": "read", "contents": "write", "workflows": "write",
                          "issues": "write", "pull_requests": "write"},
                     )
+                    stage = "apply"
                     applied = _execute(
                         apply_request, target_token=write_token, child_token=child_token,
                         gateway_token=gateway_token, app_id=app_id,
@@ -771,12 +812,14 @@ def run() -> int:
                     )
                     disposition = _apply_result_disposition(applied)
                     if disposition in {"updated", "no_change"}:
+                        stage = "lifecycle"
                         lifecycle = _reconcile_applied_pull_request(
                             repository, applied, target_token=write_token, source_commit=source_commit,
                             update_policy=policy,
                         )
                         if lifecycle["outcome"] == "merged":
                             counts["merged"] += 1
+                            stage = "branch_cleanup"
                             cleanup = _request_gateway_branch_cleanup(
                                 consumer, lifecycle, target_token=write_token, gateway_token=gateway_token
                             )
@@ -794,8 +837,13 @@ def run() -> int:
                             counts[disposition] += 1
                     else:
                         counts[disposition] += 1
-                except Exception:
+                        if disposition == "failed":
+                            diagnostic = _rollout_result_diagnostic(applied, repository, "apply_result")
+                            diagnostics[diagnostic] = diagnostics.get(diagnostic, 0) + 1
+                except Exception as error:
                     counts["failed"] += 1
+                    diagnostic = _rollout_exception_diagnostic(error, repository, stage)
+                    diagnostics[diagnostic] = diagnostics.get(diagnostic, 0) + 1
         else:
             if classification.get("consumer_update_required") is True or classification.get("blocked") is True:
                 counts["deferred"] += len(consumers)
