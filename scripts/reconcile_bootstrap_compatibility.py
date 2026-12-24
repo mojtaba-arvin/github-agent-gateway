@@ -918,17 +918,16 @@ def update_test_contract(content: str, newest: dict[str, Any], old_sha: str,
     return updated
 
 def update_queue_test_contract(content: str, old_sha: str, new_sha: str) -> str:
-    variants = (
-        (rf'\"source_commit\":\"{old_sha}\"', rf'\"source_commit\":\"{new_sha}\"'),
-        (f'"source_commit":"{old_sha}"', f'"source_commit":"{new_sha}"'),
-        (f'"source_commit": "{old_sha}"', f'"source_commit": "{new_sha}"'),
+    updated, count = re.subn(
+        r'("source_commit"\s*:\s*")[0-9a-f]{40}(")',
+        rf"\g<1>{new_sha}\g<2>",
+        content,
+        count=1,
     )
-    for old, new in variants:
-        if old in content:
-            return content.replace(old, new, 1)
-    if new_sha in content:
-        return content
-    raise ReconcileError("Cannot update the queue Preview fixture to the new primary source pin")
+    if count == 1 or new_sha in content:
+        return updated if count == 1 else content
+    raise ReconcileError("Cannot locate the queue Preview fixture source pin")
+
 
 def bump_patch(content: str) -> str:
     version = content.strip()
