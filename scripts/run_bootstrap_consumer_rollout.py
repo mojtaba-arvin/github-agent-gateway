@@ -519,7 +519,7 @@ def run() -> int:
         consumers = inventory["enrolled"]
         legacy_candidates = inventory["legacy_migration_candidates"]
         counts = {
-            "eligible": len(consumers), "preview_ready": 0, "updated": 0,
+            "eligible": len(consumers), "policy_opt_out": 0, "policy_restricted": 0, "preview_ready": 0, "updated": 0,
             "no_change": 0, "merged": 0, "auto_merge_enabled": 0,
             "deferred": 0, "failed": 0,
             "branch_cleanup_requested": 0,
@@ -599,6 +599,18 @@ def run() -> int:
             for consumer in consumers:
                 repository_id = consumer["repository_id"]
                 repository = consumer["repository"]
+                policy = consumer.get("update_policy") or DEFAULT_UPDATE_POLICY
+                if policy.get("enabled") is not True:
+                    counts["policy_opt_out"] += 1
+                    continue
+                required_channel = (
+                    "registered_migration"
+                    if classification.get("classification") == "CONSUMER_PROTOCOL_SCHEMA_MIGRATION"
+                    else "compatible"
+                )
+                if required_channel not in policy.get("update_channels", []):
+                    counts["policy_restricted"] += 1
+                    continue
                 try:
                     preview_request = _request(
                         repository, f"bootstrap-rollout-{version}-{repository_id}-preview",
@@ -621,6 +633,10 @@ def run() -> int:
                     preview_data = preview["data"]
                     if preview.get("status") != "ok" or preview_data.get("adoption_status") != "TEMPLATE_UPDATE_READY":
                         counts["deferred"] += 1
+                        reason = preview_data.get("reason") or preview_data.get("error_code") or preview_data.get("adoption_status")
+                        if not isinstance(reason, str) or not re.fullmatch(r"[A-Z0-9_]{2,80}", reason):
+                            reason = "UNCLASSIFIED_PREVIEW"
+                        diagnostics[reason] = diagnostics.get(reason, 0) + 1
                         continue
                     if preview_data.get("no_writes") is not True or preview_data.get("writes_performed") is not False:
                         raise RolloutError("PREVIEW_READ_ONLY_CONTRACT_VIOLATION")
