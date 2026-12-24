@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -11,6 +12,22 @@ from typing import Any
 from .api_contract import BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, BOOTSTRAP_SOURCE_REPOSITORY
 from .bootstrap_github_api_client import GatewayAppGitHubApiClient
 from .task import TaskError
+
+
+def _safe_exception_detail(exc: Exception) -> str:
+    """Return bounded exception context without exposing credentials or raw URLs."""
+    kind = type(exc).__name__
+    message = " ".join(str(exc).split())
+    message = re.sub(r"(?i)bearer\s+\S+", "Bearer [redacted]", message)
+    message = re.sub(
+        r"\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\b",
+        "[redacted]",
+        message,
+    )
+    message = re.sub(r"https?://\S+", "[url]", message)
+    message = re.sub(r"(?:/home/runner|/tmp|/Users)/\S+", "[path]", message)
+    message = message[:160]
+    return f"{kind}: {message}" if message else kind
 
 
 def _git(root: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
@@ -127,7 +144,8 @@ def execute(
                     commit_identity=commit_identity,
                 )
         except Exception as exc:
-            raise TaskError("Bootstrap self-adoption execution failed; inspect the request state before retrying") from exc
+            detail = _safe_exception_detail(exc)
+            raise TaskError(f"Bootstrap self-adoption execution failed ({detail})") from None
         finally:
             _git(engine_root, "worktree", "remove", "--force", str(candidate_root), check=False)
 

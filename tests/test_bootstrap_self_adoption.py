@@ -12,7 +12,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from gateway.api_contract import BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, BOOTSTRAP_SOURCE_REPOSITORY
-from gateway.bootstrap_self_adoption import execute
+from gateway.bootstrap_self_adoption import execute, _safe_exception_detail
 from gateway.task import TaskError
 
 CANDIDATE = "f" * 40
@@ -166,6 +166,25 @@ class BootstrapSelfAdoptionExecutorTests(unittest.TestCase):
             with self.assertRaisesRegex(TaskError, "not a descendant"):
                 execute(self.request("preview"), target_app_token=TOKEN)
         self.assertEqual(self.clients, [])
+
+    def test_self_adoption_failure_reports_bounded_redacted_exception_detail(self):
+        def fail(*_args, **_kwargs):
+            raise ValueError(f"GitHub API returned HTTP 404; Bearer {TOKEN}; https://api.github.com/private/path")
+        self.template_update.create_update_pr = fail
+        with patch("gateway.bootstrap_self_adoption._git", side_effect=self.fake_git):
+            with self.assertRaises(TaskError) as raised:
+                execute(self.request("preview"), target_app_token=TOKEN)
+        self.assertIn("ValueError: GitHub API returned HTTP 404; Bearer [redacted] [url]", str(raised.exception))
+        self.assertNotIn(TOKEN, str(raised.exception))
+        self.assertNotIn("api.github.com", str(raised.exception))
+
+    def test_safe_exception_detail_redacts_credential_shapes(self):
+        detail = _safe_exception_detail(RuntimeError(f"Bearer {TOKEN} github_pat_ABCDEFGHIJKLMNOPQRSTUVWXYZ012345 https://example.invalid/path"))
+        self.assertIn("RuntimeError:", detail)
+        self.assertNotIn(TOKEN, detail)
+        self.assertNotIn("github_pat_", detail)
+        self.assertNotIn("example.invalid", detail)
+        self.assertLessEqual(len(detail), 180)
 
     def test_wrong_repository_is_rejected(self):
         request = self.request("preview")
