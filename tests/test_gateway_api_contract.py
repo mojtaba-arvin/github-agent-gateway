@@ -249,6 +249,7 @@ class GatewayRequestContractTests(unittest.TestCase):
             "workflows": "write",
             "issues": "write",
             "pull_requests": "write",
+            "administration": "read",
             "checks": "read",
         }
         self.assertEqual(required_permissions_for_request(preview), {"contents": "read", "issues": "read", "pull_requests": "read"})
