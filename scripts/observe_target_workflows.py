@@ -980,15 +980,24 @@ def target_unavailable_requires_review(comment: dict[str, Any], now: datetime | 
 
 
 def apply_unavailable_manual_review(token: str, gateway_repository: str, issue: dict[str, Any]) -> str:
+    """Finalize the Gateway dispatch receipt when the target run cannot be observed.
+
+    The target run's availability is not a reason to leave a Gateway Issue open.
+    Preserve an audit label, remove the observer index, and never replay the dispatch.
+    """
     number = issue.get("number")
     if type(number) is not int or number <= 0:
         raise ValueError("target lifecycle Issue number is invalid")
     owner, name = gateway_repository.split("/", 1)
-    ensure_issue_label(token, owner, name, "gateway-manual-review", "d93f0b",
-                       "Gateway lifecycle record requires operator review; automatic replay is disabled.")
-    add_issue_label(token, owner, name, number, "gateway-manual-review")
+    ensure_issue_label(
+        token, owner, name, "gateway-target-unavailable", "b60205",
+        "Target workflow run could not be observed; Gateway dispatch receipt is finalized. Target follow-up is target-owned; no automatic replay.",
+    )
+    add_issue_label(token, owner, name, number, "gateway-target-unavailable")
+    close_issue_completed(token, owner, name, number)
     remove_issue_label(token, owner, name, number, "gateway-target-run")
-    return "manual_review"
+    remove_issue_label(token, owner, name, number, "gateway-manual-review")
+    return "closed_unavailable"
 
 
 def update_gateway_result_target_outcome(token: str, gateway_repository: str, issue_number: int, record: dict[str, Any], status: str, conclusion: str | None) -> None:
