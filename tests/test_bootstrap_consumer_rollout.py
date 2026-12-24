@@ -266,6 +266,34 @@ class BootstrapConsumerRolloutTests(unittest.TestCase):
         )
 
 
+    def test_reconciler_accepts_exact_legacy_adoption_tracking_marker(self):
+        source = "b" * 40
+        pull = {
+            "number": 12, "state": "open", "merged": False, "draft": False,
+            "node_id": "PR_node", "mergeable": True, "mergeable_state": "clean",
+            "body": "Closes #31",
+            "head": {"sha": "a" * 40, "ref": "chore/issue-31", "repo": {"full_name": "owner/legacy"}},
+            "base": {"ref": "main", "repo": {"full_name": "owner/legacy"}},
+        }
+        issue = {
+            "number": 31, "state": "open",
+            "body": f"Machine correlation marker: bootstrap-adoption-source:{source}:destination:{'c' * 40}:profile:standard-agent",
+        }
+        with patch.object(rollout, "_api_request", side_effect=[pull, issue]) as api:
+            result = rollout._reconcile_applied_pull_request(
+                "owner/legacy",
+                {"status": "ok", "data": {
+                    "pull_request_number": 12,
+                    "head_sha": "a" * 40,
+                    "apply_result": {"issue_number": 31},
+                }},
+                target_token="token",
+                source_commit=source,
+                update_policy={"enabled": True, "auto_merge": "never"},
+            )
+        self.assertEqual(result["outcome"], "pull_request_ready")
+        self.assertEqual(api.call_count, 2)
+
     def test_reconciler_enables_native_auto_merge_only_when_repository_policy_allows_it(self):
         pull = {
             "number": 12, "state": "open", "merged": False, "draft": False,
