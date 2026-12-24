@@ -590,6 +590,34 @@ class ExactTerminalReconciliationTests(unittest.TestCase):
         self.assertEqual(decision["close_reason"], "completed")
         self.assertEqual(decision["evidence"]["exact_run_inventory"].split(":")[0], "51438726286")
 
+    def test_resolution_notice_retains_terminal_mutation_evidence(self):
+        record = {
+            "request_id": "dispatch-1",
+            "request_digest": "a" * 64,
+            "repository": "mojtaba-arvin/ghif",
+            "operation": "workflow.dispatch",
+            "terminal_result_run": "https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/99",
+        }
+        result = {
+            "status": "RESULT_UNCONFIRMED",
+            "payload": {
+                "operation": "workflow.dispatch",
+                "mutation_evidence": [{"method": "POST", "accepted": True, "path": "/actions/workflows/check.yml/dispatches"}],
+            },
+        }
+        diagnosis = {
+            "status": "resolved",
+            "evidence": {"exact_run_inventory": "99:34:check.yml:completed:success"},
+        }
+        notice = build_reconciliation_notice(
+            14359, record, "mojtaba-arvin", "2026-12-24T05:00:00Z",
+            result=result, diagnosis=diagnosis,
+        )
+        self.assertEqual(notice["evidence"]["mutation_count"], 1)
+        self.assertEqual(len(notice["evidence"]["mutation_evidence_sha256"]), 64)
+        self.assertTrue(notice["evidence_complete"])
+        self.assertEqual(notice["missing_evidence"], [])
+
     def test_workflow_dispatch_run_identity_mismatch_stays_unresolved(self):
         repository = "mojtaba-arvin/ghif"
         request_id = "request-123"
