@@ -297,7 +297,12 @@ def main() -> int:
         encoded = json.dumps(result, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
         output = os.environ.get("GITHUB_OUTPUT")
         if output:
+            matrix = result["enrolled"] + result["legacy_migration_candidates"]
+            matrix_json = json.dumps(matrix, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+            if len(matrix_json.encode("utf-8")) > 800_000:
+                raise DiscoveryError("public consumer matrix exceeds the bounded workflow-output limit")
             with open(output, "a", encoding="utf-8") as handle:
+                handle.write("consumer_matrix=" + matrix_json + "\n")
                 handle.write("eligible_count=" + str(len(result["enrolled"])) + "\n")
                 handle.write("legacy_count=" + str(len(result["legacy_migration_candidates"])) + "\n")
         summary = os.environ.get("GITHUB_STEP_SUMMARY")
