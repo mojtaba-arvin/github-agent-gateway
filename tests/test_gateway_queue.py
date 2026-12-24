@@ -2504,7 +2504,7 @@ class PreviewOnlyQueueMarkerConflictTests(unittest.TestCase):
             with_apply, [], request, digest, "mojtaba-arvin/github-agent-gateway"
         ))
         self.assertIsNone(resolve_preview_only_queue_marker_conflict(
-            markers, [{"body": "gateway-result:v1\\nRequest: preview-conflict-request\\nStatus: failed"}],
+            markers, [{"body": "gateway-result:v1\nRequest: preview-conflict-request\nStatus: failed"}],
             request, digest, "mojtaba-arvin/github-agent-gateway"
         ))
 
