@@ -24,7 +24,7 @@ When the target is an Enterprise Organization that supports branch-name metadata
 - Repository Administration: write
 - Checks: read
 - Pull requests: read
-- Metadata: read
+- Metadata: read (automatically included by GitHub App installation tokens)
 
 Gateway creates or idempotently verifies `canonical-branch-naming` with:
 
