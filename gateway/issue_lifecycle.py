@@ -30,7 +30,9 @@ def close_reason_for_result(status: object, result: object = None) -> str | None
     and unknown statuses remain open. The sole error-status exception is a GH-021 Bootstrap
     Preview that explicitly proves it performed no writes and reached a
     terminal BLOCKED or non-retryable Preview-failure outcome. Closing that
-    request tracker does not mean the target adoption succeeded.
+    request tracker does not mean the target adoption succeeded. A GH-021
+    self-adoption Preview with an explicit nested no-write result is also a
+    terminal Preview operation, not evidence that adoption succeeded.
     """
     if not isinstance(status, str):
         return None
@@ -53,6 +55,26 @@ def close_reason_for_result(status: object, result: object = None) -> str | None
     if status != "error" or not isinstance(result, dict):
         return None
     data = result.get("data")
+    if (
+        isinstance(data, dict)
+        and result.get("capability_id") == "GH-021"
+        and result.get("operation") == "bootstrap.self_adoption"
+    ):
+        preview = data.get("result")
+        mutation_evidence = result.get("mutation_evidence", data.get("mutation_evidence", []))
+        if (
+            isinstance(preview, dict)
+            and preview.get("status") in {"BLOCKED", "PREVIEW_FAILED"}
+            and preview.get("no_writes") is True
+            and preview.get("writes_performed") is False
+            and preview.get("operations") == []
+            and preview.get("changed_paths") == []
+            and (preview.get("status") != "PREVIEW_FAILED" or preview.get("retryable") is False)
+            and mutation_evidence == []
+        ):
+            # A read-only self-adoption Preview has completed even when its
+            # result is BLOCKED. This closes only the Gateway Preview receipt.
+            return "completed"
     if isinstance(data, dict):
         errors = data.get("errors")
         if isinstance(errors, list):

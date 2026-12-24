@@ -270,6 +270,38 @@ class IssueLifecyclePolicyTests(unittest.TestCase):
         }
         self.assertEqual(close_reason_for_result("error", result), "completed")
 
+    def test_terminal_self_adoption_preview_blocked_with_no_writes_closes_only_preview_request(self):
+        result = {
+            "capability_id": "GH-021",
+            "operation": "bootstrap.self_adoption",
+            "status": "error",
+            "data": {
+                "result": {
+                    "status": "BLOCKED",
+                    "no_writes": True,
+                    "writes_performed": False,
+                    "operations": [],
+                    "changed_paths": [],
+                },
+            },
+            "mutation_evidence": [],
+        }
+        self.assertEqual(close_reason_for_result("error", result), "completed")
+
+        unsafe_variants = (
+            {"data": {**result["data"], "result": {**result["data"]["result"], "no_writes": False}}},
+            {"data": {**result["data"], "result": {**result["data"]["result"], "writes_performed": True}}},
+            {"data": {**result["data"], "result": {**result["data"]["result"], "operations": [{"kind": "write"}]}}},
+            {"data": {**result["data"], "result": {**result["data"]["result"], "changed_paths": ["README.md"]}}},
+            {"mutation_evidence": [{"accepted": True}]},
+            {"data": {**result["data"], "result": {**result["data"]["result"], "status": "PREVIEW_FAILED", "retryable": True}}},
+            {"operation": "bootstrap.adoption"},
+            {"capability_id": "GH-020"},
+        )
+        for mutation in unsafe_variants:
+            with self.subTest(mutation=mutation):
+                self.assertIsNone(close_reason_for_result("error", {**result, **mutation}))
+
     def test_stale_destination_apply_with_verified_no_write_is_terminal_not_planned(self):
         result = {
             "capability_id": "GH-021",
