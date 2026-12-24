@@ -275,6 +275,27 @@ jobs:
               raise SystemExit("target repository does not match workflow concurrency scope")
           PY
 
+      - name: Select the immutable Bootstrap engine checkout revision
+        id: bootstrap-source-ref
+        if: steps.validate-request.outputs.source_commit != ''
+        env:
+          OPERATION: ${{ steps.validate-request.outputs.operation }}
+          REQUEST_SOURCE_COMMIT: ${{ steps.validate-request.outputs.source_commit }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import os
+          import re
+          from gateway.api_contract import BOOTSTRAP_SELF_ADOPTION_ENGINE_COMMIT
+          operation = os.environ["OPERATION"]
+          request_source = os.environ["REQUEST_SOURCE_COMMIT"]
+          ref = BOOTSTRAP_SELF_ADOPTION_ENGINE_COMMIT if operation == "bootstrap.self_adoption" else request_source
+          if not re.fullmatch(r"[0-9a-f]{40}", ref):
+              raise SystemExit("selected Bootstrap checkout revision is not a full immutable SHA")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write(f"ref={ref}\n")
+          PY
+
       - name: Reject duplicate request IDs and completed replays
         id: duplicate-validation
         if: steps.validate-request.outcome == 'success'
@@ -543,12 +564,12 @@ jobs:
           fi
           printf 'Verified target installation ID: %s\n' "$parent_installation_id"
 
-      - name: Check out the exact public Bootstrap source commit
+      - name: Check out the exact public Bootstrap engine/source commit
         if: steps.app-token.outcome == 'success' && steps.validate-request.outputs.source_commit != ''
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: mojtaba-arvin/github-repository-bootstrap
-          ref: ${{ steps.validate-request.outputs.source_commit }}
+          ref: ${{ steps.bootstrap-source-ref.outputs.ref }}
           path: bootstrap-source
           fetch-depth: 0
           persist-credentials: false
