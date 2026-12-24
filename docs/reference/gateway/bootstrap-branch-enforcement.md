@@ -19,12 +19,7 @@ The policy is pinned to Bootstrap v1.0.5 source commit `7851d6633de8749b8567cd02
 
 **Pre-create enforcement**
 
-When the target is an Enterprise Organization that supports branch-name metadata Rulesets, Gateway mints a separate, short-lived, target-scoped App token only after the exact-head PR gate succeeds. That token has only:
-
-- Repository Administration: write
-- Checks: read
-- Pull requests: read
-- Metadata: read (automatically included by GitHub App installation tokens)
+When the target is an Enterprise Organization that supports branch-name metadata Rulesets, Gateway mints a separate, short-lived, target-scoped App token only after the exact-head PR gate succeeds. That token explicitly requests only Repository Administration: write; GitHub automatically includes Metadata: read. The preflight token retains the Checks and Pull requests read permissions needed to verify the exact-head PR gate; those permissions are not added to the Ruleset token.
 
 Gateway creates or idempotently verifies `canonical-branch-naming` with:
 
