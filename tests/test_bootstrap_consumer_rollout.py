@@ -135,6 +135,70 @@ class BootstrapConsumerRolloutTests(unittest.TestCase):
             "issues": "write", "pull_requests": "write",
         })
 
+    def test_legacy_apply_result_normalizes_verified_pr_head_and_tracking_issue(self):
+        applied = {"status": "ok", "data": {
+            "adoption_status": "PULL_REQUEST_CREATED",
+            "read_back_verified": True,
+            "apply_result": {
+                "issue_number": 31,
+                "pull_request_number": 32,
+                "head_sha": "a" * 40,
+            },
+        }}
+        self.assertEqual(rollout._legacy_lifecycle_payload(applied), {
+            "status": "ok",
+            "data": {
+                "pull_request_number": 32,
+                "head_sha": "a" * 40,
+                "apply_result": {"issue_number": 31},
+            },
+        })
+
+    def test_legacy_lifecycle_payload_rejects_partial_or_missing_bindings(self):
+        cases = [
+            {"status": "partial", "data": {"read_back_verified": False, "apply_result": {}}},
+            {"status": "ok", "data": {"read_back_verified": False, "apply_result": {}}},
+            {"status": "ok", "data": {
+                "read_back_verified": True,
+                "apply_result": {"pull_request_number": 32, "head_sha": "a" * 40},
+            }},
+            {"status": "ok", "data": {
+                "read_back_verified": True,
+                "apply_result": {"issue_number": 31, "pull_request_number": 32, "head_sha": "bad"},
+            }},
+        ]
+        for applied in cases:
+            with self.subTest(applied=applied):
+                self.assertIsNone(rollout._legacy_lifecycle_payload(applied))
+
+    def test_reconciler_accepts_exact_legacy_adoption_tracking_marker(self):
+        source = "b" * 40
+        pull = {
+            "number": 12, "state": "open", "merged": False, "draft": False,
+            "node_id": "PR_node", "mergeable": True, "mergeable_state": "clean",
+            "body": "Closes #31",
+            "head": {"sha": "a" * 40, "ref": "chore/issue-31", "repo": {"full_name": "owner/legacy"}},
+            "base": {"ref": "main", "repo": {"full_name": "owner/legacy"}},
+        }
+        issue = {
+            "number": 31, "state": "open",
+            "body": f"Machine correlation marker: bootstrap-adoption-source:{source}:destination:{'c' * 40}:profile:standard-agent",
+        }
+        with patch.object(rollout, "_api_request", side_effect=[pull, issue]) as api:
+            result = rollout._reconcile_applied_pull_request(
+                "owner/legacy",
+                {"status": "ok", "data": {
+                    "pull_request_number": 12,
+                    "head_sha": "a" * 40,
+                    "apply_result": {"issue_number": 31},
+                }},
+                target_token="token",
+                source_commit=source,
+                update_policy={"enabled": True, "auto_merge": "never"},
+            )
+        self.assertEqual(result["outcome"], "pull_request_ready")
+        self.assertEqual(api.call_count, 2)
+
     def test_legacy_apply_counts_only_verified_pull_request_readback(self):
         created = {"status": "ok", "data": {
             "adoption_status": "PULL_REQUEST_CREATED",
