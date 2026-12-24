@@ -699,8 +699,20 @@ def _get_inventory(repo: str, github_token: str, app_token: str, record: dict[st
     merged_prs_by_sha, proof_rate, proof_query_count = _merged_pr_proofs(app_token, owner, name, record["refs"])
     if proof_rate:
         rate = proof_rate
+    fallback_refs = []
+    for entry in record["refs"]:
+        if entry.get("disposition") != "DELETE":
+            continue
+        exact = any(
+            (pr.get("merged_at") or pr.get("mergedAt"))
+            and ((pr.get("base") or {}).get("ref") or pr.get("baseRefName")) == record["default_branch"]
+            and ((pr.get("head") or {}).get("sha") or pr.get("headRefOid")) == entry["expected_sha"]
+            for pr in merged_prs_by_sha.get(entry["expected_sha"], [])
+        )
+        if not exact:
+            fallback_refs.append(entry)
     replacement_tree_proofs = _replacement_tree_proofs(
-        app_token, repo, record["refs"], graph["default_branch"]["sha"]
+        app_token, repo, fallback_refs, graph["default_branch"]["sha"]
     )
     ruleset_summaries = _paginated(
         app_token, f"repos/{repo}/rulesets?includes_parents=true&per_page=100"
