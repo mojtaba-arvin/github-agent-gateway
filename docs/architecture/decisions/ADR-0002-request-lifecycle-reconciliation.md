@@ -45,12 +45,12 @@ A result comment on another Issue, a different request ID, or a request whose bo
 | `ok` | `completed` | Never |
 | `error` / `failed` with an authenticated GH-021 Preview result proving `template_update_mode=preview`, `no_writes=true`, and `writes_performed=false`, with `adoption_status=BLOCKED` or a non-retryable `TEMPLATE_UPDATE_PREVIEW_FAILED` | `failed` queue outcome; close only the request tracker as `completed` after result publication | Never |
 | Other `error` or `failed` | `failed` | Never |
-| `dispatched` | `completed` | Never; target execution has a separate lifecycle and does not inherit Gateway success |
+| `dispatched` | `completed` and close the Gateway request Issue after result publication/reconciliation | Never; target execution has a separate lifecycle and is not part of Gateway completion |
 | `dispatched_unmatched` or `already_dispatched` | `manual_review` | Never; exact target run correlation is missing or ambiguous |
 | `partial` | `manual_review` | Never |
 | Conflicting terminal result comments | `manual_review` | Never |
 
-The queue records the Apply status, result comment ID/URL, workflow run URL, and publication timestamp. A terminal result is not rewritten into success merely because the enclosing GitHub Actions run completed successfully. A `dispatched` result means only that a target run was accepted and uniquely correlated; it is not target workflow success.
+The queue records the Apply status, result comment ID/URL, workflow run URL, and publication timestamp. A terminal result is not rewritten into success merely because the enclosing GitHub Actions run completed successfully. A `dispatched` result means only that a target run was accepted and uniquely correlated. That exact correlation completes Gateway delivery and closes the Gateway request Issue; it makes no claim about target workflow success. Target run status/conclusion, target PR/Issue state, tests, and product acceptance never delay or reopen the Gateway request Issue.
 
 ### 4. Bind every dispatch lease to its exact queue workflow run
 
