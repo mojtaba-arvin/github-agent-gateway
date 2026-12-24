@@ -160,12 +160,12 @@ Use only when the destination does not contain a valid Bootstrap manifest. The i
 3. Apply only with the exact source, profile, Preview destination base, Preview plan digest, and a new unique idempotency key. Required Apply scopes are Contents:write, Workflows:write, Issues:write, and Pull requests:write.
 4. If destination preflight reports unsupported Issue-title policy, disabled Issues, path drift, package closure errors, or another conflict, do not bypass it or write directly. Preserve the target and stop before mutation.
 
-### Canonical self-adoption — Bootstrap dev39
+### Canonical self-adoption — Bootstrap v0.3.0
 
-Use only for `mojtaba-arvin/github-repository-bootstrap`. The source is the immutable v0.1.0-dev.39 Release commit `f86f6faaf069fbe7cd93a09f551dd294aa63e5cb`; it is not the legacy dev19 initial-adoption source or the dev39 Template Update source.
+Use only for `mojtaba-arvin/github-repository-bootstrap`. The approved immutable source and self-adoption engine commit is the Bootstrap v0.3.0 Release commit `1eefd7daca9214dc1599807ba7b4048c9aa5fc3c`. The earlier dev39 source `f86f6faaf069fbe7cd93a09f551dd294aa63e5cb` is historical evidence only and is not the current source for new self-adoption requests.
 
-1. Preview with `bootstrap.self_adoption`, `operation: "preview"`, the exact dev39 `source_commit`, and a distinct immutable `candidate_commit` descended from that release and created after its publication.
-2. Continue only on `READY`, `no_writes=true`, and a manifest-only plan for `bootstrap-manifest.json`.
+1. Preview with `bootstrap.self_adoption`, `operation: "preview"`, the exact v0.3.0 `source_commit`, and a distinct immutable `candidate_commit` descended from v0.3.0 and created after its publication.
+2. Continue only on `READY`, `no_writes=true`, and a manifest-only plan for `bootstrap-manifest.json`; the selected latest prior immutable release must equal the approved v0.3.0 source.
 3. Apply with the exact Preview source, candidate, destination base, plan digest, and a new unique idempotency key. The executor revalidates release ancestry and the exact destination snapshot, uses trusted-actor commit identity, and creates a reviewable manifest-only PR; it never writes the default branch. The operation-specific Apply scopes are Contents:write and Pull requests:write.
 
 ### Existing-adopter Template Update

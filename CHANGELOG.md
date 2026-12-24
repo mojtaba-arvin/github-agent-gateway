@@ -7,6 +7,15 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ## [Unreleased]
 
+## [0.3.9] - 2026-12-24
+
+### Fixed
+- Align GH-021 self-adoption engine, request schema, and latest immutable Bootstrap release source to v0.3.0; reject the stale dev39 source for new self-adoption previews.
+
+### Compatibility
+- Preserve dev39 as historical evidence only. New self-adoption Preview and Apply requests are bound to the exact v0.3.0 source and candidate ancestry; existing-adopter Template Update remains independently pinned.
+
+
 ## [0.3.8] - 2026-12-24
 
 ### Fixed

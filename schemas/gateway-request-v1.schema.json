@@ -669,9 +669,9 @@
                     "const": "preview"
                   },
                   "source_commit": {
-                    "const": "f86f6faaf069fbe7cd93a09f551dd294aa63e5cb",
-                    "description": "Exact immutable Bootstrap source SHA for the self-adoption workflow; this pin is independent from the GH-021 Template Update source catalog.",
-                    "default": "f86f6faaf069fbe7cd93a09f551dd294aa63e5cb"
+                    "const": "1eefd7daca9214dc1599807ba7b4048c9aa5fc3c",
+                    "description": "Exact immutable Bootstrap v0.3.0 release SHA used by the self-adoption engine and selected as the latest published source release.",
+                    "default": "1eefd7daca9214dc1599807ba7b4048c9aa5fc3c"
                   },
                   "candidate_commit": {
                     "type": "string",
@@ -699,9 +699,9 @@
                     "const": "apply"
                   },
                   "source_commit": {
-                    "const": "f86f6faaf069fbe7cd93a09f551dd294aa63e5cb",
-                    "description": "Exact immutable Bootstrap source SHA for the self-adoption workflow; this pin is independent from the GH-021 Template Update source catalog.",
-                    "default": "f86f6faaf069fbe7cd93a09f551dd294aa63e5cb"
+                    "const": "1eefd7daca9214dc1599807ba7b4048c9aa5fc3c",
+                    "description": "Exact immutable Bootstrap v0.3.0 release SHA used by the self-adoption engine and selected as the latest published source release.",
+                    "default": "1eefd7daca9214dc1599807ba7b4048c9aa5fc3c"
                   },
                   "candidate_commit": {
                     "type": "string",
