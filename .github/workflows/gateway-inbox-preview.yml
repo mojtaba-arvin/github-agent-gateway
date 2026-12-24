@@ -328,7 +328,7 @@ jobs:
           echo "Rejected request redacted; Gateway run cleanup queued."
 
       - name: Report rejected request without echoing its contents
-        if: failure() && steps.target-visibility.outputs.private_target != 'true'
+        if: failure() && steps.target-visibility.outputs.private_target != 'true' && steps.enqueue.outputs.queued != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           ISSUE_NUMBER: ${{ github.event.issue.number }}
@@ -336,7 +336,7 @@ jobs:
           REQUEST_DIGEST: ${{ steps.request.outputs.request_digest || '' }}
           TARGET_REPOSITORY: ${{ steps.request.outputs.repository || '' }}
           OPERATION: ${{ steps.request.outputs.operation || '' }}
-          ERROR_STAGE: ${{ steps.contract.outputs.error_stage || steps.request.outputs.error_stage || steps.duplicate-validation.outputs.error_stage || 'request_validation' }}
+          ERROR_STAGE: ${{ steps.contract.outputs.error_stage || steps.request.outputs.error_stage || steps.duplicate-validation.outputs.error_stage || 'admission' }}
           ERROR_FIELD: ${{ steps.contract.outputs.error_field || steps.request.outputs.error_field || steps.duplicate-validation.outputs.error_field || '' }}
           ERROR_CODE: ${{ steps.contract.outputs.error_code || steps.request.outputs.error_code || steps.duplicate-validation.outputs.error_code || 'REQUEST_REJECTED' }}
           ERROR_MESSAGE: ${{ steps.contract.outputs.error_message || steps.request.outputs.error_message || steps.duplicate-validation.outputs.error_message || 'Request validation or target eligibility failed.' }}
