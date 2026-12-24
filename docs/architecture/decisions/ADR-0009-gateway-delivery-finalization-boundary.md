@@ -17,7 +17,8 @@ Gateway request Issues had been left open while a dispatched target workflow was
 4. A `dispatched` result is terminal Gateway success only when the exact target run is uniquely correlated to the request identity, target repository, workflow ID/path, requested ref, and run ID. Publish/reconcile the result and close the Gateway request Issue as `completed` without waiting for target workflow completion.
 5. The target run's queued/in-progress/success/failure/cancelled/unavailable state may be recorded separately, but must never delay or reopen the Gateway request Issue.
 6. Missing or mismatched dispatch identity remains unresolved and enters bounded, read-only Gateway reconciliation. Never blindly redispatch an ambiguous mutation.
-7. `gateway-reconciliation-required` is reserved for uncertainty in Gateway-owned admission, mutation, dispatch, exact correlation, or result publication. It is not a target task backlog label.
+7. A GH-021 self-adoption Preview that returns a terminal `BLOCKED` result with explicit `no_writes=true`, `writes_performed=false`, empty operations/changed paths, and zero mutation evidence is a completed Preview request. This does not claim that adoption succeeded.
+8. `gateway-reconciliation-required` is reserved for uncertainty in Gateway-owned admission, mutation, dispatch, exact correlation, or result publication. It is not a target task backlog label.
 
 ## State ownership
 
