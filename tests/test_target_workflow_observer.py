@@ -499,7 +499,7 @@ class TargetTrackerIssueLifecycleTests(unittest.TestCase):
         self.assertLess(calls.index(label_call), calls.index(close_call))
         self.assertLess(calls.index(close_call), calls.index(remove_call))
 
-    def test_unavailable_target_requires_review_after_one_hour(self):
+    def test_unavailable_target_requires_finalization_after_one_hour(self):
         from datetime import datetime, timezone
         now = datetime(2026, 12, 11, 12, 0, tzinfo=timezone.utc)
         self.assertFalse(observer.target_unavailable_requires_finalization(
