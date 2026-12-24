@@ -306,7 +306,8 @@ def inspect_bootstrap_archive(payload: bytes, version: str) -> dict[str, Any]:
                 if info.is_dir():
                     continue
                 mode = info.external_attr >> 16
-                if mode and (stat.S_ISLNK(mode) or not stat.S_ISREG(mode)):
+                file_type = stat.S_IFMT(mode)
+                if file_type not in {0, stat.S_IFREG}:
                     raise ReconcileError("Bootstrap archive contains a non-regular file")
                 if info.file_size < 0 or info.file_size > 20_000_000:
                     raise ReconcileError("Bootstrap archive member exceeds the size safety limit")
