@@ -230,7 +230,7 @@ jobs:
             issue_number="${issue_url##*/}"
             issue_state="OPEN"
           fi
-          branch="chore/issue-${issue_number}-gateway-self-pin-${version_slug}"
+          branch="chore/issue-${issue_number}"
           cd .gateway-release-tools
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
