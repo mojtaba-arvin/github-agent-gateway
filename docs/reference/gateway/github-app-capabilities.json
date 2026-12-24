@@ -2350,7 +2350,7 @@
             "order": "Verify the initiating human's effective repository admin permission before initialization writes; after the initialization PR exists, require its exact head SHA and trusted GitHub Actions PR gate to complete successfully before enforcement verification.",
             "enterprise_organization": {
               "mode": "RULESET",
-              "behavior": "Mint a separate target-scoped Gateway App token only after exact-head PR gate success, with Administration:write, Checks:read, Pull requests:read, and metadata read. Create or idempotently verify an active all-branches canonical-branch-naming Ruleset with no bypass actors; read back the full Ruleset before success."
+              "behavior": "Mint a separate target-scoped Gateway App token only after exact-head PR gate success, explicitly requesting only Administration:write; GitHub automatically includes Metadata:read. Keep Checks:read and Pull requests:read on the preflight token only. Create or idempotently verify an active all-branches canonical-branch-naming Ruleset with no bypass actors; read back the full Ruleset before success."
             },
             "personal_or_non_enterprise": {
               "mode": "POST_CREATE_CLEANUP",
