@@ -445,6 +445,34 @@ class QueueReconciliationIntegrationTests(unittest.TestCase):
         request = urlopen.call_args.args[0]
         self.assertNotIn("Authorization", request.headers)
 
+    def test_public_target_reader_uses_only_the_matching_target_scoped_token(self):
+        from scripts.process_gateway_queue import read_public_target
+        class FakeResponse:
+            status = 200
+            def __enter__(self):
+                return self
+            def __exit__(self, *_args):
+                return False
+            def geturl(self):
+                return "https://api.github.com/repos/mojtaba-arvin/ghif/actions/runs/99"
+            def read(self, _limit):
+                return b'{"id":99}'
+        with patch.dict(os.environ, {
+            "GATEWAY_TARGET_READ_TOKEN": "scoped-token",
+            "GATEWAY_TARGET_READ_REPOSITORIES": "mojtaba-arvin/ghif,mojtaba-arvin/github-agent-gateway",
+        }, clear=False), patch(
+            "scripts.process_gateway_queue.urllib.request.urlopen"
+        ) as urlopen:
+            urlopen.return_value.__enter__.return_value = FakeResponse()
+            status, body = read_public_target(
+                "mojtaba-arvin/ghif",
+                "/repos/mojtaba-arvin/ghif/actions/runs/99",
+            )
+            self.assertEqual(status, 200)
+            self.assertEqual(body, {"id": 99})
+            request = urlopen.call_args.args[0]
+            self.assertEqual(request.get_header("Authorization"), "Bearer scoped-token")
+
     def test_terminal_record_retains_unconfirmed_payload_and_typed_reason(self):
         from scripts.process_gateway_queue import terminal_record
         import json
