@@ -1192,7 +1192,20 @@ def parse_result(body:str)->dict[str,Any]|None:
     if fields.get("Retryable"):
         parsed["retryable"]=fields["Retryable"].strip().lower()=="true"
     payload = extract_result_json(body)
-    if isinstance(payload, dict) and payload:
+    if not isinstance(payload, dict):
+        payload = {}
+    mutation_match = re.search(r"(?m)^Mutation evidence:\s*(\[.*\])\s*$", body)
+    if mutation_match:
+        try:
+            mutation_evidence = json.loads(mutation_match.group(1))
+        except (TypeError, ValueError):
+            mutation_evidence = None
+        if (
+            isinstance(mutation_evidence, list)
+            and all(isinstance(item, dict) for item in mutation_evidence)
+        ):
+            payload.setdefault("mutation_evidence", mutation_evidence)
+    if payload:
         parsed["payload"] = payload
     return parsed
 
