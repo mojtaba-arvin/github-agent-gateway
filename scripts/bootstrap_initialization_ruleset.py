@@ -205,6 +205,7 @@ def apply() -> int:
             "status": "partial" if pending else "error",
             "data": {
                 "adoption_status": "INITIALIZATION_PR_GATE_PENDING" if pending else "BLOCKED_INITIALIZATION_PR_GATE",
+                "enforcement_mode": os.environ.get("ENFORCEMENT_MODE", "UNKNOWN"),
                 "reason": reason,
                 "ruleset_name": "canonical-branch-naming",
                 "writes_performed": False,
@@ -285,6 +286,7 @@ def apply() -> int:
             "status": "error",
             "data": {
                 "adoption_status": "BLOCKED_RULESET_APPLY_EXECUTION",
+                "enforcement_mode": enforcement_mode,
                 "reason": " ".join(str(exc).split())[:300],
                 "ruleset_name": "canonical-branch-naming",
                 "writes_performed": False,
