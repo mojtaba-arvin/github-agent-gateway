@@ -38,7 +38,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
-        run: python scripts/reconcile_bootstrap_post_merge_audit.py discover
+        run: python -m scripts.reconcile_bootstrap_post_merge_audit discover
 
   audit:
     needs: discover
@@ -90,4 +90,4 @@ jobs:
           TARGET_TOKEN: ${{ steps.admin-token.outputs.token || steps.actions-token.outputs.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           SOURCE_ISSUE_NUMBER: ${{ matrix.source_issue_number }}
-        run: python scripts/reconcile_bootstrap_post_merge_audit.py reconcile
+        run: python -m scripts.reconcile_bootstrap_post_merge_audit reconcile
