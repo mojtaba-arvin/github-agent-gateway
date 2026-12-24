@@ -991,7 +991,7 @@ def should_load_issue_comments(issue:dict[str,Any],scan_mode:str)->bool:
 def targeted_reconciliation_issue(token:str,owner:str,name:str,issue_number:str)->dict[str,Any]|None:
     if not isinstance(issue_number,str) or not issue_number.isdigit() or int(issue_number)<=0:
         raise ValueError("targeted reconciliation issue number is invalid")
-    candidate=api(token,"GET",f"/repos/{owner}/{name}/issues/{int(issue_number)}")
+    candidate,_headers=api(token,"GET",f"/repos/{owner}/{name}/issues/{int(issue_number)}")
     if not isinstance(candidate,dict) or not is_gateway_request_issue(candidate):
         return None
     labels={item.get("name") for item in (candidate.get("labels") or []) if isinstance(item,dict)}
@@ -2115,10 +2115,11 @@ def main()->int:
         if issue_number:
             if not issue_number.isdigit() or int(issue_number)<=0:
                 raise ValueError("manual-review issue number is invalid")
-            candidate=api(token,"GET",f"/repos/{owner}/{name}/issues/{int(issue_number)}")
-            labels={item.get("name") for item in (candidate.get("labels") or []) if isinstance(item,dict)}
-            if has_reconciliation_label(labels) and "gateway-request" not in labels:
-                review_issues=[candidate]
+            candidate,_headers=api(token,"GET",f"/repos/{owner}/{name}/issues/{int(issue_number)}")
+            if isinstance(candidate,dict):
+                labels={item.get("name") for item in (candidate.get("labels") or []) if isinstance(item,dict)}
+                if has_reconciliation_label(labels) and "gateway-request" not in labels:
+                    review_issues=[candidate]
         else:
             review_state="open" if scan_mode=="manual_review" else "all"
             review_issues=[]

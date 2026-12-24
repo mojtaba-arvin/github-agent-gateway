@@ -5,7 +5,7 @@ import hashlib, json, tempfile, unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 from pathlib import Path
-from scripts.process_gateway_queue import QueueAPIError, handle_queue_api_error, parse_marker, render, epoch, validation_environment, is_gateway_request_issue, next_page_path, parse_result, matching_results, terminal_record, lease_run_action, is_exact_queue_run, parse_actions_run_id, MAX_BATCH, queue_batch_slot_disposition, lease_minutes_for_parallel_batch, admitted_gateway_revision, reserve_target_repository, idempotency_scope_for_request, dispatch_is_authorized, queue_attempt_state, validate_batch_authorization, quarantine_request, finalize_duplicate_request, manual_review_report, METRICS, api, index_manual_review, comment_scan_group, targeted_reconciliation_issue, graphql_comment_batch, load_issue_comments, close_terminal_issue, is_serialized_inbox_self_dispatch, orphan_inbox_diagnosis, correlated_preview_run, render_inbox_diagnosis, workflow_run_pages, queue_continuation_decision, next_scheduled_queue_scan, queue_lag_warning, queue_lag_summary_lines, write_queue_step_summary, queue_decision_record, runner_state_snapshot, queue_workflow_state, classify_queued_workflow_run, verified_result_comments_for_record, is_exact_apply_run, is_exact_legacy_apply_run, is_exact_preview_run, payload_targets_repository, recovery_dispatch_action, requeue_failed_dispatch, inspect_preview_run, inspect_legacy_apply_run, is_exact_legacy_recovery_apply_run, legacy_gh022_payload_matches, merge_queue_marker_history, restore_retry_admission_record, reconcile_terminal_result_after_marker_conflict, should_load_issue_comments, bounded_pages, request_identity_mismatch_fields, MAX_RECOVERY_RECONCILE_PAGES, MAX_RECOVERY_RECONCILE_ISSUES, MAX_RECOVERY_DISPATCHING_RECORDS, MAX_TERMINAL_RECOVERY_PAGES, MAX_TERMINAL_RECOVERY_ISSUES
+from scripts.process_gateway_queue import QueueAPIError, handle_queue_api_error, parse_marker, render, epoch, validation_environment, is_gateway_request_issue, next_page_path, parse_result, matching_results, terminal_record, lease_run_action, is_exact_queue_run, parse_actions_run_id, MAX_BATCH, queue_batch_slot_disposition, lease_minutes_for_parallel_batch, admitted_gateway_revision, reserve_target_repository, idempotency_scope_for_request, dispatch_is_authorized, queue_attempt_state, validate_batch_authorization, quarantine_request, finalize_duplicate_request, manual_review_report, METRICS, api, index_manual_review, comment_scan_group, targeted_reconciliation_issue, has_reconciliation_label, graphql_comment_batch, load_issue_comments, close_terminal_issue, is_serialized_inbox_self_dispatch, orphan_inbox_diagnosis, correlated_preview_run, render_inbox_diagnosis, workflow_run_pages, queue_continuation_decision, next_scheduled_queue_scan, queue_lag_warning, queue_lag_summary_lines, write_queue_step_summary, queue_decision_record, runner_state_snapshot, queue_workflow_state, classify_queued_workflow_run, verified_result_comments_for_record, is_exact_apply_run, is_exact_legacy_apply_run, is_exact_preview_run, payload_targets_repository, recovery_dispatch_action, requeue_failed_dispatch, inspect_preview_run, inspect_legacy_apply_run, is_exact_legacy_recovery_apply_run, legacy_gh022_payload_matches, merge_queue_marker_history, restore_retry_admission_record, reconcile_terminal_result_after_marker_conflict, should_load_issue_comments, bounded_pages, request_identity_mismatch_fields, MAX_RECOVERY_RECONCILE_PAGES, MAX_RECOVERY_RECONCILE_ISSUES, MAX_RECOVERY_DISPATCHING_RECORDS, MAX_TERMINAL_RECOVERY_PAGES, MAX_TERMINAL_RECOVERY_ISSUES
 
 class RequestIdentityMismatchDiagnosticsTests(unittest.TestCase):
     def setUp(self):
@@ -726,7 +726,7 @@ class GatewayQueueRecordTests(unittest.TestCase):
     def test_targeted_reconciliation_fetches_only_exact_labeled_gateway_issue(self):
         from unittest.mock import patch
         candidate={"number":42,"body":"gateway-request:v1\\n{}","labels":[{"name":"gateway-request"}]}
-        with patch("scripts.process_gateway_queue.api",return_value=candidate) as api_mock:
+        with patch("scripts.process_gateway_queue.api",return_value=(candidate,{})) as api_mock:
             result=targeted_reconciliation_issue("token","owner","repo","42")
         self.assertEqual(result,candidate)
         api_mock.assert_called_once_with("token","GET","/repos/owner/repo/issues/42")
@@ -735,7 +735,7 @@ class GatewayQueueRecordTests(unittest.TestCase):
             {"number":42,"body":"gateway-request:v1\\n{}","labels":[]},
             {"number":42,"body":"gateway-request:v1\\n{}","labels":[{"name":"gateway-request"}],"pull_request":{"url":"https://api.github.com/pulls/42"}},
         ):
-            with patch("scripts.process_gateway_queue.api",return_value=invalid):
+            with patch("scripts.process_gateway_queue.api",return_value=(invalid,{})):
                 self.assertIsNone(targeted_reconciliation_issue("token","owner","repo","42"))
         with self.assertRaises(ValueError):
             targeted_reconciliation_issue("token","owner","repo","0")
@@ -767,6 +767,25 @@ class GatewayQueueRecordTests(unittest.TestCase):
         self.assertEqual(comment_scan_group({"labels":[{"name":"gateway-awaiting-merge"}]}),"manual_review")
         self.assertEqual(comment_scan_group({"labels":[{"name":"gateway-request"},{"name":"gateway-reconciliation-required"}]}),"active_queue")
         self.assertEqual(comment_scan_group({"labels":[]}),"other")
+
+    def test_current_reconciliation_label_is_selected_for_manual_review(self):
+        labels = {"gateway-reconciliation-required"}
+        self.assertTrue(has_reconciliation_label(labels))
+        issue = {"state": "open", "labels": [{"name": "gateway-reconciliation-required"}]}
+        self.assertTrue(should_load_issue_comments(issue, "manual_review"))
+
+    def test_targeted_reconciliation_unpacks_direct_issue_api_response(self):
+        candidate = {
+            "number": 13655,
+            "state": "open",
+            "body": "gateway-request:v1\\n{}",
+            "labels": [{"name": "gateway-reconciliation-required"}],
+        }
+        with patch("scripts.process_gateway_queue.api", return_value=(candidate, {})):
+            result = targeted_reconciliation_issue(
+                "gateway-token", "mojtaba-arvin", "github-agent-gateway", "13655"
+            )
+        self.assertEqual(result, candidate)
 
     def test_queue_summary_emits_sanitized_wait_and_throughput_metrics(self):
         source=(Path(__file__).resolve().parents[1]/"scripts/process_gateway_queue.py").read_text(encoding="utf-8")
