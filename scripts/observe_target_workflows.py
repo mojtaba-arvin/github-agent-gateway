@@ -978,7 +978,7 @@ def apply_terminal_issue_policy(token: str, gateway_repository: str, issue: dict
 
 
 def target_unavailable_requires_finalization(comment: dict[str, Any], now: datetime | None = None) -> bool:
-    """Move an unobservable target run to manual review after 60 minutes."""
+    """Finalize an unobservable target receipt after 60 minutes of bounded observation."""
     created_at = comment.get("created_at")
     if not isinstance(created_at, str):
         return False
