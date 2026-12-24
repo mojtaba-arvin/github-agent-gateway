@@ -1096,7 +1096,7 @@ class GenericRestRefAndContentsExecutionTests(unittest.TestCase):
         self.assertEqual(created["data"]["readback"]["object"]["sha"], SHA)
         self.assertTrue(written["data"]["verified"])
         self.assertEqual(written["data"]["readback"]["sha"], "b" * 40)
-        self.assertIn("/repos/example-org/example-repo/contents/gateway-acceptance.txt?ref=feat/issue-14626",
+        self.assertIn("/repos/example-org/example-repo/contents/gateway-acceptance.txt?ref=feat%2Fissue-14626",
                       client.get_calls)
 
 
