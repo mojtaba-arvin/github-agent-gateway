@@ -58,7 +58,7 @@ jobs:
           import os
           from gateway.api_contract import BOOTSTRAP_SOURCE_COMMIT
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-              output.write("commit=" + BOOTSTRAP_SOURCE_COMMIT + "\\n")
+              output.write("commit=" + BOOTSTRAP_SOURCE_COMMIT + "\n")
           PY
 
       - name: Check out the exact pinned legacy-adoption source
