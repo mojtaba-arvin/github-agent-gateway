@@ -190,12 +190,29 @@ def _apply_result_disposition(applied: dict[str, Any]) -> str:
         return "updated"
     if (type(pull_number) is int and pull_number > 0
             and status in {"EXISTING_PR", "EXISTING_PR_ALREADY_UPDATED"}
-            and data.get("no_writes") is True):
+            and (data.get("no_writes") is True or data.get("writes_performed") is False)):
         return "no_change"
     if (status == "NOOP" and data.get("no_writes") is True
             and data.get("writes_performed") is False):
         return "no_change"
     return "failed"
+
+
+def _legacy_apply_result_disposition(applied: dict[str, Any]) -> str:
+    data = applied.get("data")
+    if applied.get("status") != "ok" or not isinstance(data, dict):
+        return "failed"
+    result = data.get("apply_result")
+    status = data.get("adoption_status")
+    pull_number = result.get("pull_request_number") if isinstance(result, dict) else None
+    if data.get("read_back_verified") is not True or type(pull_number) is not int or pull_number <= 0:
+        return "failed"
+    if status == "PULL_REQUEST_CREATED":
+        return "updated"
+    if status == "EXISTING_PR":
+        return "no_change"
+    return "failed"
+
 
 
 def _write_summary(counts: dict[str, int], classification: str, version: str) -> None:
