@@ -350,12 +350,14 @@ def _result(operation: str, status: str, data: dict[str, Any]) -> dict[str, Any]
     return protocol_result(operation, status, data)
 
 
-def _call_with_template_update_source_compat(callback: Any, *args: Any, **kwargs: Any) -> Any:
-    """Adapt Bootstrap's three-value source contract to Template Update's two-value consumer.
+def _call_with_template_update_source_compat(
+    callback: Any, *args: Any, source_commit: str | None = None, **kwargs: Any
+) -> Any:
+    """Preserve the pinned v1.0.5 three-value contract; adapt older two-value consumers.
 
-    Initial adoption consumes all three values. The pinned Template Update consumer
-    intentionally uses only the Gateway identity and capability bases, but older
-    approved Bootstrap revisions still destructure exactly two values.
+    The current approved Template Update source consumes Gateway identity,
+    capability bases, and routing-document bases. Historical approved consumers
+    that predate the third value still receive their original two-value shape.
     """
     import adoption
 
@@ -363,9 +365,15 @@ def _call_with_template_update_source_compat(callback: Any, *args: Any, **kwargs
     if not callable(loader):
         return callback(*args, **kwargs)
 
+    preserve_three_values = source_commit == BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT
+
     def compatible_loader(*loader_args: Any, **loader_kwargs: Any) -> Any:
         result = loader(*loader_args, **loader_kwargs)
-        if isinstance(result, tuple) and len(result) == 3:
+        if (
+            not preserve_three_values
+            and isinstance(result, tuple)
+            and len(result) == 3
+        ):
             return result[0], result[1]
         return result
 
@@ -553,6 +561,7 @@ def execute(
             )
             preview = _call_with_template_update_source_compat(
                 preview_template_update,
+                source_commit=source_commit,
                 target_repository=request.repository,
                 source_commit=source_commit,
                 source_root=root,
@@ -653,6 +662,7 @@ def execute(
                 applied = _call_with_template_update_source_compat(
                     apply_template_update,
                     preview,
+                    source_commit=source_commit,
                     idempotency_key=idempotency_key,
                     source_root=root,
                     github_api_client=client,
