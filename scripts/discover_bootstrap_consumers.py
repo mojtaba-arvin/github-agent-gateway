@@ -1,0 +1,278 @@
+#!/usr/bin/env python3
+"""Read-only discovery of Bootstrap consumers enrolled in this Gateway App installation.
+
+Only repositories returned by /installation/repositories are considered. Private,
+internal, unknown, archived, and disabled repositories are never inspected or
+included in output. A valid Bootstrap manifest is the enrollment signal.
+"""
+from __future__ import annotations
+
+import argparse
+import base64
+import json
+import os
+import re
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+from typing import Any
+
+API = "https://api.github.com"
+MAX_PAGES = 10
+MAX_REPOSITORIES = 1000
+MAX_MANIFEST_BYTES = 1_000_000
+SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+VERSION_RE = re.compile(r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$")
+GATEWAY_REPOSITORY = "mojtaba-arvin/github-agent-gateway"
+
+
+class DiscoveryError(RuntimeError):
+    """Fail-closed inventory or manifest discovery error."""
+
+
+class GitHub:
+    def __init__(self, token: str, opener: Any = urllib.request.urlopen):
+        if not token or "\n" in token or "\r" in token:
+            raise DiscoveryError("installation read token is unavailable")
+        self.token = token
+        self.opener = opener
+
+    def get(self, path: str) -> tuple[dict[str, Any], dict[str, str]]:
+        if not path.startswith("/") or path.startswith("//"):
+            raise DiscoveryError("GitHub API path is invalid")
+        request = urllib.request.Request(
+            API + path,
+            headers={
+                "Authorization": f"Bearer {self.token}",
+                "Accept": "application/vnd.github+json",
+                "X-GitHub-Api-Version": "2022-11-28",
+                "User-Agent": "gateway-bootstrap-consumer-discovery",
+            },
+            method="GET",
+        )
+        try:
+            with self.opener(request, timeout=25) as response:
+                raw = response.read(MAX_MANIFEST_BYTES + 1)
+                if len(raw) > MAX_MANIFEST_BYTES:
+                    raise DiscoveryError("GitHub API response exceeds the bounded read limit")
+                value = json.loads(raw.decode("utf-8"))
+                if not isinstance(value, dict):
+                    raise DiscoveryError("GitHub API returned an unexpected response shape")
+                return value, {k.lower(): v for k, v in response.headers.items()}
+        except urllib.error.HTTPError as error:
+            if error.code == 404:
+                raise
+            raise DiscoveryError(f"GitHub API read failed with HTTP {error.code}") from error
+        except (urllib.error.URLError, TimeoutError, UnicodeError, json.JSONDecodeError) as error:
+            raise DiscoveryError("GitHub API read failed") from error
+
+    def installation_repositories(self) -> list[dict[str, Any]]:
+        path = "/installation/repositories?per_page=100&page=1"
+        records: list[dict[str, Any]] = []
+        seen: set[int] = set()
+        expected_total: int | None = None
+        for page_number in range(1, MAX_PAGES + 1):
+            payload, headers = self.get(path)
+            items = payload.get("repositories")
+            total = payload.get("total_count")
+            if not isinstance(items, list) or type(total) is not int or not 0 <= total <= MAX_REPOSITORIES:
+                raise DiscoveryError("installation inventory has an invalid shape or exceeds the safety limit")
+            if expected_total is None:
+                expected_total = total
+            elif total != expected_total:
+                raise DiscoveryError("installation inventory changed during pagination")
+            for item in items:
+                if not isinstance(item, dict):
+                    raise DiscoveryError("installation inventory contains a malformed repository")
+                repository_id = item.get("id")
+                if type(repository_id) is not int or repository_id <= 0 or repository_id in seen:
+                    raise DiscoveryError("installation inventory contains a duplicate or invalid repository ID")
+                seen.add(repository_id)
+                records.append(item)
+            link = headers.get("link", "")
+            next_match = re.search(r'<([^>]+)>;\\s*rel="next"', link)
+            if not next_match:
+                if len(records) != expected_total:
+                    raise DiscoveryError("installation inventory pagination ended before total_count")
+                return records
+            next_url = urllib.parse.urlparse(next_match.group(1))
+            if next_url.scheme != "https" or next_url.netloc != "api.github.com" or next_url.path != "/installation/repositories":
+                raise DiscoveryError("installation inventory returned an unexpected pagination URL")
+            query = urllib.parse.parse_qs(next_url.query, strict_parsing=True)
+            if query != {"per_page": ["100"], "page": [str(page_number + 1)]}:
+                raise DiscoveryError("installation inventory returned an unexpected pagination cursor")
+            path = next_url.path + "?" + next_url.query
+        raise DiscoveryError("installation inventory pagination exceeded the safety limit")
+
+    def manifest(self, repository: str, default_branch: str) -> dict[str, Any] | None:
+        owner, name = repository.split("/", 1)
+        ref = urllib.parse.quote(default_branch, safe="")
+        path = f"/repos/{urllib.parse.quote(owner, safe='')}/{urllib.parse.quote(name, safe='')}/contents/bootstrap-manifest.json?ref={ref}"
+        try:
+            payload, _ = self.get(path)
+        except urllib.error.HTTPError as error:
+            if error.code == 404:
+                return None
+            raise
+        if payload.get("encoding") != "base64" or not isinstance(payload.get("content"), str):
+            raise DiscoveryError("Bootstrap manifest content response is malformed")
+        try:
+            raw = base64.b64decode(payload["content"], validate=False)
+            if len(raw) > MAX_MANIFEST_BYTES:
+                raise DiscoveryError("Bootstrap manifest exceeds the size limit")
+            manifest = json.loads(raw.decode("utf-8"))
+        except (ValueError, UnicodeError, json.JSONDecodeError) as error:
+            raise DiscoveryError("Bootstrap manifest is not valid UTF-8 JSON") from error
+        if not isinstance(manifest, dict):
+            raise DiscoveryError("Bootstrap manifest must be a JSON object")
+        return manifest
+
+
+def _valid_repository_record(item: dict[str, Any]) -> tuple[str, str] | None:
+    if item.get("visibility") != "public" or item.get("private") is not False:
+        return None
+    if item.get("archived") is True or item.get("disabled") is True:
+        return None
+    full_name = item.get("full_name")
+    default_branch = item.get("default_branch")
+    if (not isinstance(full_name, str) or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", full_name)
+            or not isinstance(default_branch, str) or not default_branch or len(default_branch) > 255):
+        raise DiscoveryError("public installation repository metadata is malformed")
+    return full_name, default_branch
+
+
+def classify_manifest(
+    manifest: dict[str, Any],
+    *,
+    repository: str,
+    default_branch: str,
+    gateway_repository: str,
+    gateway_repository_id: int,
+    app_id: int,
+) -> dict[str, Any] | None:
+    """Return a sanitized enrollment record, or None for a non-enrolled repository."""
+    schema_version = manifest.get("schema_version")
+    if schema_version not in {1, 2} or manifest.get("repository") != repository:
+        return None
+    declared_branch = manifest.get("default_branch")
+    if declared_branch is not None and declared_branch != default_branch:
+        return None
+    gateway = manifest.get("gateway")
+    if schema_version == 2:
+        if not isinstance(gateway, dict):
+            return None
+        if (gateway.get("repository") != gateway_repository
+                or gateway.get("repository_id") != gateway_repository_id
+                or gateway.get("app_id") != app_id
+                or gateway.get("visibility") != "public"):
+            return None
+    desired = manifest.get("desired_state")
+    components = desired.get("components") if isinstance(desired, dict) else None
+    bootstrap = components.get("github-repository-bootstrap") if isinstance(components, dict) else None
+    if not isinstance(bootstrap, dict):
+        return None
+    version = bootstrap.get("version")
+    commit = bootstrap.get("commit")
+    if not isinstance(version, str) or not VERSION_RE.fullmatch(version) or bootstrap.get("channel") != "stable":
+        return None
+    if not isinstance(commit, str) or not SHA_RE.fullmatch(commit):
+        return None
+    return {
+        "repository": repository,
+        "default_branch": default_branch,
+        "manifest_schema_version": schema_version,
+        "bootstrap_version": version,
+        "bootstrap_commit": commit,
+        "migration_required": schema_version == 1,
+    }
+
+
+def discover(gh: GitHub, *, gateway_repository: str, gateway_repository_id: int, app_id: int) -> dict[str, Any]:
+    inventory = gh.installation_repositories()
+    enrolled: list[dict[str, Any]] = []
+    legacy: list[dict[str, Any]] = []
+    inspected_public = 0
+    for item in inventory:
+        candidate = _valid_repository_record(item)
+        if candidate is None:
+            continue
+        repository, default_branch = candidate
+        inspected_public += 1
+        manifest = gh.manifest(repository, default_branch)
+        if manifest is None:
+            continue
+        record = classify_manifest(
+            manifest,
+            repository=repository,
+            default_branch=default_branch,
+            gateway_repository=gateway_repository,
+            gateway_repository_id=gateway_repository_id,
+            app_id=app_id,
+        )
+        if record is None:
+            continue
+        (legacy if record["migration_required"] else enrolled).append(record)
+    enrolled.sort(key=lambda item: item["repository"].casefold())
+    legacy.sort(key=lambda item: item["repository"].casefold())
+    return {
+        "schema_version": 1,
+        "gateway_repository": gateway_repository,
+        "gateway_repository_id": gateway_repository_id,
+        "app_id": app_id,
+        "inventory_complete": True,
+        "pagination_exhausted": True,
+        "installed_repository_count": len(inventory),
+        "inspected_public_repository_count": inspected_public,
+        "enrolled": enrolled,
+        "legacy_migration_candidates": legacy,
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--gateway-repository", default=os.environ.get("GITHUB_REPOSITORY", GATEWAY_REPOSITORY))
+    parser.add_argument("--gateway-app-id", default=os.environ.get("GATEWAY_APP_ID", ""))
+    parser.add_argument("--gateway-token", default=os.environ.get("GATEWAY_INSTALLATION_TOKEN", ""))
+    args = parser.parse_args()
+    try:
+        if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", args.gateway_repository):
+            raise DiscoveryError("Gateway repository identity is invalid")
+        if not str(args.gateway_app_id).isdigit() or int(args.gateway_app_id) <= 0:
+            raise DiscoveryError("Gateway App ID is unavailable")
+        gh = GitHub(args.gateway_token)
+        gateway, _ = gh.get(f"/repos/{urllib.parse.quote(args.gateway_repository, safe='/')}")
+        gateway_id = gateway.get("id")
+        if type(gateway_id) is not int or gateway_id <= 0 or gateway.get("visibility") != "public":
+            raise DiscoveryError("configured Gateway repository identity or visibility is invalid")
+        result = discover(
+            gh,
+            gateway_repository=args.gateway_repository,
+            gateway_repository_id=gateway_id,
+            app_id=int(args.gateway_app_id),
+        )
+        encoded = json.dumps(result, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+        output = os.environ.get("GITHUB_OUTPUT")
+        if output:
+            with open(output, "a", encoding="utf-8") as handle:
+                handle.write("inventory_json=" + encoded + "\n")
+                handle.write("eligible_count=" + str(len(result["enrolled"])) + "\n")
+                handle.write("legacy_count=" + str(len(result["legacy_migration_candidates"])) + "\n")
+        summary = os.environ.get("GITHUB_STEP_SUMMARY")
+        if summary:
+            with open(summary, "a", encoding="utf-8") as handle:
+                handle.write("## Bootstrap consumer inventory\n\n")
+                handle.write(f"- Complete installation inventory: {result['installed_repository_count']} repositories\n")
+                handle.write(f"- Public repositories inspected: {result['inspected_public_repository_count']}\n")
+                handle.write(f"- Valid enrolled consumers: {len(result['enrolled'])}\n")
+                handle.write(f"- Legacy migration candidates: {len(result['legacy_migration_candidates'])}\n")
+                handle.write("- Private, internal, unknown, archived, and disabled repositories were not inspected or emitted.\n")
+        print(encoded)
+        return 0
+    except (DiscoveryError, OSError, ValueError, TypeError) as error:
+        print(f"Bootstrap consumer discovery failed closed: {error}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
