@@ -850,7 +850,7 @@ jobs:
                   "-f",f"body={detail}"],check=True,stdout=subprocess.DEVNULL)
           PY
 
-      - name: Quarantine unclassified published error results
+      - name: Quarantine unconfirmed mutation result
         if: always() && steps.publish-result.outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -874,21 +874,8 @@ jobs:
               raise SystemExit(0)
           repository=os.environ["GITHUB_REPOSITORY"]
           issue=os.environ["ISSUE_NUMBER"]
-          subprocess.run(["gh","api","--method","POST",f"repos/{repository}/labels",
-              "-f","name=gateway-reconciliation-required","-f","color=b60205",
-              "-f","description=Gateway request needs owner-assigned read-only reconciliation within 60 minutes; automatic replay is disabled"],
-              check=False,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
-          subprocess.run(["gh","api","--method","POST",f"repos/{repository}/issues/{issue}/labels",
-              "-f","labels[]=gateway-reconciliation-required"],check=True,stdout=subprocess.DEVNULL)
-          owner=repository.split("/",1)[0]
-          subprocess.run(["gh","api","--method","PATCH",f"repos/{repository}/issues/{issue}",
-              "-f",f"assignees[]={owner}"],check=True,stdout=subprocess.DEVNULL)
-          # The queue's typed reconciliation index publishes one request-keyed notice.
-          try:
-              subprocess.run(["gh","api","--method","DELETE",f"repos/{repository}/issues/{issue}/labels/gateway-request"],
-                  check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
-          except subprocess.CalledProcessError:
-              pass
+          # Keep gateway-request active until the durable queue processor
+          # publishes the unresolved audit notice and closes the request receipt.
           if status == "result_unconfirmed":
               evidence=result.get("mutation_evidence") if isinstance(result.get("mutation_evidence"),list) else []
               encoded=json.dumps(evidence,ensure_ascii=False,sort_keys=True,separators=(",",":"))
@@ -1212,21 +1199,8 @@ jobs:
           if [[ ! -f gateway-failure-unconfirmed.flag ]] || [[ "$(cat gateway-failure-unconfirmed.flag)" != "true" ]]; then
             exit 0
           fi
-          if ! gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/labels?per_page=100" > gateway-labels.json; then
-            echo "::error::Unable to inspect Gateway labels before unconfirmed-result quarantine"
-            exit 1
-          fi
-          if ! python -c 'import json,sys; pages=json.load(open("gateway-labels.json")); sys.exit(0 if any(x.get("name")=="gateway-reconciliation-required" for page in pages for x in page) else 1)'; then
-            gh api --method POST "repos/$GITHUB_REPOSITORY/labels" -f name=gateway-reconciliation-required -f color=d93f0b -f description="Gateway mutation outcome requires owner-assigned read-only reconciliation within 60 minutes; automatic replay is disabled." >/dev/null
-          fi
-          gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels" -f "labels[]=gateway-reconciliation-required" >/dev/null
-          RECONCILIATION_OWNER="${GITHUB_REPOSITORY%%/*}"
-          gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER" -f "assignees[]=$RECONCILIATION_OWNER" >/dev/null
-          RECONCILIATION_DUE="$(python -c 'from datetime import datetime,timezone,timedelta; print((datetime.now(timezone.utc)+timedelta(minutes=60)).replace(microsecond=0).isoformat().replace("+00:00","Z"))')"
-          gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -f "body=Read-only reconciliation owner: @$RECONCILIATION_OWNER. Due: $RECONCILIATION_DUE (UTC). Automatic replay is disabled; only exact target-side read-back is permitted." >/dev/null
-          if gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels" --jq '.[].name' | grep -Fxq gateway-request; then
-            gh api --method DELETE "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels/gateway-request" >/dev/null
-          fi
+          # Keep gateway-request active until the durable queue processor persists the unresolved outcome and closes the receipt.
+          # Do not create an open reconciliation task or assign an owner here.
           python - <<'PY'
           import hashlib, json, os
           from datetime import datetime, timezone
@@ -1286,17 +1260,8 @@ jobs:
           if [[ -f gateway-failure-unconfirmed.flag ]] && [[ "$(cat gateway-failure-unconfirmed.flag)" == "true" ]]; then
             exit 0
           fi
-          if ! gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/labels?per_page=100" > gateway-labels.json; then
-            echo "::error::Unable to inspect Gateway labels before manual-review quarantine"
-            exit 1
-          fi
-          if ! python -c 'import json,sys; pages=json.load(open("gateway-labels.json")); sys.exit(0 if any(x.get("name")=="gateway-reconciliation-required" for page in pages for x in page) else 1)'; then
-            gh api --method POST "repos/$GITHUB_REPOSITORY/labels" -f name=gateway-reconciliation-required -f color=d93f0b -f description="Gateway request requires owner-assigned read-only reconciliation within 60 minutes; automatic replay is disabled." >/dev/null
-          fi
-          gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels" -f "labels[]=gateway-reconciliation-required" >/dev/null
-          if gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels" --jq '.[].name' | grep -Fxq gateway-request; then
-            gh api --method DELETE "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels/gateway-request" >/dev/null
-          fi
+          # Keep gateway-request active until the durable queue processor records a
+          # terminal unconfirmed receipt and closes the source Issue.
           python - <<'PY'
           import json, os
           from datetime import datetime, timezone

@@ -499,37 +499,88 @@ class TargetTrackerIssueLifecycleTests(unittest.TestCase):
         self.assertLess(calls.index(label_call), calls.index(close_call))
         self.assertLess(calls.index(close_call), calls.index(remove_call))
 
-    def test_unavailable_target_requires_review_after_one_hour(self):
+    def test_unavailable_target_requires_finalization_after_one_hour(self):
         from datetime import datetime, timezone
         now = datetime(2026, 12, 11, 12, 0, tzinfo=timezone.utc)
-        self.assertFalse(observer.target_unavailable_requires_review(
+        self.assertFalse(observer.target_unavailable_requires_finalization(
             {"created_at": "2026-12-11T11:01:00Z"}, now
         ))
-        self.assertTrue(observer.target_unavailable_requires_review(
+        self.assertTrue(observer.target_unavailable_requires_finalization(
             {"created_at": "2026-12-11T11:00:00Z"}, now
         ))
 
     @patch("scripts.observe_target_workflows.request")
-    def test_unavailable_target_moves_to_manual_review_without_replay(self, request):
-        label_reads = 0
+    def test_running_target_closes_gateway_receipt_but_keeps_read_only_observer_index(self, request):
         def fake_request(token, method, path, payload=None, **kwargs):
-            nonlocal label_reads
-            if method == "GET" and path.endswith("/labels/gateway-manual-review"):
-                return {"name": "gateway-manual-review", "color": "d93f0b",
-                        "description": "Gateway lifecycle record requires operator review; automatic replay is disabled."}, {}
+            if method == "GET" and path.endswith("/issues/46"):
+                return {"state":"closed","state_reason":"completed"}, {}
+            if method == "GET" and path.endswith("/issues/46/labels?per_page=100"):
+                return ([{"name":"gateway-target-run"}], {})
+            return None, {}
+        request.side_effect=fake_request
+        disposition=observer.close_gateway_receipt_keep_target_observer_index(
+            "gateway-token",GATEWAY,{"number":46,"state":"open"}
+        )
+        self.assertEqual(disposition,"closed_observation_active")
+        calls=[(call.args[1],call.args[2],call.args[3] if len(call.args)>3 else None)
+            for call in request.call_args_list]
+        self.assertIn(("PATCH","/repos/mojtaba-arvin/github-agent-gateway/issues/46",
+            {"state":"closed","state_reason":"completed"}),calls)
+        self.assertIn(("DELETE","/repos/mojtaba-arvin/github-agent-gateway/issues/46/labels/gateway-request",None),calls)
+        self.assertFalse(any(call[1].endswith("/labels/gateway-target-run") for call in calls if call[0]=="DELETE"))
+
+    @patch("scripts.observe_target_workflows.request")
+    def test_unavailable_target_closes_gateway_receipt_without_manual_review_or_replay(self, request):
+        def fake_request(token, method, path, payload=None, **kwargs):
+            if method == "GET" and path.endswith("/labels/gateway-target-unavailable"):
+                return {"name":"gateway-target-unavailable","color":"b60205",
+                    "description":"Target workflow run could not be observed; Gateway dispatch receipt is finalized. Target follow-up is target-owned; no automatic replay."}, {}
+            if method == "GET" and path.endswith("/issues/44"):
+                return {"state":"closed","state_reason":"completed"}, {}
             if method == "GET" and path.endswith("/issues/44/labels?per_page=100"):
-                label_reads += 1
-                return ([{"name": "gateway-manual-review"}] if label_reads == 1 else []), {}
+                return ([{"name":"gateway-target-unavailable"}], {})
             return None, {}
         request.side_effect = fake_request
-        disposition = observer.apply_unavailable_manual_review(
-            "gateway-token", GATEWAY, {"number": 44, "state": "open"}
+        disposition = observer.finalize_unavailable_target_receipt(
+            "gateway-token", GATEWAY, {"number":44,"state":"open"}
         )
-        self.assertEqual(disposition, "manual_review")
-        calls = [(call.args[1], call.args[2], call.args[3] if len(call.args) > 3 else None) for call in request.call_args_list]
-        self.assertIn(("POST", "/repos/mojtaba-arvin/github-agent-gateway/issues/44/labels",
-                       {"labels": ["gateway-manual-review"]}), calls)
-        self.assertIn(("DELETE", "/repos/mojtaba-arvin/github-agent-gateway/issues/44/labels/gateway-target-run", None), calls)
+        self.assertEqual(disposition,"closed_unavailable")
+        calls=[(call.args[1],call.args[2],call.args[3] if len(call.args)>3 else None)
+            for call in request.call_args_list]
+        self.assertIn(("POST","/repos/mojtaba-arvin/github-agent-gateway/issues/44/labels",
+            {"labels":["gateway-target-unavailable"]}),calls)
+        self.assertIn(("PATCH","/repos/mojtaba-arvin/github-agent-gateway/issues/44",
+            {"state":"closed","state_reason":"completed"}),calls)
+        self.assertIn(("DELETE","/repos/mojtaba-arvin/github-agent-gateway/issues/44/labels/gateway-target-run",None),calls)
+        self.assertIn(("DELETE","/repos/mojtaba-arvin/github-agent-gateway/issues/44/labels/gateway-manual-review",None),calls)
+        self.assertFalse(any("gateway-manual-review" in str(call) and call.args[1]=="POST"
+            for call in request.call_args_list))
+
+
+    @patch("scripts.observe_target_workflows.request")
+    def test_unconfirmed_cancel_is_closed_not_planned_without_manual_review(self, request):
+        def fake_request(token, method, path, payload=None, **kwargs):
+            if method == "GET" and path.endswith("/labels/gateway-result-unconfirmed"):
+                return {"name":"gateway-result-unconfirmed","color":"b60205",
+                    "description":"Closed Gateway request receipt with an unconfirmed cancellation outcome; no automatic replay or open manual-review task."}, {}
+            if method == "GET" and path.endswith("/issues/45"):
+                return {"state":"closed","state_reason":"not_planned"}, {}
+            if method == "GET" and path.endswith("/issues/45/labels?per_page=100"):
+                return ([{"name":"gateway-result-unconfirmed"}], {})
+            return None, {}
+        request.side_effect=fake_request
+        disposition=observer.finalize_unconfirmed_cancel(
+            "gateway-token",GATEWAY,{"number":45,"state":"open"}
+        )
+        self.assertEqual(disposition,"closed_unconfirmed")
+        calls=[(call.args[1],call.args[2],call.args[3] if len(call.args)>3 else None)
+            for call in request.call_args_list]
+        self.assertIn(("POST","/repos/mojtaba-arvin/github-agent-gateway/issues/45/labels",
+            {"labels":["gateway-result-unconfirmed"]}),calls)
+        self.assertIn(("PATCH","/repos/mojtaba-arvin/github-agent-gateway/issues/45",
+            {"state":"closed","state_reason":"not_planned"}),calls)
+        for label in ("gateway-request","gateway-target-run","gateway-manual-review"):
+            self.assertIn(("DELETE",f"/repos/mojtaba-arvin/github-agent-gateway/issues/45/labels/{label}",None),calls)
 
 
 class TerminalTrackerRediscoveryTests(unittest.TestCase):
@@ -634,7 +685,7 @@ class StaleTargetRunIndexTests(unittest.TestCase):
         self.assertEqual(disposition, "stale_index")
 
     @patch.dict(os.environ, {"GH_TOKEN": "gateway-token", "GATEWAY_REPOSITORY": GATEWAY, "GITHUB_STEP_SUMMARY": ""}, clear=False)
-    @patch("scripts.observe_target_workflows.apply_unavailable_manual_review")
+    @patch("scripts.observe_target_workflows.finalize_unavailable_target_receipt")
     @patch("scripts.observe_target_workflows.remove_issue_label")
     @patch("scripts.observe_target_workflows.load_untrusted_target_issue")
     def test_stale_index_is_removed_without_manual_review(self, load_untrusted, remove_label, manual_review):

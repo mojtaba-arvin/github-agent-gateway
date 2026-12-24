@@ -261,7 +261,7 @@ class IdempotentReconciliationNoticeTests(unittest.TestCase):
 
 
 class QueueReconciliationIntegrationTests(unittest.TestCase):
-    def test_repeated_manual_review_delivery_updates_one_notice_without_duplicate_comment(self):
+    def test_repeated_manual_review_delivery_updates_one_closed_receipt_without_duplicate_notice(self):
         from scripts import process_gateway_queue as queue
         record = {
             "request_id": "r-13697",
@@ -273,126 +273,95 @@ class QueueReconciliationIntegrationTests(unittest.TestCase):
             "reconciliation_due_at": "2026-12-23T15:00:00Z",
             "reconciliation_owner": "mojtaba-arvin",
         }
-        notice = build_reconciliation_notice(
-            13697, record, "mojtaba-arvin", record["reconciliation_due_at"]
-        )
-        comments = [{
-            "id": 55,
-            "user": {"login": "github-actions[bot]"},
-            "body": render_reconciliation_notice(notice),
-        }]
+        notice = build_reconciliation_notice(13697, record, "mojtaba-arvin", record["reconciliation_due_at"])
+        comments = [{"id":55,"user":{"login":"github-actions[bot]"},"body":render_reconciliation_notice(notice)}]
         issue = {
-            "number": 13697,
-            "state": "open",
-            "labels": [{"name": queue.MANUAL_REVIEW_LABEL}],
-            "assignees": [{"login": "mojtaba-arvin"}],
-            "created_at": "2026-12-23T14:00:00Z",
+            "number":13697,"state":"open",
+            "labels":[{"name":queue.MANUAL_REVIEW_LABEL}],
+            "assignees":[{"login":"mojtaba-arvin"}],
+            "created_at":"2026-12-23T14:00:00Z",
         }
-        items = []
-        previous = queue.MANUAL_REVIEW_LABEL_READY
+        items=[]
+        previous=queue.MANUAL_REVIEW_LABEL_READY
         try:
-            queue.MANUAL_REVIEW_LABEL_READY = True
+            queue.MANUAL_REVIEW_LABEL_READY=True
             with patch("scripts.process_gateway_queue.api") as api_mock:
-                queue.index_manual_review(
-                    "token", "mojtaba-arvin", "github-agent-gateway",
-                    "mojtaba-arvin/github-agent-gateway", "repo-id",
-                    issue, record, items, comments=comments,
-                )
-                queue.index_manual_review(
-                    "token", "mojtaba-arvin", "github-agent-gateway",
-                    "mojtaba-arvin/github-agent-gateway", "repo-id",
-                    issue, record, items, comments=comments,
-                )
+                queue.index_manual_review("token","mojtaba-arvin","github-agent-gateway",
+                    "mojtaba-arvin/github-agent-gateway","repo-id",issue,record,items,comments=comments)
+                notice_update=next(call for call in api_mock.call_args_list
+                    if call.args[1]=="PATCH" and "/issues/comments/" in call.args[2])
+                comments[0]["body"]=notice_update.args[3]["body"]
+                issue["state"]="closed"
+                issue["labels"]=[{"name":queue.FINALIZED_UNCONFIRMED_LABEL}]
+                api_mock.reset_mock()
+                queue.index_manual_review("token","mojtaba-arvin","github-agent-gateway",
+                    "mojtaba-arvin/github-agent-gateway","repo-id",issue,record,items,comments=comments)
                 api_mock.assert_not_called()
-            self.assertEqual(len(items), 1)
-            self.assertEqual(items[0]["reason_code"], ReasonCode.SEMANTIC_READBACK_UNVERIFIED.value)
+            self.assertEqual(len(items),1)
+            self.assertEqual(items[0]["reason_code"],ReasonCode.SEMANTIC_READBACK_UNVERIFIED.value)
         finally:
-            queue.MANUAL_REVIEW_LABEL_READY = previous
+            queue.MANUAL_REVIEW_LABEL_READY=previous
 
-    def test_new_reconciliation_notice_counts_case_and_owner_notification_once(self):
+    def test_new_reconciliation_notice_is_persisted_once_without_owner_notification(self):
         from scripts import process_gateway_queue as queue
         record = {
-            "request_id": "r-new-notice",
-            "request_digest": "c" * 64,
-            "repository": "mojtaba-arvin/github-agent-gateway",
-            "operation": "rest.request",
-            "reconciliation_reason_code": ReasonCode.UNKNOWN_MUTATION_OUTCOME.value,
-            "reconciliation_due_at": "2026-12-23T17:00:00Z",
-            "reconciliation_owner": "mojtaba-arvin",
+            "request_id":"r-new-notice","request_digest":"c"*64,
+            "repository":"mojtaba-arvin/github-agent-gateway","operation":"rest.request",
+            "reconciliation_reason_code":ReasonCode.UNKNOWN_MUTATION_OUTCOME.value,
+            "reconciliation_due_at":"2026-12-23T17:00:00Z","reconciliation_owner":"mojtaba-arvin",
         }
-        issue = {
-            "number": 13768,
-            "labels": [{"name": queue.MANUAL_REVIEW_LABEL}],
-            "assignees": [{"login": "mojtaba-arvin"}],
-            "created_at": "2026-12-23T16:00:00Z",
-        }
-        previous = queue.MANUAL_REVIEW_LABEL_READY
-        metric_keys = (
-            "reconciliation_cases_created",
-            "reconciliation_owner_notifications",
-            "reconciliation_duplicate_events_suppressed",
-        )
-        saved = {key: queue.METRICS.get(key) for key in metric_keys}
+        issue={"number":13768,"labels":[{"name":queue.MANUAL_REVIEW_LABEL}],
+            "assignees":[{"login":"mojtaba-arvin"}],"created_at":"2026-12-23T16:00:00Z"}
+        previous=queue.MANUAL_REVIEW_LABEL_READY
+        metric_keys=("reconciliation_cases_created","reconciliation_owner_notifications",
+            "reconciliation_duplicate_events_suppressed")
+        saved={key:queue.METRICS.get(key) for key in metric_keys}
         try:
-            queue.MANUAL_REVIEW_LABEL_READY = True
-            for key in metric_keys:
-                queue.METRICS[key] = 0
+            queue.MANUAL_REVIEW_LABEL_READY=True
+            for key in metric_keys: queue.METRICS[key]=0
             with patch("scripts.process_gateway_queue.api") as api_mock:
-                queue.index_manual_review(
-                    "token", "mojtaba-arvin", "github-agent-gateway",
-                    "mojtaba-arvin/github-agent-gateway", "repo-id",
-                    issue, record, [], comments=[],
-                )
-                self.assertEqual(api_mock.call_count, 1)
-            self.assertEqual(queue.METRICS["reconciliation_cases_created"], 1)
-            self.assertEqual(queue.METRICS["reconciliation_owner_notifications"], 1)
-            self.assertEqual(queue.METRICS["reconciliation_duplicate_events_suppressed"], 0)
+                queue.index_manual_review("token","mojtaba-arvin","github-agent-gateway",
+                    "mojtaba-arvin/github-agent-gateway","repo-id",issue,record,[],comments=[])
+                self.assertEqual(api_mock.call_count,4)
+            self.assertEqual(queue.METRICS["reconciliation_cases_created"],1)
+            self.assertEqual(queue.METRICS["reconciliation_owner_notifications"],0)
+            self.assertEqual(queue.METRICS["reconciliation_duplicate_events_suppressed"],0)
         finally:
-            queue.MANUAL_REVIEW_LABEL_READY = previous
-            for key, value in saved.items():
-                if value is None:
-                    queue.METRICS.pop(key, None)
-                else:
-                    queue.METRICS[key] = value
+            queue.MANUAL_REVIEW_LABEL_READY=previous
+            for key,value in saved.items():
+                if value is None: queue.METRICS.pop(key,None)
+                else: queue.METRICS[key]=value
 
-    def test_manual_review_uses_bounded_complete_comment_history_before_creating_notice(self):
+    def test_manual_review_uses_bounded_complete_history_before_finalizing_closed_receipt(self):
         from scripts import process_gateway_queue as queue
-        record = {
-            "request_id": "r-old-notice",
-            "request_digest": "a" * 64,
-            "repository": "mojtaba-arvin/github-agent-gateway",
-            "operation": "rest.request",
-            "reconciliation_reason_code": ReasonCode.UNKNOWN_MUTATION_OUTCOME.value,
-            "reconciliation_due_at": "2026-12-23T17:00:00Z",
-            "reconciliation_owner": "mojtaba-arvin",
+        record={
+            "request_id":"r-old-notice","request_digest":"a"*64,
+            "repository":"mojtaba-arvin/github-agent-gateway","operation":"rest.request",
+            "reconciliation_reason_code":ReasonCode.UNKNOWN_MUTATION_OUTCOME.value,
+            "reconciliation_due_at":"2026-12-23T17:00:00Z","reconciliation_owner":"mojtaba-arvin",
         }
-        notice = build_reconciliation_notice(13768, record, "mojtaba-arvin", record["reconciliation_due_at"])
-        existing = {
-            "id": 777,
-            "user": {"login": "github-actions[bot]"},
-            "body": render_reconciliation_notice(notice),
-        }
-        recent_comments = [{"id": n, "body": "ordinary comment"} for n in range(50)]
-        issue = {
-            "number": 13768,
-            "labels": [{"name": queue.MANUAL_REVIEW_LABEL}],
-            "assignees": [{"login": "mojtaba-arvin"}],
-            "created_at": "2026-12-23T16:00:00Z",
-        }
-        previous = queue.MANUAL_REVIEW_LABEL_READY
+        notice=build_reconciliation_notice(13768,record,"mojtaba-arvin",record["reconciliation_due_at"])
+        existing={"id":777,"user":{"login":"github-actions[bot]"},
+            "body":render_reconciliation_notice(notice)}
+        recent_comments=[{"id":n,"body":"ordinary comment"} for n in range(50)]
+        issue={"number":13768,"state":"open","labels":[{"name":queue.MANUAL_REVIEW_LABEL}],
+            "assignees":[{"login":"mojtaba-arvin"}],"created_at":"2026-12-23T16:00:00Z"}
+        previous=queue.MANUAL_REVIEW_LABEL_READY
         try:
-            queue.MANUAL_REVIEW_LABEL_READY = True
-            with patch("scripts.process_gateway_queue.bounded_pages", return_value=([existing], True)) as pages, \
+            queue.MANUAL_REVIEW_LABEL_READY=True
+            with patch("scripts.process_gateway_queue.bounded_pages",return_value=([existing],True)) as pages, \
                  patch("scripts.process_gateway_queue.api") as api_mock:
-                queue.index_manual_review(
-                    "token", "mojtaba-arvin", "github-agent-gateway",
-                    "mojtaba-arvin/github-agent-gateway", "repo-id",
-                    issue, record, [], comments=recent_comments,
-                )
+                queue.index_manual_review("token","mojtaba-arvin","github-agent-gateway",
+                    "mojtaba-arvin/github-agent-gateway","repo-id",issue,record,[],comments=recent_comments)
                 pages.assert_called_once()
-                api_mock.assert_not_called()
+                self.assertTrue(any(call.args[1]=="PATCH" and "/issues/comments/777" in call.args[2]
+                    for call in api_mock.call_args_list))
+                self.assertFalse(any(call.args[1]=="POST" and call.args[2].endswith("/comments")
+                    for call in api_mock.call_args_list))
+                self.assertTrue(any(call.args[1]=="PATCH" and call.args[2].endswith("/issues/13768")
+                    for call in api_mock.call_args_list))
         finally:
-            queue.MANUAL_REVIEW_LABEL_READY = previous
+            queue.MANUAL_REVIEW_LABEL_READY=previous
 
     def test_manual_review_does_not_create_notice_when_comment_inventory_is_truncated(self):
         from scripts import process_gateway_queue as queue

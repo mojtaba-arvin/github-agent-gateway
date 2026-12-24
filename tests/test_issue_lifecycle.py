@@ -7,10 +7,10 @@ from gateway.issue_lifecycle import close_reason_for_failure, close_reason_for_r
 
 
 class IssueLifecyclePolicyTests(unittest.TestCase):
-    def test_unconfirmed_mutation_failure_is_published_and_quarantined_without_closing(self):
+    def test_unconfirmed_mutation_failure_is_published_for_queue_finalization_without_open_task(self):
         workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/gateway-inbox-apply.yml").read_text(encoding="utf-8")
         self.assertIn('result_status = "RESULT_UNCONFIRMED" if result_unconfirmed else "failed"', workflow)
-        self.assertIn('gateway-reconciliation-required', workflow)
+        self.assertNotIn('gateway-reconciliation-required', workflow)
         self.assertIn('"retry_authorized":False', workflow)
         self.assertIn('gateway-failure-unconfirmed.flag', workflow)
         self.assertIn('has_unconfirmed_mutation_evidence', workflow)
@@ -50,7 +50,9 @@ class IssueLifecyclePolicyTests(unittest.TestCase):
         self.assertIn("steps.publish-rejection.outcome == 'success'", workflow)
         self.assertIn("close_reason_for_validation_rejection", workflow)
 
-    def test_result_unconfirmed_status_never_closes_the_source_issue(self):
+    def test_result_unconfirmed_is_not_closed_before_queue_result_reconciliation(self):
+        # The Apply workflow publishes the result; the durable queue processor
+        # closes the receipt after matching and recording that exact result.
         self.assertIsNone(close_reason_for_result("result_unconfirmed"))
 
     def test_published_result_unconfirmed_is_quarantined_for_read_only_reconciliation(self):
@@ -58,7 +60,9 @@ class IssueLifecyclePolicyTests(unittest.TestCase):
         self.assertIn('status not in {"error", "result_unconfirmed"}', workflow)
         self.assertIn('"status":"RESULT_UNCONFIRMED"', workflow)
         self.assertIn('"retry_authorized":False', workflow)
-        self.assertIn('gateway-reconciliation-required', workflow)
+        self.assertIn('gateway-inbox:v1', workflow)
+        self.assertNotIn('gateway-reconciliation-required', workflow)
+        self.assertNotIn('assignees[]', workflow)
         self.assertIn('gateway-request', workflow)
 
     def test_only_success_closes_as_completed(self):

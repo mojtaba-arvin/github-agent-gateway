@@ -883,6 +883,8 @@ def reconcile_unconfirmed_cancel(
     add_issue_label(token, owner, name, issue_number, "gateway-target-cancelled")
     close_issue_completed(token, owner, name, issue_number)
     remove_issue_label(token, owner, name, issue_number, "gateway-manual-review")
+    remove_issue_label(token, owner, name, issue_number, "gateway-request")
+    remove_issue_label(token, owner, name, issue_number, "gateway-target-run")
 
 
 def ensure_issue_label(token: str, owner: str, name: str, label: str, color: str, description: str) -> None:
@@ -930,6 +932,25 @@ def close_issue_completed(token: str, owner: str, name: str, issue_number: int) 
     if not isinstance(observed, dict) or observed.get("state") != "closed" or observed.get("state_reason") != "completed":
         raise ValueError("terminal issue closure failed exact read-after-write verification")
 
+def close_gateway_receipt_keep_target_observer_index(token: str, gateway_repository: str, issue: dict[str, Any]) -> str:
+    """Close the Gateway delivery receipt while a read-only target observer remains indexed."""
+    number=issue.get("number")
+    if type(number) is not int or number<=0:
+        raise ValueError("target lifecycle Issue number is invalid")
+    owner,name=gateway_repository.split("/",1)
+    close_issue_completed(token,owner,name,number)
+    remove_issue_label(token,owner,name,number,"gateway-request")
+    return "closed_observation_active"
+
+
+def close_issue_not_planned(token: str, owner: str, name: str, issue_number: int) -> None:
+    request(token, "PATCH", f"/repos/{owner}/{name}/issues/{issue_number}", {
+        "state": "closed", "state_reason": "not_planned",
+    })
+    observed, _ = request(token, "GET", f"/repos/{owner}/{name}/issues/{issue_number}")
+    if not isinstance(observed, dict) or observed.get("state") != "closed" or observed.get("state_reason") != "not_planned":
+        raise ValueError("unconfirmed Gateway receipt closure failed exact read-after-write verification")
+
 
 def apply_terminal_issue_policy(token: str, gateway_repository: str, issue: dict[str, Any], status: str) -> str:
     """Close the tracker after exact terminal evidence while preserving its outcome label.
@@ -948,6 +969,7 @@ def apply_terminal_issue_policy(token: str, gateway_repository: str, issue: dict
     if status == "target_succeeded":
         close_issue_completed(token, owner, name, number)
         remove_issue_label(token, owner, name, number, "gateway-target-run")
+        remove_issue_label(token, owner, name, number, "gateway-request")
         return "closed_completed"
     if status == "target_failed":
         ensure_issue_label(token, owner, name, "gateway-target-failed", "b60205",
@@ -955,17 +977,19 @@ def apply_terminal_issue_policy(token: str, gateway_repository: str, issue: dict
         add_issue_label(token, owner, name, number, "gateway-target-failed")
         close_issue_completed(token, owner, name, number)
         remove_issue_label(token, owner, name, number, "gateway-target-run")
+        remove_issue_label(token, owner, name, number, "gateway-request")
         return "closed_failed"
     ensure_issue_label(token, owner, name, "gateway-target-cancelled", "d4c5f9",
                        "Target workflow cancelled; follow-up is separate. No automatic replay.")
     add_issue_label(token, owner, name, number, "gateway-target-cancelled")
     close_issue_completed(token, owner, name, number)
     remove_issue_label(token, owner, name, number, "gateway-target-run")
+    remove_issue_label(token, owner, name, number, "gateway-request")
     return "closed_cancelled"
 
 
-def target_unavailable_requires_review(comment: dict[str, Any], now: datetime | None = None) -> bool:
-    """Move an unobservable target run to manual review after 60 minutes."""
+def target_unavailable_requires_finalization(comment: dict[str, Any], now: datetime | None = None) -> bool:
+    """Finalize an unobservable target receipt after 60 minutes of bounded observation."""
     created_at = comment.get("created_at")
     if not isinstance(created_at, str):
         return False
@@ -979,16 +1003,44 @@ def target_unavailable_requires_review(comment: dict[str, Any], now: datetime | 
     return (current - created).total_seconds() >= 3600
 
 
-def apply_unavailable_manual_review(token: str, gateway_repository: str, issue: dict[str, Any]) -> str:
+def finalize_unavailable_target_receipt(token: str, gateway_repository: str, issue: dict[str, Any]) -> str:
+    """Finalize the Gateway dispatch receipt when the target run cannot be observed.
+
+    The target run's availability is not a reason to leave a Gateway Issue open.
+    Preserve an audit label, remove the observer index, and never replay the dispatch.
+    """
     number = issue.get("number")
     if type(number) is not int or number <= 0:
         raise ValueError("target lifecycle Issue number is invalid")
     owner, name = gateway_repository.split("/", 1)
-    ensure_issue_label(token, owner, name, "gateway-manual-review", "d93f0b",
-                       "Gateway lifecycle record requires operator review; automatic replay is disabled.")
-    add_issue_label(token, owner, name, number, "gateway-manual-review")
+    ensure_issue_label(
+        token, owner, name, "gateway-target-unavailable", "b60205",
+        "Target workflow run could not be observed; Gateway dispatch receipt is finalized. Target follow-up is target-owned; no automatic replay.",
+    )
+    add_issue_label(token, owner, name, number, "gateway-target-unavailable")
+    close_issue_completed(token, owner, name, number)
     remove_issue_label(token, owner, name, number, "gateway-target-run")
-    return "manual_review"
+    remove_issue_label(token, owner, name, number, "gateway-manual-review")
+    remove_issue_label(token, owner, name, number, "gateway-request")
+    return "closed_unavailable"
+
+
+
+def finalize_unconfirmed_cancel(token: str, gateway_repository: str, issue: dict[str, Any]) -> str:
+    """Close an unconfirmed cancellation receipt; target-run progress is not a Gateway backlog."""
+    number=issue.get("number")
+    if type(number) is not int or number<=0:
+        raise ValueError("unconfirmed cancellation Issue number is invalid")
+    owner,name=gateway_repository.split("/",1)
+    ensure_issue_label(
+        token,owner,name,"gateway-result-unconfirmed","b60205",
+        "Closed Gateway request receipt with an unconfirmed cancellation outcome; no automatic replay or open manual-review task.",
+    )
+    add_issue_label(token,owner,name,number,"gateway-result-unconfirmed")
+    close_issue_not_planned(token,owner,name,number)
+    for label in ("gateway-request","gateway-target-run","gateway-manual-review"):
+        remove_issue_label(token,owner,name,number,label)
+    return "closed_unconfirmed"
 
 
 def update_gateway_result_target_outcome(token: str, gateway_repository: str, issue_number: int, record: dict[str, Any], status: str, conclusion: str | None) -> None:
@@ -1043,7 +1095,7 @@ def observe_command(record: dict[str, Any], gateway_repository: str) -> None:
             disposition = "reconciled_cancelled"
             write_output("queue_wakeup", "true")
         else:
-            disposition = "manual_review_retained"
+            disposition = finalize_unconfirmed_cancel(gateway_token, gateway_repository, issue)
         summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
         if summary_path:
             with open(summary_path, "a", encoding="utf-8") as handle:
@@ -1057,7 +1109,7 @@ def observe_command(record: dict[str, Any], gateway_repository: str) -> None:
             remove_issue_label(gateway_token, owner, name, issue["number"], "gateway-target-run")
             disposition = "stale_index_removed"
         else:
-            disposition = apply_unavailable_manual_review(gateway_token, gateway_repository, issue)
+            disposition = finalize_unavailable_target_receipt(gateway_token, gateway_repository, issue)
         summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
         if summary_path:
             with open(summary_path, "a", encoding="utf-8") as handle:
@@ -1096,10 +1148,10 @@ def observe_command(record: dict[str, Any], gateway_repository: str) -> None:
     if status in {"target_succeeded", "target_failed", "target_cancelled"}:
         update_gateway_result_target_outcome(gateway_token, gateway_repository, validated["issue_number"], validated, status, conclusion)
         disposition = apply_terminal_issue_policy(gateway_token, gateway_repository, issue, status)
-    elif status == "target_unavailable" and target_unavailable_requires_review(comment):
-        disposition = apply_unavailable_manual_review(gateway_token, gateway_repository, issue)
+    elif status == "target_unavailable" and target_unavailable_requires_finalization(comment):
+        disposition = finalize_unavailable_target_receipt(gateway_token, gateway_repository, issue)
     else:
-        disposition = "active"
+        disposition = close_gateway_receipt_keep_target_observer_index(gateway_token, gateway_repository, issue)
     if status in {"target_succeeded", "target_failed", "target_cancelled"}:
         write_output("queue_wakeup", "true")
     summary_line = f"- Issue #{validated['issue_number']}: **{status}** — {summary}; tracker={disposition} ([target run]({validated['run_url']}))"

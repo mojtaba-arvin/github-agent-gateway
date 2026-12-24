@@ -849,11 +849,14 @@ class GatewayQueueRecordTests(unittest.TestCase):
         }))
         self.assertTrue(dispatch_is_authorized({"status": "queued", "retry_safe": True}))
 
-    def test_manual_review_requests_keep_the_discovery_label_for_follow_up(self):
+    def test_unresolved_outcomes_are_finalized_without_open_manual_review_labels(self):
         source=(Path(__file__).resolve().parents[1]/"scripts/process_gateway_queue.py").read_text(encoding="utf-8")
         self.assertIn('if reconciled.get("status") in {"completed","failed"}',source)
         self.assertIn('if status=="manual_review":',source)
         self.assertIn("index_manual_review(token,owner,name,repository,repository_id,issue,record,manual_reviews)",source)
+        self.assertIn('"state":"closed","state_reason":"not_planned"',source)
+        self.assertIn("gateway-result-unconfirmed",source)
+        self.assertNotIn('"assignees":sorted(assignees|{owner})',source)
 
     def test_queue_scan_has_explicit_issue_and_page_load_bounds(self):
         source=(Path(__file__).resolve().parents[1]/"scripts/process_gateway_queue.py").read_text(encoding="utf-8")
@@ -866,14 +869,14 @@ class GatewayQueueRecordTests(unittest.TestCase):
 
     def test_manual_review_recovery_is_fail_closed_and_never_reuses_request_id(self):
         guide=(Path(__file__).resolve().parents[1]/"docs/operator/user-guide.md").read_text(encoding="utf-8")
-        self.assertIn("## Recover a manual-review request",guide)
-        self.assertIn("Do not redispatch",guide)
+        self.assertIn("## Unconfirmed Gateway outcome receipts",guide)
+        self.assertIn("Never redispatch",guide)
         self.assertIn("new request ID",guide)
-        self.assertIn("no manual override",guide)
+        self.assertIn("Do not reopen the Gateway receipt",guide)
         source=(Path(__file__).resolve().parents[1]/"scripts/process_gateway_queue.py").read_text(encoding="utf-8")
         self.assertIn('if status=="manual_review":',source)
 
-    def test_manual_review_index_is_separate_and_removes_queue_admission_label(self):
+    def test_unresolved_gateway_outcome_is_a_closed_audit_receipt_not_an_open_review_task(self):
         from unittest.mock import patch
         import os
         from scripts import process_gateway_queue as queue
@@ -887,14 +890,19 @@ class GatewayQueueRecordTests(unittest.TestCase):
                 items=[]
                 index_manual_review("token","mojtaba-arvin","github-agent-gateway",
                     "mojtaba-arvin/github-agent-gateway","1485549376",issue,record,items,comments=[])
-            self.assertEqual(api_mock.call_count,5)
-            self.assertIn("gateway-reconciliation-required",api_mock.call_args_list[1].args[3]["labels"])
-            self.assertIn("/labels/gateway-request",api_mock.call_args_list[2].args[2])
-            self.assertIn("assignees",api_mock.call_args_list[3].args[3])
-            self.assertIn("gateway-reconciliation:v1",api_mock.call_args_list[4].args[3]["body"])
+            calls=api_mock.call_args_list
+            self.assertEqual(calls[0].args[3]["name"],"gateway-result-unconfirmed")
+            self.assertEqual(calls[1].args[3]["labels"],["gateway-result-unconfirmed"])
+            self.assertIn("/labels/gateway-request",calls[2].args[2])
+            notice_call=next(call for call in calls if call.args[1]=="POST" and call.args[2].endswith("/comments"))
+            self.assertIn("gateway-reconciliation:v1",notice_call.args[3]["body"])
+            self.assertIn('"diagnosis_status": "finalized_unresolved"',notice_call.args[3]["body"])
+            close_call=next(call for call in calls if call.args[1]=="PATCH" and call.args[2].endswith("/issues/52"))
+            self.assertEqual(close_call.args[3],{"state":"closed","state_reason":"not_planned"})
+            self.assertFalse(any("assignees" in call.args[3] for call in calls if len(call.args)>3 and isinstance(call.args[3],dict)))
             self.assertEqual(items[0]["issue_number"],52)
-            self.assertEqual(items[0]["owner"],"mojtaba-arvin")
-            self.assertTrue(items[0]["due_at"])
+            self.assertEqual(items[0]["owner"],"")
+            self.assertEqual(items[0]["due_at"],"")
         finally:
             queue.MANUAL_REVIEW_LABEL_READY=previous
 
@@ -2115,11 +2123,13 @@ class PreviewAdmissionLifecycleTests(unittest.TestCase):
 
     def test_preview_closes_deterministic_rejections_and_indexes_uncertain_results(self):
         workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/gateway-inbox-preview.yml").read_text(encoding="utf-8")
-        self.assertIn("DUPLICATE_VALIDATION_INCOMPLETE|DUPLICATE_VALIDATION_LIMIT_EXCEEDED", workflow)
+        self.assertIn("ERROR_STAGE", workflow)
         self.assertIn("state_reason=not_planned", workflow)
-        self.assertIn("gateway-manual-review", workflow)
+        self.assertIn("gateway-result-unconfirmed", workflow)
+        self.assertNotIn("name=gateway-manual-review", workflow)
         self.assertIn("gateway-inbox:v1", workflow)
         self.assertIn("retry_authorized", workflow)
+        self.assertIn("steps.enqueue.outputs.queued != 'true'", workflow)
 
 
 class AsynchronousApplyDispatchTests(unittest.TestCase):
@@ -2307,7 +2317,9 @@ class AsynchronousApplyDispatchTests(unittest.TestCase):
 
     def test_preview_rejection_report_heredoc_closes_at_shell_column_zero(self):
         workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/gateway-inbox-preview.yml").read_text(encoding="utf-8")
-        report = workflow.split('case "$ERROR_CODE" in', 1)[1].split("esac", 1)[0]
+        report = workflow.split("Report rejected request without echoing its contents", 1)[1].split(
+            "\n      - name: Dispatch durable Apply queue scan", 1
+        )[0]
         self.assertIn("\n          PY\n", report)
         self.assertNotIn("\n              PY\n", report)
 

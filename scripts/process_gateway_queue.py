@@ -41,6 +41,7 @@ MAX_RECOVERY_DISPATCHING_RECORDS=20
 MAX_TERMINAL_RECOVERY_PAGES=15
 MAX_TERMINAL_RECOVERY_ISSUES=1500
 MANUAL_REVIEW_LABEL="gateway-reconciliation-required"
+FINALIZED_UNCONFIRMED_LABEL="gateway-result-unconfirmed"
 LEGACY_MANUAL_REVIEW_LABEL="gateway-manual-review"
 LEGACY_AWAITING_MERGE_LABEL="gateway-awaiting-merge"
 MANUAL_REVIEW_LABEL_READY=False
@@ -98,35 +99,16 @@ def manual_review_report(items:list[dict[str,Any]])->list[str]:
 def index_manual_review(token:str,owner:str,name:str,repository:str,repository_id:str,
         issue:dict[str,Any],record:dict[str,Any],items:list[dict[str,Any]],
         comments:list[dict[str,Any]]|None=None,diagnosis:dict[str,Any]|None=None)->None:
-    """Index manual review with one updatable, request-keyed structured notice."""
-    global MANUAL_REVIEW_LABEL_READY
-    if not MANUAL_REVIEW_LABEL_READY:
-        try:
-            api(token,"POST",f"/repos/{owner}/{name}/labels",{
-                "name":MANUAL_REVIEW_LABEL,"color":"b60205",
-                "description":"Gateway request needs bounded, owner-assigned read-only reconciliation; never replay automatically"})
-        except QueueAPIError as exc:
-            if exc.status!=422: raise
-            mark_handled_http_error(exc,422)
-        MANUAL_REVIEW_LABEL_READY=True
+    """Persist an unresolved Gateway outcome as a closed audit receipt, never an open human task."""
     number=issue.get("number")
-    if type(number) is not int: raise ValueError("reconciliation Issue number is invalid")
-    labels={item.get("name") for item in (issue.get("labels") or []) if isinstance(item,dict)}
-    if MANUAL_REVIEW_LABEL not in labels:
-        api(token,"POST",f"/repos/{owner}/{name}/issues/{number}/labels",{"labels":[MANUAL_REVIEW_LABEL]})
-    for stale in (LEGACY_MANUAL_REVIEW_LABEL,LEGACY_AWAITING_MERGE_LABEL,"gateway-request"):
-        if stale in labels:
-            try: api(token,"DELETE",f"/repos/{owner}/{name}/issues/{number}/labels/{stale}")
-            except QueueAPIError as exc:
-                if exc.status!=404: raise
-                mark_handled_http_error(exc,404)
-    assignees={str(item.get("login")) for item in (issue.get("assignees") or []) if isinstance(item,dict)}
-    if owner not in assignees:
-        api(token,"PATCH",f"/repos/{owner}/{name}/issues/{number}",{"assignees":sorted(assignees|{owner})})
-    record["reconciliation_owner"]=owner
+    if type(number) is not int: raise ValueError("unconfirmed Gateway receipt Issue number is invalid")
+    record["reconciliation_owner"]=""
+    record["reconciliation_due_at"]=""
     request_id=str(record.get("request_id") or f"issue-{number}")
     request_digest=str(record.get("request_digest") or "")
     record["reconciliation_reason_code"]=str(record.get("reconciliation_reason_code") or classify_reconciliation_reason(record))
+    # Verify the complete comment history before the first write. An incomplete
+    # inventory must never leave a half-finalized receipt or duplicate notice.
     if comments is None or len(comments) >= 50:
         complete_comments, inventory_complete = bounded_pages(
             token,
@@ -142,19 +124,45 @@ def index_manual_review(token:str,owner:str,name:str,repository:str,repository_i
             )
         comments = complete_comments
     existing=find_existing_reconciliation_notice(comments,request_id,request_digest)
-    due=(existing[1].get("due_at") if existing else None) or record.get("reconciliation_due_at")
-    if not isinstance(due,str) or not due:
-        due=(datetime.now(timezone.utc)+timedelta(minutes=60)).replace(microsecond=0).isoformat().replace("+00:00","Z")
-    record["reconciliation_due_at"]=due
     terminal_payload=record.get("terminal_result_payload")
     reconciliation_result=(
         {"status":record.get("terminal_status") or "", "payload":terminal_payload}
         if isinstance(terminal_payload,dict) else None
     )
+    final_diagnosis={
+        **(diagnosis or {}),
+        "status":"finalized_unresolved",
+        "reason":str((diagnosis or {}).get("reason") or record.get("reason") or "Gateway could not safely resolve the operation outcome."),
+        "resolution":"terminal_unresolved_no_replay",
+        "close_reason":"not_planned",
+        "retry_authorized":False,
+    }
     notice=build_reconciliation_notice(
-        number,record,owner,due,result=reconciliation_result,diagnosis=diagnosis
+        number,record,"","",result=reconciliation_result,diagnosis=final_diagnosis
     )
+    notice["policy"]="Gateway request lifecycle is finalized; unresolved outcome is preserved for explicit future inspection; never replay an ambiguous mutation."
     body=render_reconciliation_notice(notice)
+
+    # The label is a historical classification on a closed receipt, not a task queue.
+    global MANUAL_REVIEW_LABEL_READY
+    if not MANUAL_REVIEW_LABEL_READY:
+        try:
+            api(token,"POST",f"/repos/{owner}/{name}/labels",{
+                "name":FINALIZED_UNCONFIRMED_LABEL,"color":"b60205",
+                "description":"Closed Gateway request receipt with an unconfirmed outcome; no automatic replay or open manual-review task"})
+        except QueueAPIError as exc:
+            if exc.status!=422: raise
+            mark_handled_http_error(exc,422)
+        MANUAL_REVIEW_LABEL_READY=True
+    labels={item.get("name") for item in (issue.get("labels") or []) if isinstance(item,dict)}
+    if FINALIZED_UNCONFIRMED_LABEL not in labels:
+        api(token,"POST",f"/repos/{owner}/{name}/issues/{number}/labels",{"labels":[FINALIZED_UNCONFIRMED_LABEL]})
+    for stale in (MANUAL_REVIEW_LABEL,LEGACY_MANUAL_REVIEW_LABEL,LEGACY_AWAITING_MERGE_LABEL,"gateway-request"):
+        if stale in labels:
+            try: api(token,"DELETE",f"/repos/{owner}/{name}/issues/{number}/labels/{stale}")
+            except QueueAPIError as exc:
+                if exc.status!=404: raise
+                mark_handled_http_error(exc,404)
     if existing:
         if existing[1]!=notice:
             api(token,"PATCH",f"/repos/{owner}/{name}/issues/comments/{existing[0]['id']}",{"body":body})
@@ -164,9 +172,9 @@ def index_manual_review(token:str,owner:str,name:str,repository:str,repository_i
     else:
         api(token,"POST",f"/repos/{owner}/{name}/issues/{number}/comments",{"body":body})
         METRICS["reconciliation_cases_created"] = int(METRICS.get("reconciliation_cases_created", 0)) + 1
-        METRICS["reconciliation_owner_notifications"] = int(
-            METRICS.get("reconciliation_owner_notifications", 0)
-        ) + 1
+    # The Issue is a Gateway-operation receipt, not a human task queue.
+    if issue.get("state") != "closed":
+        api(token,"PATCH",f"/repos/{owner}/{name}/issues/{number}",{"state":"closed","state_reason":"not_planned"})
     add_manual_review(items,issue,record)
 
 
