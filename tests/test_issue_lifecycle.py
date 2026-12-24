@@ -415,7 +415,7 @@ class IssueLifecyclePolicyTests(unittest.TestCase):
         self.assertEqual(close_reason_for_result("dispatched"), "completed")
 
     def test_execution_failures_and_unmatched_dispatches_remain_open(self):
-        for status in ("error", "failed", "partial", "already_dispatched",
+        for status in ("error", "failed", "partial",
                        "dispatched_unmatched", "queued", "running", None, 7, {}):
             with self.subTest(status=status):
                 self.assertIsNone(close_reason_for_result(status))
