@@ -430,7 +430,7 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn("gateway-result-unconfirmed",rejected)
         self.assertNotIn("name=gateway-manual-review",rejected)
         self.assertIn("state_reason=not_planned",rejected)
-        self.assertIn("steps.enqueue.outputs.queued != 'true'",rejected)
+        self.assertIn("steps.enqueue.outputs.queued != 'true'",preview)
         self.assertIn("|| 'admission'",rejected)
 
     def test_workflow_dispatch_receives_reauthenticated_source_issue_identity(self):
