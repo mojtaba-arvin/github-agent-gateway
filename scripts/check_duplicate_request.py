@@ -167,6 +167,10 @@ def validate_duplicate_request(
             "operation_matches": bool(retry_payload and retry_payload.get("operation") == operation),
             "target_matches": bool(isinstance(retry_target, dict) and retry_target.get("repository") == target_repository),
             "retry_request_not_chained": bool(isinstance(retry_params, dict) and retry_params.get("retry_of_issue_number") is None),
+            "comment_count": len(retry_comment_nodes) if isinstance(retry_comment_nodes, list) else 0,
+            "trusted_author_count": 0,
+            "result_marker_count": 0,
+            "request_id_match_count": 0,
             "trusted_result_count": 0,
             "result_digest_matches": False,
             "result_is_pre_execution_failure": False,
@@ -192,12 +196,16 @@ def validate_duplicate_request(
             for comment in retry_comment_nodes:
                 author = (comment.get("author") or {}).get("login") if isinstance(comment, dict) else None
                 body = comment.get("body", "") if isinstance(comment, dict) else ""
-                if author not in {"github-actions[bot]", "mojtaba-repository-automation[bot]"}:
-                    continue
                 if not isinstance(body, str) or not body.startswith("gateway-result:v1"):
+                    continue
+                diagnostics["result_marker_count"] += 1
+                if author in {"github-actions[bot]", "mojtaba-repository-automation[bot]"}:
+                    diagnostics["trusted_author_count"] += 1
+                else:
                     continue
                 if not re.search(r"(?m)^Request: " + re.escape(retry_request_id) + r"\s*$", body):
                     continue
+                diagnostics["request_id_match_count"] += 1
                 lines = {
                     line.partition(":")[0].strip(): line.partition(":")[2].strip()
                     for line in body.splitlines() if ":" in line
