@@ -46,6 +46,24 @@ class RolloutError(RuntimeError):
     """Fail-closed error without repository identifiers."""
 
 
+def _rollout_execution_mode(environment: dict[str, str]) -> str:
+    """Scheduled runs are read-only; Apply requires a manual, explicit confirmation."""
+    event = environment.get("GITHUB_EVENT_NAME", "")
+    if event not in {"schedule", "workflow_dispatch"}:
+        raise RolloutError("CONSUMER_ROLLOUT_EVENT_NOT_ALLOWED")
+    mode = environment.get("BOOTSTRAP_ROLLOUT_MODE", "preview").strip().lower()
+    if mode not in {"preview", "apply"}:
+        raise RolloutError("CONSUMER_ROLLOUT_MODE_INVALID")
+    if event == "schedule" and mode != "preview":
+        raise RolloutError("SCHEDULED_CONSUMER_APPLY_FORBIDDEN")
+    if mode == "apply" and (
+        event != "workflow_dispatch"
+        or environment.get("BOOTSTRAP_ROLLOUT_APPLY_SCOPE_CONFIRMED", "false").strip().lower() != "true"
+    ):
+        raise RolloutError("CONSUMER_APPLY_SCOPE_NOT_CONFIRMED")
+    return mode
+
+
 def _is_self_adoption_target(repository: str) -> bool:
     return isinstance(repository, str) and repository.casefold() == BOOTSTRAP_SOURCE_REPOSITORY.casefold()
 
@@ -534,6 +552,7 @@ def _write_summary(counts: dict[str, int], classification: str, version: str) ->
 
 def run() -> int:
     try:
+        rollout_mode = _rollout_execution_mode(os.environ)
         app_id = int(os.environ.get("GATEWAY_APP_ID", ""))
         installation_id = int(os.environ.get("GATEWAY_INSTALLATION_ID", ""))
         actor_id = os.environ.get("GATEWAY_ACTOR_ID", "")
@@ -610,6 +629,7 @@ def run() -> int:
             "branch_cleanup_requested": 0,
             "legacy": len(legacy_candidates), "legacy_updated": 0,
             "legacy_no_change": 0, "legacy_deferred": 0, "legacy_failed": 0,
+            "legacy_preview_ready": 0, "preview_only": 0,
         }
         diagnostics: dict[str, int] = {}
 
@@ -654,6 +674,10 @@ def run() -> int:
                     raise RolloutError("LEGACY_PREVIEW_BASE_SHA_INVALID")
                 if not isinstance(plan_digest, str) or not re.fullmatch(r"[0-9a-f]{64}", plan_digest):
                     raise RolloutError("LEGACY_PREVIEW_PLAN_DIGEST_INVALID")
+                if rollout_mode == "preview":
+                    counts["legacy_preview_ready"] += 1
+                    counts["preview_only"] += 1
+                    continue
                 binding = {
                     "destination_base_sha": base_sha,
                     "plan_digest": plan_digest,
@@ -788,6 +812,9 @@ def run() -> int:
                     if not changed_paths:
                         counts["no_change"] += 1
                         continue
+                    if rollout_mode == "preview":
+                        counts["preview_only"] += 1
+                        continue
                     binding = {
                         "destination_base_sha": preview_data.get("destination_base_sha"),
                         "plan_digest": preview_data.get("plan_digest"),
@@ -852,6 +879,7 @@ def run() -> int:
 
         _write_summary(counts, str(classification.get("classification")), str(version))
         print(json.dumps({
+            "mode": rollout_mode,
             "rollout": counts,
             "diagnostics": diagnostics,
             "classification": classification.get("classification"),

@@ -10,6 +10,9 @@ _CLOSE_REASONS: Final[dict[str, str]] = {
     "success": "completed",
     # Exact run correlation proves Gateway delivery; target execution has its own lifecycle.
     "dispatched": "completed",
+    # A prior run is returned as already_dispatched only after exact workflow,
+    # repository, ref, and SHA correlation succeeds.
+    "already_dispatched": "completed",
     "cancelled": "not_planned",
     "rejected": "not_planned",
     "duplicate": "not_planned",

@@ -318,7 +318,7 @@ class BootstrapConsumerRolloutTests(unittest.TestCase):
         self.assertEqual(rollout._apply_result_disposition(partial), "failed")
         self.assertEqual(rollout._apply_result_disposition(unverified), "failed")
 
-    def test_scheduled_rollout_is_serial_and_keeps_target_identities_out_of_logs(self):
+    def test_scheduled_rollout_is_preview_only_and_keeps_target_identities_out_of_logs(self):
         workflow = (rollout.ROOT / ".github/workflows/bootstrap-consumer-rollout.yml").read_text(encoding="utf-8")
         self.assertIn('cron: "*/15 * * * *"', workflow)
         self.assertIn("cancel-in-progress: false", workflow)
@@ -327,12 +327,39 @@ class BootstrapConsumerRolloutTests(unittest.TestCase):
         self.assertIn("bootstrap-legacy-source", workflow)
         self.assertIn("BOOTSTRAP_LEGACY_SOURCE_ROOT", workflow)
         self.assertIn("BOOTSTRAP_TEMPLATE_SOURCE_READY", workflow)
+        self.assertIn("BOOTSTRAP_ROLLOUT_MODE:", workflow)
+        self.assertIn("github.event_name == 'schedule' && 'preview'", workflow)
+        self.assertIn("BOOTSTRAP_ROLLOUT_APPLY_SCOPE_CONFIRMED", workflow)
+        self.assertIn("mode:", workflow)
+        self.assertIn("apply_scope_confirmed:", workflow)
         self.assertIn("continue-on-error: true", workflow)
         self.assertIn("permission-contents: read", workflow)
         self.assertNotIn("permission-contents: write", workflow)
         runner = (rollout.ROOT / "scripts/run_bootstrap_consumer_rollout.py").read_text(encoding="utf-8")
         self.assertIn('{"repository_ids": [repository_id], "permissions": permissions}', runner)
+        self.assertIn("SCHEDULED_CONSUMER_APPLY_FORBIDDEN", runner)
+        self.assertIn('if rollout_mode == "preview":', runner)
         self.assertIn("Never log repository names", runner)
+
+    def test_scheduled_runs_cannot_apply_and_manual_apply_requires_confirmation(self):
+        self.assertEqual(rollout._rollout_execution_mode({"GITHUB_EVENT_NAME": "schedule"}), "preview")
+        with self.assertRaisesRegex(rollout.RolloutError, "SCHEDULED_CONSUMER_APPLY_FORBIDDEN"):
+            rollout._rollout_execution_mode({
+                "GITHUB_EVENT_NAME": "schedule",
+                "BOOTSTRAP_ROLLOUT_MODE": "apply",
+                "BOOTSTRAP_ROLLOUT_APPLY_SCOPE_CONFIRMED": "true",
+            })
+        self.assertEqual(rollout._rollout_execution_mode({"GITHUB_EVENT_NAME": "workflow_dispatch"}), "preview")
+        with self.assertRaisesRegex(rollout.RolloutError, "CONSUMER_APPLY_SCOPE_NOT_CONFIRMED"):
+            rollout._rollout_execution_mode({
+                "GITHUB_EVENT_NAME": "workflow_dispatch",
+                "BOOTSTRAP_ROLLOUT_MODE": "apply",
+            })
+        self.assertEqual(rollout._rollout_execution_mode({
+            "GITHUB_EVENT_NAME": "workflow_dispatch",
+            "BOOTSTRAP_ROLLOUT_MODE": "apply",
+            "BOOTSTRAP_ROLLOUT_APPLY_SCOPE_CONFIRMED": "true",
+        }), "apply")
 
     def test_write_token_permissions_match_registered_template_update_apply_contract(self):
         request = rollout._request(

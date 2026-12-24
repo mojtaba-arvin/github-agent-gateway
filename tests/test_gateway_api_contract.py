@@ -29,7 +29,7 @@ class GatewayRequestContractTests(unittest.TestCase):
         self.assertEqual(BOOTSTRAP_THIRD_RELEASE_SOURCE_COMMIT, "9c9ee1d4e5d7c2e9502c37b5c2a2d93808f3cc4e")
         self.assertEqual(BOOTSTRAP_LEGACY_SOURCE_COMMIT, "5a970416f0ad503f5f91aca231ab87ec5e30e6cb")
         self.assertEqual(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, "7851d6633de8749b8567cd02bcc12e2fa36025fd")
-        self.assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "7851d6633de8749b8567cd02bcc12e2fa36025fd")
+        self.assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "8b6f06de5f2eff53c1d1ed139a394e072af20885")
         self.assertIn("f15d9003f51495a3998a972b7306a77f71852492", BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS)
         self.assertIn("1eefd7daca9214dc1599807ba7b4048c9aa5fc3c", BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS)
         self.assertIn("1b409e11345615b2a363d42bc8df2fd6697b01ea", BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS)
@@ -128,16 +128,20 @@ class GatewayRequestContractTests(unittest.TestCase):
         row = next(line for line in summary.splitlines() if line.startswith("| GH-021 |"))
         self.assertEqual(
             BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
-            "7851d6633de8749b8567cd02bcc12e2fa36025fd",
+            "8b6f06de5f2eff53c1d1ed139a394e072af20885",
+        )
+        self.assertNotEqual(
+            BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
+            BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT,
         )
         self.assertIn(
-            "6dba46f05c1137346650f5a624454d1c5b3a14c7",
+            "7851d6633de8749b8567cd02bcc12e2fa36025fd",
             BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS,
         )
         for value in (
             BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
-            "Bootstrap v1.0.5",
-            "078496435432f88192fee8171c7ee7e5e8e13563",
+            "Bootstrap v1.0.6",
+            "9f2dc24e8c3cdc00cbb1507f66ef66df089dae3e",
             "Gateway child version `0.3.3`",
             "8b0b156156411db9cc4ba964e71cbe420a0dc75a",
         ):
@@ -146,9 +150,9 @@ class GatewayRequestContractTests(unittest.TestCase):
         contract = (root / "gateway/api_contract.py").read_text(encoding="utf-8")
         source_comment = next(
             line for line in contract.splitlines()
-            if "Immutable Bootstrap v1.0.5 release commit" in line
+            if "Immutable Bootstrap v1.0.6 release commit" in line
         )
-        self.assertIn("078496435432f88192fee8171c7ee7e5e8e13563", source_comment)
+        self.assertIn("9f2dc24e8c3cdc00cbb1507f66ef66df089dae3e", source_comment)
         self.assertIn("Previous v0.2.26 remains compatibility-only", source_comment)
         self.assertIn("0.3.3", source_comment)
         self.assertIn("8b0b156156411db9cc4ba964e71cbe420a0dc75a", source_comment)
@@ -2217,3 +2221,13 @@ class ReleaseWorkflowDocumentationConsistencyTests(unittest.TestCase):
         self.assertIn("Actions:write + Contents:write", gh008_row)
         self.assertIn("Administration:write", gh008_row)
 
+
+
+    def test_personal_ghcr_visibility_mutation_remains_unsupported_without_app_endpoint(self):
+        root = Path(__file__).resolve().parents[1]
+        capabilities = (root / "docs/product/capabilities.md").read_text(encoding="utf-8")
+        self.assertNotIn("rest.packages.container.visibility.update", OPERATIONS)
+        self.assertIn("Unsupported boundary: personal-account GHCR package visibility", capabilities)
+        self.assertIn("classic personal access token", capabilities)
+        self.assertIn("does not include a package-visibility update endpoint", capabilities)
+        self.assertIn("public visibility is irreversible", capabilities.lower())
