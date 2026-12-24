@@ -619,6 +619,76 @@ class ExactTerminalReconciliationTests(unittest.TestCase):
         self.assertTrue(notice["evidence_complete"])
         self.assertEqual(notice["missing_evidence"], [])
 
+    def test_successful_mutating_workflow_dispatch_requires_semantic_postcondition(self):
+        repository = "mojtaba-arvin/github-agent-gateway"
+        request_id = "gateway-branch-cleanup-batch-20261223-006"
+        request = SimpleNamespace(repository=repository, operation="workflow.dispatch", params={})
+        record = {"request_id": request_id, "request_digest": "b" * 64,
+                  "repository": repository, "operation": "workflow.dispatch"}
+        result = {"status": "result_unconfirmed", "payload": {
+            "operation": "workflow.dispatch", "repository": repository, "request_id": request_id,
+            "data": {"request_id": request_id, "run_id": 123, "run_url": f"https://github.com/{repository}/actions/runs/123",
+                "workflow_id": 55, "workflow_path": ".github/workflows/gateway-branch-cleanup-batch.yml",
+                "target_ref": "main"},
+        }}
+        run = {"id": 123, "workflow_id": 55, "path": ".github/workflows/gateway-branch-cleanup-batch.yml",
+               "event": "workflow_dispatch", "head_branch": "main",
+               "name": f"Gateway batch cleanup / {request_id}", "status": "completed", "conclusion": "success"}
+        def read_public(repo, path):
+            if path == f"/repos/{repository}":
+                return 200, {"private": False, "default_branch": "main"}
+            return 200, run
+        decision = diagnose_read_only(request, record, result, read_public)
+        self.assertEqual(decision["status"], "unresolved")
+        self.assertIn("not registered as read-only", decision["reason"])
+
+    def test_bootstrap_existing_pr_conflict_with_explicit_zero_writes_resolves_not_planned(self):
+        repository = "mojtaba-arvin/phdnews-md"
+        request = SimpleNamespace(repository=repository, operation="bootstrap.adoption", params={})
+        record = {"request_id": "bootstrap-preview-1", "request_digest": "c" * 64,
+                  "repository": repository, "operation": "bootstrap.adoption"}
+        result = {"status": "error", "payload": {
+            "operation": "bootstrap.adoption", "repository": repository,
+            "data": {"adoption_status": "BLOCKED_EXISTING_PR_MERGE_CONFLICT",
+                "no_writes": True, "writes_performed": False,
+                "destination_base_sha": "7" * 40, "plan": {"operation_count": 0}},
+            "mutation_evidence": [],
+        }}
+        def unexpected_read(*_args):
+            raise AssertionError("an explicit zero-write bootstrap preflight requires no target probe")
+        decision = diagnose_read_only(request, record, result, unexpected_read)
+        self.assertEqual(decision["status"], "resolved")
+        self.assertEqual(decision["resolution"], "no_target_mutation")
+        self.assertEqual(decision["close_reason"], "not_planned")
+
+    def test_conflicting_preview_only_markers_resolve_when_no_apply_exists(self):
+        repository = "mojtaba-arvin/phdnews-md"
+        request = SimpleNamespace(repository=repository, operation="bootstrap.adoption", params={})
+        record = {"request_id": "bootstrap-preview-2", "request_digest": "e" * 64,
+            "repository": repository, "operation": "bootstrap.adoption",
+            "reason": "queue marker history conflicts on immutable field preview_run",
+            "attempt": 0, "dispatch_authorized": True, "mutation_count": 0}
+        def unexpected_read(*_args):
+            raise AssertionError("preview-only marker conflict must not probe or mutate the target")
+        decision = diagnose_read_only(request, record, None, unexpected_read)
+        self.assertEqual(decision["status"], "resolved")
+        self.assertEqual(decision["resolution"], "no_target_mutation")
+        self.assertEqual(decision["close_reason"], "not_planned")
+
+    def test_result_parser_preserves_inline_mutation_evidence_without_json_block(self):
+        from scripts.process_gateway_queue import parse_result
+        body = "\\n".join([
+            "gateway-result:v1", "",
+            "Request: release-request-1",
+            "Request digest: " + "f" * 64,
+            "Target repository: mojtaba-arvin/android-sim-call-recorder",
+            "Status: RESULT_UNCONFIRMED",
+            "Workflow run: https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/99",
+            'Mutation evidence: [{"method":"POST","path":"/git/refs","accepted":true,"http_status":201}]',
+        ])
+        parsed = parse_result(body)
+        self.assertEqual(parsed["payload"]["mutation_evidence"][0]["http_status"], 201)
+
     def test_workflow_dispatch_run_identity_mismatch_stays_unresolved(self):
         repository = "mojtaba-arvin/ghif"
         request_id = "request-123"
