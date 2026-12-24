@@ -304,7 +304,7 @@ def main() -> int:
         if summary:
             with open(summary, "a", encoding="utf-8") as handle:
                 handle.write("## Bootstrap consumer inventory\n\n")
-                handle.write(f"- Complete installation inventory: {result['installed_repository_count']} repositories\n")
+                handle.write("- Complete App installation inventory pagination verified.\n")
                 handle.write(f"- Public repositories inspected: {result['inspected_public_repository_count']}\n")
                 handle.write(f"- Valid enrolled consumers: {len(result['enrolled'])}\n")
                 handle.write(f"- Legacy migration candidates: {len(result['legacy_migration_candidates'])}\n")
