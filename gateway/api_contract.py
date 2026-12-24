@@ -1594,6 +1594,7 @@ BOOTSTRAP_ADOPTION_APPLY_PERMISSIONS = {
     "workflows": "write",
     "issues": "write",
     "pull_requests": "write",
+    "checks": "read",
 }
 BOOTSTRAP_TEMPLATE_UPDATE_PREVIEW_PERMISSIONS = {"contents": "read"}
 BOOTSTRAP_TEMPLATE_UPDATE_APPLY_PERMISSIONS = {

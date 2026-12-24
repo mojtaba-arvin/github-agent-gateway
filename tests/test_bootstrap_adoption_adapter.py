@@ -224,7 +224,7 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
                 ("preview", {}, {"contents": "read", "issues": "read", "pull_requests": "read"}),
                 ("apply", {"destination_base_sha": BASE, "plan_digest": DIGEST,
                            "idempotency_key": "adoption-parent-apply-001"},
-                 {"contents": "write", "workflows": "write", "issues": "write", "pull_requests": "write"}),
+                 {"contents": "write", "workflows": "write", "issues": "write", "pull_requests": "write", "checks": "read"}),
             ):
                 request = self.request(operation, **extra)
                 self.assertEqual(required_permissions_for_request(request), parent_permissions)

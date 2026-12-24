@@ -2420,6 +2420,31 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
                 repository_id=repository_id,
                 actor_id=actor_id,
             )
+        if p.get("operation") == "apply":
+            from .bootstrap_repository_admin_apply import verify_initiating_admin
+            try:
+                verify_initiating_admin(
+                    client,
+                    repository=request.repository,
+                    repository_id=repository_id,
+                    actor_id=actor_id,
+                    actor_login=actor_login,
+                )
+            except Exception:
+                return _result(
+                    "bootstrap.adoption",
+                    "error",
+                    {
+                        "adoption_status": "BLOCKED_REQUESTER_NOT_ADMIN",
+                        "target_repository": request.repository,
+                        "target_repository_id": repository_id,
+                        "writes_performed": bool(client.mutation_succeeded),
+                        "no_writes": not bool(client.mutation_succeeded),
+                    },
+                    errors=[{"code": "REQUESTER_NOT_EFFECTIVE_ADMIN"}],
+                    mutation_evidence=list(client.mutation_evidence),
+                )
+
         if p.get("operation") in {"template_update_preview", "template_update_apply"}:
             from .bootstrap_template_update import execute as execute_bootstrap_template_update
             return execute_bootstrap_template_update(
