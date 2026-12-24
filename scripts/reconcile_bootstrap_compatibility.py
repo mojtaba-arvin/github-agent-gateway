@@ -523,8 +523,42 @@ def classify_release_impact(baseline: dict[str, Any], target: dict[str, Any]) ->
         for item in old_supported.values()
     }
     newly_unsupported_old_support = bool(old_supported_components & set(new_unsupported))
+    def is_version_only_bootstrap_transition(previous: dict[str, Any]) -> bool:
+        previous_components = previous.get("components")
+        if not isinstance(previous_components, dict):
+            return False
+        if previous_components.get("github-repository-bootstrap") != baseline.get("version"):
+            return False
+        previous_other_components = {
+            key: value for key, value in previous_components.items()
+            if key != "github-repository-bootstrap"
+        }
+        previous_contract = {
+            key: value for key, value in previous.items()
+            if key not in {"id", "components"}
+        }
+        for candidate in new_supported.values():
+            candidate_components = candidate.get("components")
+            if not isinstance(candidate_components, dict):
+                continue
+            if candidate_components.get("github-repository-bootstrap") != target.get("version"):
+                continue
+            candidate_other_components = {
+                key: value for key, value in candidate_components.items()
+                if key != "github-repository-bootstrap"
+            }
+            candidate_contract = {
+                key: value for key, value in candidate.items()
+                if key not in {"id", "components"}
+            }
+            if (candidate_other_components == previous_other_components
+                    and candidate_contract == previous_contract):
+                return True
+        return False
+
     removed_supported_combination = any(
-        key not in new_supported or old_supported[key] != new_supported[key]
+        (key not in new_supported or old_supported[key] != new_supported[key])
+        and not is_version_only_bootstrap_transition(old_supported[key])
         for key in old_supported
     )
     manifest_schema_break = (
