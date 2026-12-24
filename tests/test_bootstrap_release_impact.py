@@ -29,7 +29,7 @@ def release_fixture(version, *, files=None, managed_paths=None, manifest_schemas
     supported = supported or [{"id": "bootstrap-v1-gateway-v1"}]
     for record in managed_paths.values():
         source = record.get("source_path")
-        if source and source in files:
+        if source and source in files and "sha256" not in record:
             record["sha256"] = digest(files[source])
         migration = record.get("reconciliation")
         if migration:
