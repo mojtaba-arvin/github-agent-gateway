@@ -85,7 +85,7 @@ class TargetWorkflowLifecycleContractTests(unittest.TestCase):
 
     def test_adr_0006_separates_age_alerts_from_issue_state_transitions(self):
         adr = (ROOT / "docs/architecture/decisions/ADR-0006-issue-lifecycle-reconciliation.md").read_text(encoding="utf-8")
-        self.assertIn("Age alone must never close an Issue", adr)
+        self.assertIn("Age alone must never classify a target as succeeded/failed or authorize a retry", adr)
         self.assertIn("60 minutes or more", adr)
         self.assertIn("No automatic replay", adr)
         self.assertIn("Ordinary Issues without a trusted Gateway lifecycle marker are not changed", adr)
