@@ -107,6 +107,9 @@ def release_fixture(version, *, files=None, managed_paths=None, manifest_schemas
         "version": version,
         "tag": "v" + version,
         "release_commit": COMMIT,
+        "functional_source_commit": COMMIT,
+        "descriptor_sha256": "c" * 64,
+        "release_manifest_sha256": "d" * 64,
         **reconciler.inspect_bootstrap_archive(payload, version),
     }
 
