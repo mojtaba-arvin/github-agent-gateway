@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT))
 
-from discover_bootstrap_consumers import GitHub as InventoryGitHub, discover
+from discover_bootstrap_consumers import DEFAULT_UPDATE_POLICY, GitHub as InventoryGitHub, discover
 from classify_bootstrap_release_impact import classify_latest
 from reconcile_bootstrap_compatibility import GitHub as ReleaseGitHub, ReconcileError
 from gateway.api_contract import (
@@ -257,6 +257,7 @@ def _reconcile_applied_pull_request(
     *,
     target_token: str,
     source_commit: str,
+    update_policy: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Read back the exact Apply PR and reconcile native auto-merge and tracking Issue."""
     data = applied.get("data")
@@ -308,6 +309,11 @@ def _reconcile_applied_pull_request(
         return {"outcome": "closed_unmerged", "tracking_issue_closed": False, "pull_request_number": number}
     if pull.get("draft") is True:
         return {"outcome": "deferred", "reason": "DRAFT_PR"}
+    policy = update_policy or DEFAULT_UPDATE_POLICY
+    if policy.get("enabled") is not True:
+        return {"outcome": "deferred", "reason": "DESTINATION_UPDATE_POLICY_DISABLED"}
+    if policy.get("auto_merge") == "never":
+        return {"outcome": "pull_request_ready", "pull_request_number": number, "reason": "DESTINATION_AUTO_MERGE_RESTRICTED"}
     labels = {
         str(item.get("name", "")).casefold()
         for item in (pull.get("labels") or []) if isinstance(item, dict)
@@ -519,7 +525,7 @@ def run() -> int:
         consumers = inventory["enrolled"]
         legacy_candidates = inventory["legacy_migration_candidates"]
         counts = {
-            "eligible": len(consumers), "preview_ready": 0, "updated": 0,
+            "eligible": len(consumers), "policy_opt_out": 0, "policy_restricted": 0, "preview_ready": 0, "updated": 0,
             "no_change": 0, "merged": 0, "auto_merge_enabled": 0,
             "deferred": 0, "failed": 0,
             "branch_cleanup_requested": 0,
@@ -599,6 +605,18 @@ def run() -> int:
             for consumer in consumers:
                 repository_id = consumer["repository_id"]
                 repository = consumer["repository"]
+                policy = consumer.get("update_policy") or DEFAULT_UPDATE_POLICY
+                if policy.get("enabled") is not True:
+                    counts["policy_opt_out"] += 1
+                    continue
+                required_channel = (
+                    "registered_migration"
+                    if classification.get("classification") == "CONSUMER_PROTOCOL_SCHEMA_MIGRATION"
+                    else "compatible"
+                )
+                if required_channel not in policy.get("update_channels", []):
+                    counts["policy_restricted"] += 1
+                    continue
                 try:
                     preview_request = _request(
                         repository, f"bootstrap-rollout-{version}-{repository_id}-preview",
@@ -621,6 +639,10 @@ def run() -> int:
                     preview_data = preview["data"]
                     if preview.get("status") != "ok" or preview_data.get("adoption_status") != "TEMPLATE_UPDATE_READY":
                         counts["deferred"] += 1
+                        reason = preview_data.get("reason") or preview_data.get("error_code") or preview_data.get("adoption_status")
+                        if not isinstance(reason, str) or not re.fullmatch(r"[A-Z0-9_]{2,80}", reason):
+                            reason = "UNCLASSIFIED_PREVIEW"
+                        diagnostics[reason] = diagnostics.get(reason, 0) + 1
                         continue
                     if preview_data.get("no_writes") is not True or preview_data.get("writes_performed") is not False:
                         raise RolloutError("PREVIEW_READ_ONLY_CONTRACT_VIOLATION")
@@ -654,7 +676,8 @@ def run() -> int:
                     disposition = _apply_result_disposition(applied)
                     if disposition in {"updated", "no_change"}:
                         lifecycle = _reconcile_applied_pull_request(
-                            repository, applied, target_token=write_token, source_commit=source_commit
+                            repository, applied, target_token=write_token, source_commit=source_commit,
+                            update_policy=policy,
                         )
                         if lifecycle["outcome"] == "merged":
                             counts["merged"] += 1
@@ -667,6 +690,8 @@ def run() -> int:
                                 counts["deferred"] += 1
                         elif lifecycle["outcome"] == "auto_merge_enabled":
                             counts["auto_merge_enabled"] += 1
+                        elif lifecycle["outcome"] == "pull_request_ready":
+                            counts["updated"] += 1
                         elif lifecycle["outcome"] in {"deferred", "closed_unmerged"}:
                             counts["deferred"] += 1
                         else:
@@ -684,6 +709,7 @@ def run() -> int:
         _write_summary(counts, str(classification.get("classification")), str(version))
         print(json.dumps({
             "rollout": counts,
+            "diagnostics": diagnostics,
             "classification": classification.get("classification"),
             "version": version,
             "diagnostics": diagnostics,

@@ -27,6 +27,32 @@ MAX_RESPONSE_BYTES = 8_000_000
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 VERSION_RE = re.compile(r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$")
 GATEWAY_REPOSITORY = "mojtaba-arvin/github-agent-gateway"
+DEFAULT_UPDATE_POLICY = {
+    "contract_version": 1,
+    "enabled": True,
+    "auto_merge": "when_required_checks_pass",
+    "update_channels": ["compatible", "registered_migration"],
+    "require_required_checks": True,
+    "require_exact_preview_apply_binding": True,
+}
+
+
+def update_policy(manifest: dict[str, Any]) -> dict[str, Any] | None:
+    """Return a validated destination policy; old schema-v2 manifests use safe defaults."""
+    value = manifest.get("update_policy", DEFAULT_UPDATE_POLICY)
+    if not isinstance(value, dict) or set(value) != set(DEFAULT_UPDATE_POLICY):
+        return None
+    if (value.get("contract_version") != 1
+            or type(value.get("enabled")) is not bool
+            or value.get("auto_merge") not in {"when_required_checks_pass", "never"}
+            or not isinstance(value.get("update_channels"), list)
+            or not value["update_channels"]
+            or any(item not in {"compatible", "registered_migration"} for item in value["update_channels"])
+            or len(value["update_channels"]) != len(set(value["update_channels"]))
+            or value.get("require_required_checks") is not True
+            or value.get("require_exact_preview_apply_binding") is not True):
+        return None
+    return dict(value)
 
 
 class DiscoveryError(RuntimeError):
@@ -226,6 +252,9 @@ def classify_manifest(
                 or gateway_commit != gateway_component["commit"]
                 or gateway_version != gateway_component["version"]):
             return None
+    policy = update_policy(manifest)
+    if policy is None:
+        return None
     return {
         "repository": repository,
         "owner": owner,
@@ -235,6 +264,7 @@ def classify_manifest(
         "manifest_schema_version": schema_version,
         "bootstrap_version": version,
         "bootstrap_commit": commit,
+        "update_policy": policy,
         "migration_required": schema_version == 1,
     }
 
