@@ -436,6 +436,29 @@ def _request_gateway_branch_cleanup(
     return "gateway_request_created"
 
 
+def _legacy_lifecycle_payload(applied: dict[str, Any]) -> dict[str, Any] | None:
+    data = applied.get("data")
+    result = data.get("apply_result") if isinstance(data, dict) else None
+    if (applied.get("status") != "ok" or not isinstance(data, dict)
+            or data.get("read_back_verified") is not True or not isinstance(result, dict)):
+        return None
+    number = result.get("pull_request_number")
+    head_sha = result.get("head_sha")
+    issue_number = result.get("issue_number") or result.get("tracking_issue_number")
+    if (type(number) is not int or number <= 0
+            or not isinstance(head_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", head_sha)
+            or type(issue_number) is not int or issue_number <= 0):
+        return None
+    return {
+        "status": "ok",
+        "data": {
+            "pull_request_number": number,
+            "head_sha": head_sha,
+            "apply_result": {"issue_number": issue_number},
+        },
+    }
+
+
 def _write_summary(counts: dict[str, int], classification: str, version: str) -> None:
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if not summary:
@@ -589,7 +612,36 @@ def run() -> int:
                     adapter=bootstrap_adoption.execute,
                 )
                 disposition = _legacy_apply_result_disposition(applied)
-                counts[f"legacy_{disposition}"] += 1
+                if disposition in {"updated", "no_change"}:
+                    lifecycle_payload = _legacy_lifecycle_payload(applied)
+                    if lifecycle_payload is None:
+                        counts["legacy_deferred"] += 1
+                        continue
+                    lifecycle = _reconcile_applied_pull_request(
+                        repository,
+                        lifecycle_payload,
+                        target_token=write_token,
+                        source_commit=BOOTSTRAP_SOURCE_COMMIT,
+                    )
+                    if lifecycle["outcome"] == "merged":
+                        counts["legacy_merged"] += 1
+                        cleanup = _request_gateway_branch_cleanup(
+                            consumer, lifecycle, target_token=write_token, gateway_token=gateway_token
+                        )
+                        if cleanup in {
+                            "gateway_request_created", "gateway_request_already_opened", "branch_already_absent"
+                        }:
+                            counts["legacy_branch_cleanup_requested"] += 1
+                        else:
+                            counts["legacy_deferred"] += 1
+                    elif lifecycle["outcome"] == "auto_merge_enabled":
+                        counts["legacy_auto_merge_enabled"] += 1
+                    elif lifecycle["outcome"] == "pull_request_ready":
+                        counts["legacy_pr_ready"] += 1
+                    else:
+                        counts["legacy_deferred"] += 1
+                else:
+                    counts[f"legacy_{disposition}"] += 1
             except Exception:
                 counts["legacy_failed"] += 1
 
