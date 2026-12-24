@@ -1065,80 +1065,6 @@ def merge_queue_marker_history(markers:list[tuple[dict[str,Any],dict[str,Any]]])
     return merged
 
 
-def resolve_preview_only_queue_marker_conflict(
-    markers:list[tuple[dict[str,Any],dict[str,Any]]],
-    comments:list[dict[str,Any]],
-    request:Any,
-    digest:str,
-    gateway_repository:str,
-    server_url:str="https://github.com",
-)->dict[str,Any]|None:
-    """Accept only a preview_run-only conflict whose every marker proves no Apply attempt."""
-    if len(markers)<2 or request is None:
-        return None
-    records=[record for _comment,record in markers]
-    differing_fields=[]
-    for field in IMMUTABLE_QUEUE_FIELDS:
-        values={record.get(field) for record in records if record.get(field) not in (None,"")}
-        if len(values)>1:
-            differing_fields.append(field)
-    if differing_fields!=["preview_run"]:
-        return None
-    latest=dict(records[-1])
-    if request_identity_mismatch_fields(request,digest,latest):
-        return None
-    if getattr(request,"operation",None)!=latest.get("operation"):
-        return None
-    request_id=str(latest.get("request_id") or "")
-    if not request_id:
-        return None
-    preview_runs=set()
-    for record in records:
-        if (
-            type(record.get("attempt")) is not int
-            or record.get("attempt")!=0
-            or record.get("dispatch_authorized") is not True
-            or record.get("queue_run_id")
-            or record.get("terminal_result_comment_id")
-            or record.get("terminal_result_run")
-            or record.get("terminal_result_payload")
-            or record.get("mutation_evidence_sha256")
-            or record.get("mutation_count",0) not in (None,0)
-            or record.get("status") not in {"queued","manual_review"}
-            or record.get("failure_code") not in (None,"","QUEUE_MARKER_HISTORY_CONFLICT")
-        ):
-            return None
-        preview_run=str(record.get("preview_run") or "")
-        if not parse_actions_run_id(preview_run,gateway_repository,server_url):
-            return None
-        preview_runs.add(preview_run)
-    if len(preview_runs)<2:
-        return None
-    for comment in comments:
-        body=str(comment.get("body") or "")
-        if body.startswith(RESULT_MARKER) and re.search(
-            r"(?m)^Request: "+re.escape(request_id)+r"\s*$",body
-        ):
-            return None
-    latest.update(
-        status="manual_review",
-        failure_code="QUEUE_MARKER_HISTORY_CONFLICT",
-        reason="queue marker history conflicts on immutable field preview_run",
-        queue_marker_history_resolution={
-            "resolution":"verified_preview_only_noop",
-            "source_marker_comment_ids":[
-                comment.get("id") for comment,_record in markers if type(comment.get("id")) is int
-            ],
-            "verified_preview_run_ids":[
-                parse_actions_run_id(value,gateway_repository,server_url) for value in sorted(preview_runs)
-            ],
-            "no_apply_attempt":True,
-            "no_target_mutation":True,
-        },
-    )
-    return latest
-
-
 def restore_retry_admission_record(markers:list[tuple[dict[str,Any],dict[str,Any]]],
         expected_identity:dict[str,str],retry_preview_run:str,retry_gateway_sha:str,
         retry_at:str,inbox_records:list[dict[str,Any]],repository:str,
@@ -1857,6 +1783,180 @@ def verified_result_comments_for_record(token:str,repository:str,record:dict[str
     return verified
 
 
+def preview_only_marker_conflict_candidate(token:str,repository:str,issue:dict[str,Any],
+        markers:list[tuple[dict[str,Any],dict[str,Any]]],comments:list[dict[str,Any]],
+        server_url:str="https://github.com")->tuple[dict[str,Any],Any,dict[str,Any]]|None:
+    """Build a no-Apply candidate only from two or more exact successful preview runs."""
+    if not markers or type(issue.get("number")) is not int or issue["number"]<=0:
+        return None
+    observed:dict[str,list[Any]]={}
+    for _comment,marker_record in markers:
+        if not isinstance(marker_record,dict):
+            return None
+        if type(marker_record.get("attempt")) is not int or marker_record.get("attempt")!=0:
+            return None
+        if marker_record.get("dispatch_authorized") is not True:
+            return None
+        if marker_record.get("status") not in {"queued","manual_review"}:
+            return None
+        raw_mutation_count=marker_record.get("mutation_count",0)
+        if type(raw_mutation_count) is not int or raw_mutation_count!=0:
+            return None
+        for field in (
+            "queue_run_id","queue_run_url","lease_until","execution_gateway_sha",
+            "terminal_result_comment_id","terminal_result_run","terminal_status",
+            "terminal_at","terminal_result_payload","apply_run_id","apply_run_url",
+            "target_run_id","target_run_url","workflow_run_id","mutation_evidence_sha256",
+        ):
+            if marker_record.get(field):
+                return None
+        if marker_record.get("mutation_evidence") not in (None,[],{}):
+            return None
+        for field in IMMUTABLE_QUEUE_FIELDS:
+            value=marker_record.get(field)
+            if value in (None,""):
+                continue
+            values=observed.setdefault(field,[])
+            if value not in values:
+                values.append(value)
+
+    conflicts={field:values for field,values in observed.items() if len(values)>1}
+    if set(conflicts)!={"preview_run"}:
+        return None
+    for field in ("request_id","request_digest","actor_id","repository","gateway_sha","operation"):
+        if len(observed.get(field,[]))!=1:
+            return None
+    preview_values=observed.get("preview_run",[])
+    if len(preview_values)<2:
+        return None
+
+    body=issue.get("body")
+    if not isinstance(body,str):
+        return None
+    try:
+        from gateway.api_contract import parse_request, request_digest
+        request=parse_request(body)
+        digest=request_digest(body)
+    except Exception:
+        return None
+    request_id=str(observed["request_id"][0])
+    target_repository=str(observed["repository"][0])
+    actor_id=str(observed["actor_id"][0])
+    gateway_sha=str(observed["gateway_sha"][0])
+    idempotency_key=str(observed.get("idempotency_key",[""])[0] or "")
+    user=issue.get("user") if isinstance(issue.get("user"),dict) else {}
+    if (
+        str(getattr(request,"request_id","") or "")!=request_id
+        or digest!=str(observed["request_digest"][0])
+        or str(getattr(request,"repository","") or "").casefold()!=target_repository.casefold()
+        or str(getattr(request,"operation","") or "")!=str(observed["operation"][0])
+        or str(user.get("id") or "")!=actor_id
+        or str((getattr(request,"params",{}) or {}).get("idempotency_key","") or "")!=idempotency_key
+    ):
+        return None
+    if matching_results(comments,request_id):
+        return None
+    for comment in comments:
+        comment_body=str(comment.get("body") or "")
+        if not comment_body.startswith("gateway-target-run:v1"):
+            continue
+        try:
+            target_record=json.loads(comment_body[len("gateway-target-run:v1"):].strip())
+        except (ValueError,TypeError):
+            return None
+        if isinstance(target_record,dict) and str(target_record.get("request_id") or "")==request_id:
+            return None
+
+    verified_preview_run_ids=[]
+    for preview_url in preview_values:
+        run_id=parse_actions_run_id(preview_url,repository,server_url)
+        if not run_id or run_id in verified_preview_run_ids:
+            return None
+        run=inspect_preview_run(token,repository,run_id,int(issue["number"]),gateway_sha)
+        if (
+            not isinstance(run,dict)
+            or run.get("status")!="completed"
+            or run.get("conclusion")!="success"
+            or run.get("head_branch")!="main"
+        ):
+            return None
+        verified_preview_run_ids.append(run_id)
+    if len(verified_preview_run_ids)<2:
+        return None
+
+    _latest_comment,latest_record=markers[-1]
+    candidate=dict(latest_record)
+    for field,values in observed.items():
+        if field!="preview_run" and len(values)==1 and candidate.get(field) in (None,""):
+            candidate[field]=values[0]
+    source_marker_comment_ids=[
+        comment["id"] for comment,_record in markers if type(comment.get("id")) is int
+    ]
+    audit={
+        "schema_version":1,
+        "failure_code":"QUEUE_MARKER_HISTORY_CONFLICT",
+        "resolution":"preview_only_no_target_mutation",
+        "conflicting_fields":["preview_run"],
+        "conflicting_preview_run_ids":sorted(verified_preview_run_ids,key=int),
+        "verified_preview_run_ids":sorted(verified_preview_run_ids,key=int),
+        "source_marker_comment_ids":source_marker_comment_ids,
+        "resolved_at":datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00","Z"),
+    }
+    candidate.update(
+        preview_run="",
+        status="manual_review",
+        reason="queue marker history conflicts on immutable field preview_run",
+        attempt=0,
+        dispatch_authorized=True,
+        mutation_count=0,
+        mutation_evidence_sha256="",
+        mutation_evidence=[],
+        queue_run_id="",
+        queue_run_url="",
+        lease_until="",
+        terminal_result_comment_id="",
+        terminal_result_run="",
+        terminal_status="",
+        terminal_at="",
+        terminal_result_payload={},
+        reconciliation_reason_code=ReasonCode.CONFLICTING_TERMINAL_RESULTS.value,
+        retry_authorized=False,
+        queue_marker_history_resolution=audit,
+    )
+    return candidate,request,audit
+
+
+def resolve_preview_only_marker_conflict(token:str,owner:str,name:str,repository:str,
+        issue:dict[str,Any],markers:list[tuple[dict[str,Any],dict[str,Any]]],
+        comments:list[dict[str,Any]],server_url:str="https://github.com")->bool:
+    """Close only after exact preview runs and the existing no-target-mutation verifier agree."""
+    candidate=preview_only_marker_conflict_candidate(
+        token,repository,issue,markers,comments,server_url
+    )
+    if candidate is None:
+        return False
+    record,request,audit=candidate
+    diagnosis=diagnose_read_only(request,record,None,read_public_target)
+    if (
+        diagnosis.get("status")!="resolved"
+        or diagnosis.get("resolution")!="no_target_mutation"
+        or diagnosis.get("close_reason")!="not_planned"
+        or diagnosis.get("retry_authorized") is not False
+    ):
+        return False
+    evidence=dict(diagnosis.get("evidence") or {})
+    evidence.update({
+        "verified_preview_run_ids":audit["verified_preview_run_ids"],
+        "conflicting_preview_run_ids":audit["conflicting_preview_run_ids"],
+        "source_marker_comment_ids":audit["source_marker_comment_ids"],
+        "read_only_observation":"two exact successful Gateway Preview runs; attempt zero; no Apply run, terminal result, or mutation evidence",
+    })
+    diagnosis["evidence"]=evidence
+    return publish_reconciliation_resolution(
+        token,owner,name,repository,issue,None,record,comments,diagnosis
+    )
+
+
 def reconcile_terminal_result_after_marker_conflict(token:str,repository:str,issue_number:int,
         markers:list[tuple[dict[str,Any],dict[str,Any]]],comments:list[dict[str,Any]],
         server_url:str="https://github.com")->tuple[dict[str,Any],bool,bool]|None:
@@ -2321,23 +2421,16 @@ def main()->int:
         try:
             record=merge_queue_marker_history(markers)
         except ValueError as exc:
+            if resolve_preview_only_marker_conflict(
+                token,owner,name,repository,issue,markers,comments,
+                os.environ.get("GITHUB_SERVER_URL","https://github.com")
+            ):
+                summary.append(f"Issue #{issue['number']}: preview-only marker conflict resolved as no target mutation; exact Preview runs verified, no Apply replay.")
+                continue
             resolution=reconcile_terminal_result_after_marker_conflict(
                 token,repository,int(issue["number"]),markers,comments,
                 os.environ.get("GITHUB_SERVER_URL","https://github.com")
             )
-            if resolution is None:
-                safe_preview_record=resolve_preview_only_queue_marker_conflict(
-                    markers,comments,request,digest,repository,
-                    os.environ.get("GITHUB_SERVER_URL","https://github.com")
-                )
-                if safe_preview_record is not None:
-                    safe_diagnosis=diagnose_read_only(request,safe_preview_record,None,read_public_target)
-                    if safe_diagnosis.get("status")=="resolved" and publish_reconciliation_resolution(
-                        token,owner,name,repository,issue,comment,safe_preview_record,comments,safe_diagnosis
-                    ):
-                        summary.append(f"Issue #{issue['number']}: preview-only queue-marker conflict reconciled as a proven no-target-mutation no-op; closed without replay.")
-                        note_due_not_selected(issue,safe_preview_record,"preview-only queue-marker conflict resolved; no Apply attempt or target mutation occurred")
-                        continue
             if resolution is not None:
                 resolved_record,publish_queue_marker,publish_inbox_marker=resolution
                 if publish_queue_marker:
