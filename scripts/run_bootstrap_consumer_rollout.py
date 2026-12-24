@@ -257,6 +257,7 @@ def _reconcile_applied_pull_request(
     *,
     target_token: str,
     source_commit: str,
+    update_policy: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Read back the exact Apply PR and reconcile native auto-merge and tracking Issue."""
     data = applied.get("data")
@@ -308,6 +309,11 @@ def _reconcile_applied_pull_request(
         return {"outcome": "closed_unmerged", "tracking_issue_closed": False, "pull_request_number": number}
     if pull.get("draft") is True:
         return {"outcome": "deferred", "reason": "DRAFT_PR"}
+    policy = update_policy or DEFAULT_UPDATE_POLICY
+    if policy.get("enabled") is not True:
+        return {"outcome": "deferred", "reason": "DESTINATION_UPDATE_POLICY_DISABLED"}
+    if policy.get("auto_merge") == "never":
+        return {"outcome": "pull_request_ready", "pull_request_number": number, "reason": "DESTINATION_AUTO_MERGE_RESTRICTED"}
     labels = {
         str(item.get("name", "")).casefold()
         for item in (pull.get("labels") or []) if isinstance(item, dict)
@@ -670,7 +676,8 @@ def run() -> int:
                     disposition = _apply_result_disposition(applied)
                     if disposition in {"updated", "no_change"}:
                         lifecycle = _reconcile_applied_pull_request(
-                            repository, applied, target_token=write_token, source_commit=source_commit
+                            repository, applied, target_token=write_token, source_commit=source_commit,
+                            update_policy=policy,
                         )
                         if lifecycle["outcome"] == "merged":
                             counts["merged"] += 1
@@ -683,6 +690,8 @@ def run() -> int:
                                 counts["deferred"] += 1
                         elif lifecycle["outcome"] == "auto_merge_enabled":
                             counts["auto_merge_enabled"] += 1
+                        elif lifecycle["outcome"] == "pull_request_ready":
+                            counts["updated"] += 1
                         elif lifecycle["outcome"] in {"deferred", "closed_unmerged"}:
                             counts["deferred"] += 1
                         else:
@@ -700,6 +709,7 @@ def run() -> int:
         _write_summary(counts, str(classification.get("classification")), str(version))
         print(json.dumps({
             "rollout": counts,
+            "diagnostics": diagnostics,
             "classification": classification.get("classification"),
             "version": version,
             "diagnostics": diagnostics,
