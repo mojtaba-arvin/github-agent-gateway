@@ -192,7 +192,7 @@ class BootstrapConsumerRolloutTests(unittest.TestCase):
         self.assertEqual(len(key), len("bootstrap-adoption-v1:") + 64)
         self.assertEqual(rollout._target_permissions(request), {
             "metadata": "read", "contents": "write", "workflows": "write",
-            "issues": "write", "pull_requests": "write", "checks": "read",
+            "issues": "write", "pull_requests": "write", "administration": "read", "checks": "read",
         })
 
     def test_legacy_apply_result_normalizes_verified_pr_head_and_tracking_issue(self):
