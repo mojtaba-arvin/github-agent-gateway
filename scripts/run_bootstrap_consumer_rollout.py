@@ -1,0 +1,299 @@
+#!/usr/bin/env python3
+"""Run the exact Gateway-owned Preview/Apply protocol for enrolled Bootstrap consumers."""
+from __future__ import annotations
+
+import json
+import os
+import sys
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT))
+
+from discover_bootstrap_consumers import GitHub as InventoryGitHub, discover
+from classify_bootstrap_release_impact import classify_latest
+from reconcile_bootstrap_compatibility import GitHub as ReleaseGitHub, ReconcileError
+from gateway.api_contract import BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS, parse_request
+from gateway import bootstrap_template_update
+
+API = "https://api.github.com"
+READ_PERMISSIONS = {"metadata": "read", "contents": "read"}
+WRITE_PERMISSIONS = {
+    "metadata": "read", "contents": "write", "workflows": "write",
+    "issues": "write", "pull_requests": "write",
+}
+
+
+class RolloutError(RuntimeError):
+    """Fail-closed error without repository identifiers."""
+
+
+def _app_jwt(app_id: int, private_key: str) -> str:
+    try:
+        import jwt
+        now = int(time.time())
+        token = jwt.encode(
+            {"iat": now - 60, "exp": now + 540, "iss": app_id},
+            private_key,
+            algorithm="RS256",
+        )
+        return token.decode("utf-8") if isinstance(token, bytes) else token
+    except Exception as error:
+        raise RolloutError("APP_JWT_CREATION_FAILED") from error
+
+
+def _api_request(token: str, method: str, path: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
+    if not path.startswith("/") or path.startswith("//"):
+        raise RolloutError("GITHUB_API_PATH_INVALID")
+    data = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8") if payload is not None else None
+    request = urllib.request.Request(
+        API + path,
+        data=data,
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28",
+            "User-Agent": "gateway-bootstrap-consumer-rollout",
+            **({"Content-Type": "application/json"} if data is not None else {}),
+        },
+        method=method,
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=25) as response:
+            raw = response.read(1_000_001)
+            if len(raw) > 1_000_000:
+                raise RolloutError("GITHUB_API_RESPONSE_TOO_LARGE")
+            value = json.loads(raw.decode("utf-8"))
+            if not isinstance(value, dict):
+                raise RolloutError("GITHUB_API_RESPONSE_INVALID")
+            return value
+    except urllib.error.HTTPError as error:
+        raise RolloutError(f"GITHUB_API_HTTP_{error.code}") from error
+    except (urllib.error.URLError, TimeoutError, OSError, UnicodeError, json.JSONDecodeError) as error:
+        raise RolloutError("GITHUB_API_REQUEST_FAILED") from error
+
+
+def mint_target_token(app_id: int, private_key: str, installation_id: int,
+                      repository_id: int, permissions: dict[str, str]) -> str:
+    if type(repository_id) is not int or repository_id <= 0:
+        raise RolloutError("TARGET_REPOSITORY_ID_INVALID")
+    result = _api_request(
+        _app_jwt(app_id, private_key),
+        "POST",
+        f"/app/installations/{installation_id}/access_tokens",
+        {"repository_ids": [repository_id], "permissions": permissions},
+    )
+    token, repositories, granted = result.get("token"), result.get("repositories"), result.get("permissions")
+    if not isinstance(token, str) or not token or not isinstance(repositories, list) or len(repositories) != 1:
+        raise RolloutError("TARGET_TOKEN_SCOPE_UNVERIFIABLE")
+    if not isinstance(repositories[0], dict) or repositories[0].get("id") != repository_id:
+        raise RolloutError("TARGET_TOKEN_REPOSITORY_MISMATCH")
+    if not isinstance(granted, dict) or any(granted.get(key) != value for key, value in permissions.items()):
+        raise RolloutError("TARGET_TOKEN_PERMISSION_MISMATCH")
+    return token
+
+
+def _request(repository: str, request_id: str, source_commit: str, mode: str,
+             binding: dict[str, Any] | None = None):
+    params: dict[str, Any] = {
+        "contract_version": 1,
+        "operation": mode,
+        "source_commit": source_commit,
+    }
+    if binding:
+        params.update(binding)
+    body = "gateway-request:v1\n" + json.dumps({
+        "schema_version": 1,
+        "request_id": request_id,
+        "operation": "bootstrap.adoption",
+        "target": {"repository": repository},
+        "params": params,
+    }, sort_keys=True, separators=(",", ":"))
+    try:
+        return parse_request(body)
+    except Exception as error:
+        raise RolloutError("SYNTHETIC_GATEWAY_REQUEST_REJECTED") from error
+
+
+def _execute(request: Any, *, target_token: str, child_token: str, gateway_token: str,
+             app_id: int, installation_id: int, repository_id: int,
+             source_root: str, actor_id: str, actor_login: str) -> dict[str, Any]:
+    os.environ["GH_APP_TOKEN"] = target_token
+    os.environ["GH_TOKEN"] = target_token
+    os.environ["GATEWAY_CHILD_APP_TOKEN"] = child_token
+    os.environ["GATEWAY_ACTOR_ID"] = actor_id
+    os.environ["GATEWAY_ACTOR_LOGIN"] = actor_login
+    os.environ["BOOTSTRAP_SOURCE_ROOT"] = source_root
+    result = bootstrap_template_update.execute(
+        request,
+        target_app_token=target_token,
+        child_app_token=child_token,
+        gateway_token=gateway_token,
+        target_app_id=app_id,
+        target_installation_id=installation_id,
+        target_repository_id=repository_id,
+    )
+    if not isinstance(result, dict) or not isinstance(result.get("data"), dict):
+        raise RolloutError("GATEWAY_TEMPLATE_UPDATE_RESULT_INVALID")
+    return result
+
+
+def _apply_result_disposition(applied: dict[str, Any]) -> str:
+    data = applied.get("data")
+    if applied.get("status") != "ok" or not isinstance(data, dict):
+        return "failed"
+    status = data.get("adoption_status")
+    pull_number = data.get("pull_request_number")
+    if (type(pull_number) is int and pull_number > 0
+            and status in {"PULL_REQUEST_CREATED", "EXISTING_PR_UPDATED"}
+            and data.get("writes_performed") is True):
+        return "updated"
+    if (type(pull_number) is int and pull_number > 0
+            and status in {"EXISTING_PR", "EXISTING_PR_ALREADY_UPDATED"}
+            and data.get("no_writes") is True):
+        return "no_change"
+    if (status == "NOOP" and data.get("no_writes") is True
+            and data.get("writes_performed") is False):
+        return "no_change"
+    return "failed"
+
+
+def _write_summary(counts: dict[str, int], classification: str, version: str) -> None:
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if not summary:
+        return
+    with open(summary, "a", encoding="utf-8") as handle:
+        handle.write("## Bootstrap consumer rollout\n\n")
+        handle.write(f"- Verified Bootstrap release: {version}\n")
+        handle.write(f"- Release impact: {classification}\n")
+        for key in ("eligible", "preview_ready", "updated", "no_change", "deferred", "failed", "legacy"):
+            handle.write(f"- {key.replace('_', ' ').title()}: {counts[key]}\n")
+
+
+def run() -> int:
+    try:
+        app_id = int(os.environ.get("GATEWAY_APP_ID", ""))
+        installation_id = int(os.environ.get("GATEWAY_INSTALLATION_ID", ""))
+        actor_id = os.environ.get("GATEWAY_ACTOR_ID", "")
+        actor_login = os.environ.get("GATEWAY_ACTOR_LOGIN", "")
+        inventory_token = os.environ.get("GATEWAY_INSTALLATION_TOKEN", "")
+        gateway_token = os.environ.get("GITHUB_TOKEN", "")
+        private_key = os.environ.get("GATEWAY_APP_PRIVATE_KEY", "")
+        source_root = os.environ.get("BOOTSTRAP_SOURCE_ROOT", "")
+        expected_source = os.environ.get("BOOTSTRAP_SOURCE_COMMIT", "")
+        if (app_id <= 0 or installation_id <= 0 or not actor_id.isdigit()
+                or not actor_login or not inventory_token or not gateway_token
+                or not private_key or not source_root):
+            raise RolloutError("ROLLOUT_RUNTIME_IDENTITY_UNAVAILABLE")
+
+        release_gh = ReleaseGitHub(
+            os.environ.get("BOOTSTRAP_GITHUB_TOKEN", inventory_token),
+            os.environ.get("GATEWAY_GITHUB_TOKEN", inventory_token),
+        )
+        classification = classify_latest(release_gh)
+        target = classification.get("target")
+        version = target.get("version", "") if isinstance(target, dict) else ""
+        if classification.get("blocked") is True:
+            counts = {"eligible": 0, "preview_ready": 0, "updated": 0, "no_change": 0, "deferred": 0, "failed": 1, "legacy": 0}
+            _write_summary(counts, str(classification.get("classification")), str(version))
+            return 1
+        if classification.get("consumer_update_required") is not True:
+            counts = {"eligible": 0, "preview_ready": 0, "updated": 0, "no_change": 0, "deferred": 0, "failed": 0, "legacy": 0}
+            _write_summary(counts, str(classification.get("classification")), str((classification.get("baseline") or {}).get("version", "")))
+            print("Bootstrap release impact is a verified consumer no-op.")
+            return 0
+        if not isinstance(target, dict) or target.get("release_commit") != expected_source:
+            raise RolloutError("CLASSIFIED_RELEASE_SOURCE_CHANGED")
+        source_commit = target.get("release_commit")
+        if not isinstance(source_commit, str) or source_commit not in BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS:
+            raise RolloutError("WAITING_FOR_GATEWAY_COMPATIBILITY_SOURCE_PIN")
+        if not isinstance(version, str):
+            raise RolloutError("CLASSIFIED_RELEASE_VERSION_INVALID")
+        root = Path(source_root).resolve()
+        if not root.is_dir():
+            raise RolloutError("BOOTSTRAP_SOURCE_CHECKOUT_MISSING")
+
+        gateway_metadata, _ = InventoryGitHub(inventory_token).get("/repos/mojtaba-arvin/github-agent-gateway")
+        gateway_repository_id = gateway_metadata.get("id")
+        if type(gateway_repository_id) is not int or gateway_metadata.get("visibility") != "public":
+            raise RolloutError("GATEWAY_REPOSITORY_ID_UNVERIFIABLE")
+        inventory = discover(
+            InventoryGitHub(inventory_token),
+            gateway_repository="mojtaba-arvin/github-agent-gateway",
+            gateway_repository_id=gateway_repository_id,
+            app_id=app_id,
+        )
+        if inventory.get("inventory_complete") is not True:
+            raise RolloutError("INSTALLATION_INVENTORY_INCOMPLETE")
+
+        consumers = inventory["enrolled"]
+        counts = {
+            "eligible": len(consumers), "preview_ready": 0, "updated": 0,
+            "no_change": 0, "deferred": 0, "failed": 0,
+            "legacy": len(inventory["legacy_migration_candidates"]),
+        }
+        for consumer in consumers:
+            repository_id = consumer["repository_id"]
+            repository = consumer["repository"]
+            try:
+                read_token = mint_target_token(app_id, private_key, installation_id, repository_id, READ_PERMISSIONS)
+                child_token = mint_target_token(app_id, private_key, installation_id, repository_id, READ_PERMISSIONS)
+                preview_request = _request(
+                    repository, f"bootstrap-rollout-{version}-{repository_id}-preview",
+                    source_commit, "template_update_preview",
+                )
+                preview = _execute(
+                    preview_request, target_token=read_token, child_token=child_token,
+                    gateway_token=gateway_token, app_id=app_id,
+                    installation_id=installation_id, repository_id=repository_id,
+                    source_root=str(root), actor_id=actor_id, actor_login=actor_login,
+                )
+                preview_data = preview["data"]
+                if preview.get("status") != "ok" or preview_data.get("adoption_status") != "TEMPLATE_UPDATE_READY":
+                    counts["deferred"] += 1
+                    continue
+                if preview_data.get("no_writes") is not True or preview_data.get("writes_performed") is not False:
+                    raise RolloutError("PREVIEW_READ_ONLY_CONTRACT_VIOLATION")
+                counts["preview_ready"] += 1
+                changed_paths = preview_data.get("changed_paths")
+                if not isinstance(changed_paths, list):
+                    raise RolloutError("PREVIEW_CHANGED_PATHS_INVALID")
+                if not changed_paths:
+                    counts["no_change"] += 1
+                    continue
+                binding = {
+                    "destination_base_sha": preview_data.get("destination_base_sha"),
+                    "plan_digest": preview_data.get("plan_digest"),
+                    "idempotency_key": preview_data.get("idempotency_key"),
+                }
+                write_token = mint_target_token(app_id, private_key, installation_id, repository_id, WRITE_PERMISSIONS)
+                apply_request = _request(
+                    repository, f"bootstrap-rollout-{version}-{repository_id}-apply",
+                    source_commit, "template_update_apply", binding,
+                )
+                applied = _execute(
+                    apply_request, target_token=write_token, child_token=child_token,
+                    gateway_token=gateway_token, app_id=app_id,
+                    installation_id=installation_id, repository_id=repository_id,
+                    source_root=str(root), actor_id=actor_id, actor_login=actor_login,
+                )
+                applied_data = applied["data"]
+                counts[_apply_result_disposition(applied)] += 1
+            except Exception:
+                # Never log repository names, IDs, manifests, tokens, or raw API errors.
+                counts["failed"] += 1
+        _write_summary(counts, str(classification.get("classification")), version)
+        print(json.dumps({"rollout": counts, "classification": classification.get("classification"), "version": version}, sort_keys=True))
+        return 1 if counts["failed"] else 0
+    except (RolloutError, ReconcileError, OSError, ValueError, TypeError) as error:
+        print(f"Bootstrap consumer rollout failed closed: {error}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(run())
