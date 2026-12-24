@@ -342,7 +342,12 @@ jobs:
           ERROR_MESSAGE: ${{ steps.contract.outputs.error_message || steps.request.outputs.error_message || steps.duplicate-validation.outputs.error_message || 'Request validation or target eligibility failed.' }}
         run: |
           set -euo pipefail
-          body=$(printf 'gateway-preview:v1\n\nStatus: REJECTED\nstage: %s\nfield: %s\ncode: %s\nmessage: %s\n\nCorrect the request body (use a new request_id when replacing an already admitted attempt), then comment exactly /gateway retry. Only the original Issue author can trigger a resubmission.' "$ERROR_STAGE" "$ERROR_FIELD" "$ERROR_CODE" "$ERROR_MESSAGE")
+          if [ "$ERROR_STAGE" = "request_validation" ]; then
+            GUIDANCE='Correct the request body, then the original author may comment exactly /gateway retry. Use a new request_id when replacing an already admitted attempt.'
+          else
+            GUIDANCE='The Gateway outcome is unconfirmed. This receipt will be closed without replay; do not retry this mutation. Any later request requires independent evidence review and a new request_id.'
+          fi
+          body=$(printf 'gateway-preview:v1\\n\\nStatus: REJECTED\\nstage: %s\\nfield: %s\\ncode: %s\\nmessage: %s\\n\\n%s' "$ERROR_STAGE" "$ERROR_FIELD" "$ERROR_CODE" "$ERROR_MESSAGE" "$GUIDANCE")
           gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -f body="$body"
           if [ "$ERROR_STAGE" = "request_validation" ]; then
             gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER" -f state=closed -f state_reason=not_planned >/dev/null
@@ -373,12 +378,12 @@ jobs:
             )
             PY
             gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -F body="$(cat gateway-inbox-diagnosis.txt)"
-            if gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels" --jq '.[].name' | grep -Fxq gateway-request; then
-              gh api --method DELETE "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels/gateway-request" >/dev/null
-            fi
-            gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER" -f state=closed -f state_reason=not_planned >/dev/null
+              gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER" -f state=closed -f state_reason=not_planned >/dev/null
             echo "Admission outcome remains unconfirmed; Gateway receipt closed with no replay authorization."
-          fic
+          fi
+          if gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels" --jq '.[].name' | grep -Fxq gateway-request; then
+            gh api --method DELETE "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels/gateway-request" >/dev/null
+          fi
 
       - name: Dispatch durable Apply queue scan directly from the admitted preview run
         if: steps.enqueue.outputs.queued == 'true'
