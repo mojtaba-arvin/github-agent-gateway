@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import subprocess
 import tempfile
 import unittest
@@ -47,6 +48,7 @@ class FakeClient:
         self.app_slug = app_slug
         self.existing = existing or []
         self.readback = readback
+        self.source_contents = {}
         self.calls = []
         self.mutation_evidence = []
         self.mutation_succeeded = False
@@ -83,6 +85,15 @@ class FakeClient:
                     "conclusion": self.check_conclusion,
                     "app": {"id": self.app_id, "slug": self.app_slug},
                 }],
+            }
+        if path.startswith(f"/repos/{REPOSITORY}/contents/"):
+            relative = path.split("/contents/", 1)[1].split("?ref=", 1)[0]
+            if relative not in self.source_contents:
+                raise AssertionError(f"unexpected contents path {relative}")
+            return {
+                "encoding": "base64",
+                "content": base64.b64encode(self.source_contents[relative]).decode("ascii"),
+                "sha": "b" * 40,
             }
         if path == f"/repos/{REPOSITORY}/rulesets/55":
             return self.readback if self.readback is not None else expected_ruleset() | {"id": 55}
@@ -186,14 +197,57 @@ class BootstrapRepositoryAdminApplyTests(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertIsNone(__import__("re").fullmatch(ruleset.BRANCH_NAME_PATTERN, name))
 
+    def test_personal_account_fallback_verifies_exact_post_create_guard_files_without_writes(self):
+        client = FakeClient()
+        files = {
+            ".github/workflows/branch-name-enforcement.yml": b"name: Branch name enforcement\\non: create\\n",
+            "scripts/enforce_branch_name.py": b"def valid_branch_name(name): return name == 'main'\\n",
+        }
+        client.source_contents = files
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for relative, content in files.items():
+                path = root / relative
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(content)
+            with patch.object(
+                ruleset, "load_pinned_branch_policy",
+                return_value={
+                    "source_repository": ruleset.BOOTSTRAP_RULESET_SOURCE_REPOSITORY,
+                    "source_commit": ruleset.BOOTSTRAP_RULESET_SOURCE_SHA,
+                    "ruleset_name": ruleset.BRANCH_RULESET_NAME,
+                    "branch_name_pattern": ruleset.BRANCH_NAME_PATTERN,
+                },
+            ):
+                result = ruleset.verify_post_create_guard(
+                    client,
+                    repository=REPOSITORY,
+                    repository_id=REPOSITORY_ID,
+                    actor_id=ACTOR_ID,
+                    actor_login=ACTOR_LOGIN,
+                    pr_number=7,
+                    expected_head_sha=HEAD_SHA,
+                    source_root=root,
+                )
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(result["data"]["adoption_status"], "POST_CREATE_CLEANUP_VERIFIED")
+        self.assertFalse(result["data"]["pre_create_blocking"])
+        self.assertTrue(result["data"]["post_create_cleanup_verified"])
+        self.assertTrue(result["data"]["no_writes"])
+        self.assertEqual(len(result["data"]["verified_files"]), 2)
+        self.assertFalse(any(call[0] == "POST" for call in client.calls))
+
     def test_pinned_source_checkout_and_policy_constants_are_verified(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             script = root / "scripts/github-repository-bootstrap/bootstrap.sh"
             script.parent.mkdir(parents=True)
             script.write_text(
-                'BRANCH_RULESET_NAME = "canonical-branch-naming"\n'
-                f'BRANCH_NAME_PATTERN = {ruleset.BRANCH_NAME_PATTERN!r}\n',
+                "#!/usr/bin/env bash\\n"
+                "python3 - \"$@\" <<'PY'\\n"
+                'BRANCH_RULESET_NAME = "canonical-branch-naming"\\n'
+                f'BRANCH_NAME_PATTERN = {ruleset.BRANCH_NAME_PATTERN!r}\\n'
+                "PY\\n",
                 encoding="utf-8",
             )
             completed = [
