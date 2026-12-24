@@ -5,7 +5,8 @@ import hashlib, json, tempfile, unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 from pathlib import Path
-from scripts.process_gateway_queue import QueueAPIError, handle_queue_api_error, parse_marker, render, epoch, validation_environment, is_gateway_request_issue, next_page_path, parse_result, matching_results, terminal_record, lease_run_action, is_exact_queue_run, parse_actions_run_id, MAX_BATCH, queue_batch_slot_disposition, lease_minutes_for_parallel_batch, admitted_gateway_revision, reserve_target_repository, idempotency_scope_for_request, dispatch_is_authorized, queue_attempt_state, validate_batch_authorization, quarantine_request, finalize_duplicate_request, manual_review_report, METRICS, api, index_manual_review, comment_scan_group, targeted_reconciliation_issue, has_reconciliation_label, should_run_manual_review_diagnosis, graphql_comment_batch, load_issue_comments, close_terminal_issue, is_serialized_inbox_self_dispatch, orphan_inbox_diagnosis, correlated_preview_run, render_inbox_diagnosis, workflow_run_pages, queue_continuation_decision, next_scheduled_queue_scan, queue_lag_warning, queue_lag_summary_lines, write_queue_step_summary, queue_decision_record, runner_state_snapshot, queue_workflow_state, classify_queued_workflow_run, verified_result_comments_for_record, is_exact_apply_run, is_exact_legacy_apply_run, is_exact_preview_run, payload_targets_repository, recovery_dispatch_action, requeue_failed_dispatch, inspect_preview_run, inspect_legacy_apply_run, is_exact_legacy_recovery_apply_run, legacy_gh022_payload_matches, merge_queue_marker_history, restore_retry_admission_record, reconcile_terminal_result_after_marker_conflict, should_load_issue_comments, bounded_pages, request_identity_mismatch_fields, MAX_RECOVERY_RECONCILE_PAGES, MAX_RECOVERY_RECONCILE_ISSUES, MAX_RECOVERY_DISPATCHING_RECORDS, MAX_TERMINAL_RECOVERY_PAGES, MAX_TERMINAL_RECOVERY_ISSUES
+from gateway.reconciliation import diagnose_read_only
+from scripts.process_gateway_queue import QueueAPIError, handle_queue_api_error, parse_marker, render, epoch, validation_environment, is_gateway_request_issue, next_page_path, parse_result, matching_results, terminal_record, lease_run_action, is_exact_queue_run, parse_actions_run_id, MAX_BATCH, queue_batch_slot_disposition, lease_minutes_for_parallel_batch, admitted_gateway_revision, reserve_target_repository, idempotency_scope_for_request, dispatch_is_authorized, queue_attempt_state, validate_batch_authorization, quarantine_request, finalize_duplicate_request, manual_review_report, METRICS, api, index_manual_review, comment_scan_group, targeted_reconciliation_issue, has_reconciliation_label, should_run_manual_review_diagnosis, graphql_comment_batch, load_issue_comments, close_terminal_issue, is_serialized_inbox_self_dispatch, orphan_inbox_diagnosis, correlated_preview_run, render_inbox_diagnosis, workflow_run_pages, queue_continuation_decision, next_scheduled_queue_scan, queue_lag_warning, queue_lag_summary_lines, write_queue_step_summary, queue_decision_record, runner_state_snapshot, queue_workflow_state, classify_queued_workflow_run, verified_result_comments_for_record, is_exact_apply_run, is_exact_legacy_apply_run, is_exact_preview_run, payload_targets_repository, recovery_dispatch_action, requeue_failed_dispatch, inspect_preview_run, inspect_legacy_apply_run, is_exact_legacy_recovery_apply_run, legacy_gh022_payload_matches, merge_queue_marker_history, resolve_preview_only_queue_marker_conflict, restore_retry_admission_record, reconcile_terminal_result_after_marker_conflict, should_load_issue_comments, bounded_pages, request_identity_mismatch_fields, MAX_RECOVERY_RECONCILE_PAGES, MAX_RECOVERY_RECONCILE_ISSUES, MAX_RECOVERY_DISPATCHING_RECORDS, MAX_TERMINAL_RECOVERY_PAGES, MAX_TERMINAL_RECOVERY_ISSUES
 
 class RequestIdentityMismatchDiagnosticsTests(unittest.TestCase):
     def setUp(self):
@@ -2436,6 +2437,76 @@ class QueueMarkerHistoryTests(unittest.TestCase):
         ]
         with self.assertRaisesRegex(ValueError, "immutable field preview_run"):
             merge_queue_marker_history(markers)
+
+
+class PreviewOnlyQueueMarkerConflictTests(unittest.TestCase):
+    def test_preview_run_only_conflict_resolves_when_every_marker_proves_no_apply(self):
+        request_id = "phdnews-md-bootstrap-v026-template-preview-pr395-20261223-02"
+        digest = "23b289e652dcb1b8ba61a8a4b0cffbf5e0dc0469f694ad11545aecc2c3a7fa49"
+        base = {
+            "actor_id": "6056661",
+            "attempt": 0,
+            "dispatch_authorized": True,
+            "gateway_sha": "706e966e0fe497bbaacbb9133495eab33db8ddd3",
+            "idempotency_key": "",
+            "operation": "bootstrap.adoption",
+            "queue_reason": "initial_admission",
+            "repository": "mojtaba-arvin/phdnews-md",
+            "request_digest": digest,
+            "request_id": request_id,
+            "retry_at": "2026-12-23T17:41:06Z",
+        }
+        first = {**base, "preview_run": "https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/51397125247", "status": "queued"}
+        second = {
+            **base,
+            "preview_run": "https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/51397159059",
+            "status": "manual_review",
+            "failure_code": "QUEUE_MARKER_HISTORY_CONFLICT",
+            "reason": "queue marker history conflicts on immutable field preview_run",
+            "reconciliation_reason_code": "CONFLICTING_TERMINAL_RESULTS",
+        }
+        markers = [({"id": 101}, first), ({"id": 102}, second)]
+        comments = [{"id": 101, "body": render(first)}, {"id": 102, "body": render(second)}]
+        request = SimpleNamespace(
+            request_id=request_id, repository="mojtaba-arvin/phdnews-md",
+            operation="bootstrap.adoption", params={},
+        )
+        safe = resolve_preview_only_queue_marker_conflict(
+            markers, comments, request, digest,
+            "mojtaba-arvin/github-agent-gateway", "https://github.com",
+        )
+        self.assertIsNotNone(safe)
+        decision = diagnose_read_only(
+            request, safe, None,
+            lambda *_args: self.fail("preview-only conflict must not inspect or mutate the target"),
+        )
+        self.assertEqual(decision["status"], "resolved")
+        self.assertEqual(decision["close_reason"], "not_planned")
+
+    def test_preview_only_conflict_rejects_apply_and_result_evidence(self):
+        request_id = "preview-conflict-request"
+        digest = "a" * 64
+        base = {
+            "actor_id": "6056661", "attempt": 0, "dispatch_authorized": True,
+            "gateway_sha": "706e966e0fe497bbaacbb9133495eab33db8ddd3",
+            "idempotency_key": "", "operation": "bootstrap.adoption",
+            "repository": "mojtaba-arvin/phdnews-md", "request_digest": digest,
+            "request_id": request_id, "status": "queued",
+        }
+        first = {**base, "preview_run": "https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/51397125247"}
+        second = {**base, "preview_run": "https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/51397159059",
+                  "status": "manual_review", "failure_code": "QUEUE_MARKER_HISTORY_CONFLICT"}
+        markers = [({"id": 1}, first), ({"id": 2}, second)]
+        request = SimpleNamespace(request_id=request_id, repository="mojtaba-arvin/phdnews-md",
+                                  operation="bootstrap.adoption", params={})
+        with_apply = [({"id": 1}, first), ({"id": 2}, {**second, "queue_run_id": 51500000000})]
+        self.assertIsNone(resolve_preview_only_queue_marker_conflict(
+            with_apply, [], request, digest, "mojtaba-arvin/github-agent-gateway"
+        ))
+        self.assertIsNone(resolve_preview_only_queue_marker_conflict(
+            markers, [{"body": "gateway-result:v1\\nRequest: preview-conflict-request\\nStatus: failed"}],
+            request, digest, "mojtaba-arvin/github-agent-gateway"
+        ))
 
 
 class QueueMarkerConflictReconciliationTests(unittest.TestCase):
