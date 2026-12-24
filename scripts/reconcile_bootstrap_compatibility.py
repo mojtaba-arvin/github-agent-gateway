@@ -970,7 +970,7 @@ def reconcile(gh: GitHub, release: dict[str, Any]) -> str:
         if branch_content != content:
             gh.put_file(path, branch, content, branch_sha, "fix(bootstrap): reconcile verified template update source")
     pr = gh.api("POST", f"/repos/{GATEWAY_REPOSITORY}/pulls", {
-        "title": f"fix(bootstrap): reconcile Template Update source {release['tag']}",
+        "title": f"fix(bootstrap): reconcile template update source {release['tag']}",
         "head": branch,
         "base": "main",
         "body": f"## Summary\n\n- Update existing-consumer Template Update to verified Bootstrap {release['version']}.\n- Preserve all previous immutable sources as compatibility-only for already-bound work.\n- Keep initial-adoption pins independent.\n- Update executable contract, strict schema, capability catalog, documentation, tests, and Gateway patch version together.\n\nCloses #{issue_number}\n\nDescriptor SHA-256: `{release['descriptor_sha256']}`\nTag commit: `{release['release_commit']}`\nFunctional source commit: `{release['functional_source_commit']}`",
