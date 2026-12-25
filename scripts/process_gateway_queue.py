@@ -1486,6 +1486,14 @@ def terminal_record(record:dict[str,Any],comments:list[dict[str,Any]])->dict[str
             "dispatched":"completed","dispatched_unmatched":"manual_review","already_dispatched":"manual_review","partial":"manual_review",
             "rejected":"failed","duplicate":"failed"}[result_status]
         terminal_payload = result.get("payload")
+        if isinstance(terminal_payload, dict):
+            terminal_payload = dict(terminal_payload)
+        elif any(field in result for field in ("error_category", "executor_outcome", "stage", "retryable")):
+            terminal_payload = {}
+        if isinstance(terminal_payload, dict):
+            for field in ("error_category", "executor_outcome", "stage", "retryable"):
+                if field in result:
+                    terminal_payload.setdefault(field, result[field])
         if result_status=="error" and close_reason_for_result("error",terminal_payload) is None:
             queue_status="manual_review"
     updated.update(status=queue_status,terminal_status=result_status,

@@ -7,6 +7,12 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ## [Unreleased]
 
+### Fixed
+- Bind GH-008 release workflow read-back to the independently verified tag, exact workflow, and run head branch/SHA; do not require the Actions API's absent workflow-run `ref` field.
+
+### Added
+- Permit one reconciliation-authorized reuse of an exact successful tag-push artifact after a prior non-retryable GH-008 executor rejection proves zero target mutations; preserve the existing failed-run/expired-artifact retry constraints.
+
 ## [0.4.0] - 2026-12-25
 
 ### Fixed

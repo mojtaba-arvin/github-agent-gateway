@@ -398,7 +398,6 @@ class ReleaseWorkflowSafeRetryDiagnosisTests(unittest.TestCase):
             "event": "push",
             "status": "completed",
             "conclusion": "failure",
-            "ref": "refs/tags/v1.0.9",
             "head_branch": "v1.0.9",
             "head_sha": self.target_sha,
             "run_attempt": 1,
@@ -452,6 +451,44 @@ class ReleaseWorkflowSafeRetryDiagnosisTests(unittest.TestCase):
         self.assertTrue(notice["retry_authorized"])
         self.assertTrue(notice["evidence_complete"])
         self.assertEqual(notice["missing_evidence"], [])
+
+    def test_successful_tag_push_artifact_is_reusable_after_predecessor_made_no_mutations(self):
+        self.record["mutation_evidence"] = []
+        self.record["terminal_status"] = "failed"
+        self.record["terminal_result_payload"] = {
+            "mutation_evidence": [],
+            "error_category": "EXECUTOR_REJECTED",
+            "executor_outcome": "failure",
+            "stage": "execution",
+            "retryable": False,
+        }
+        self.run["conclusion"] = "success"
+        artifact_path = f"/repos/{self.repository}/actions/runs/51736176345/artifacts?per_page=100"
+        diagnosis = self.diagnose({
+            artifact_path: {
+                "total_count": 1,
+                "artifacts": [{
+                    "id": 900,
+                    "name": "bootstrap-1.0.9-distribution",
+                    "expired": False,
+                    "size_in_bytes": 2048,
+                }],
+            },
+        })
+        self.assertEqual(diagnosis["status"], "resolved")
+        self.assertEqual(diagnosis["reason_code"], ReasonCode.RELEASE_WORKFLOW_SAFE_TO_RETRY.value)
+        self.assertEqual(diagnosis["resolution"], "safe_to_retry")
+        self.assertTrue(diagnosis["retry_authorized"])
+        evidence = diagnosis["evidence"]
+        self.assertEqual(evidence["retry_mode"], "reuse_successful_artifact")
+        self.assertEqual(evidence["mutation_mode"], "no_target_mutations")
+        self.assertEqual(evidence["mutation_count"], 0)
+        self.assertEqual(evidence["artifact_id"], 900)
+        self.assertEqual(evidence["usable_artifact_count"], 1)
+        self.assertEqual(evidence["failed_run_head_branch"], "v1.0.9")
+        self.assertEqual(evidence["predecessor_terminal_status"], "failed")
+        self.assertEqual(evidence["predecessor_error_category"], "EXECUTOR_REJECTED")
+        self.assertIs(evidence["predecessor_retryable"], False)
 
     def test_extra_run_or_artifact_blocks_safe_retry(self):
         runs_path = f"/repos/{self.repository}/actions/workflows/455985559/runs?branch=v1.0.9&per_page=100"

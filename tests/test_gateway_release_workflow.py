@@ -140,7 +140,7 @@ class ArtifactInventoryClient:
         if "/actions/workflows/55/runs?" in path:
             return [{
                 "id": 123, "workflow_id": 55, "event": "push", "status": "completed",
-                "conclusion": "success", "ref": "refs/tags/v1.2.3", "run_attempt": 1,
+                "conclusion": "success", "run_attempt": 1,
                 "head_branch": "v1.2.3", "head_sha": SHA,
                 "path": ".github/workflows/release-distribution.yml",
             }]
@@ -152,7 +152,7 @@ class ArtifactInventoryClient:
         if path.endswith("/actions/runs/123"):
             return {
                 "id": 123, "workflow_id": 55, "event": "push", "status": "completed",
-                "conclusion": "success", "ref": "refs/tags/v1.2.3", "run_attempt": 1,
+                "conclusion": "success", "run_attempt": 1,
                 "head_branch": "v1.2.3", "head_sha": SHA,
                 "path": ".github/workflows/release-distribution.yml",
             }
@@ -242,6 +242,30 @@ class RetryArtifactInventoryClient:
 
 
 
+class ReusableSuccessfulArtifactClient(RetryArtifactInventoryClient):
+    def paginate(self, path):
+        if path.endswith("/actions/workflows"):
+            return [{"id": 55, "path": ".github/workflows/release-distribution.yml", "state": "active"}]
+        if "/actions/workflows/55/runs?" in path:
+            return [{
+                "id": 517, "workflow_id": 55, "event": "push", "status": "completed",
+                "conclusion": "success", "head_branch": "v1.2.3", "head_sha": SHA,
+                "path": ".github/workflows/release-distribution.yml",
+            }]
+        if path.endswith("/actions/runs/517/artifacts"):
+            return [{"id": 90, "name": "release-distribution", "expired": False, "size_in_bytes": 100}]
+        raise AssertionError("unexpected PAGINATE " + path)
+
+    def get(self, path):
+        if path.endswith("/actions/runs/517"):
+            return {
+                "id": 517, "workflow_id": 55, "event": "push", "status": "completed",
+                "conclusion": "success", "head_branch": "v1.2.3", "head_sha": SHA,
+                "run_attempt": 1, "path": ".github/workflows/release-distribution.yml",
+            }
+        raise AssertionError("unexpected GET " + path)
+
+
 class MismatchedWorkflowPathClient(ArtifactInventoryClient):
     def paginate(self, path):
         if "/actions/workflows/55/runs?" in path:
@@ -254,6 +278,33 @@ class MismatchedWorkflowPathClient(ArtifactInventoryClient):
 
 
 class ArtifactInventoryTests(unittest.TestCase):
+
+    def test_safe_retry_reuses_exact_successful_tag_push_artifact_without_a_ref_field(self):
+        from gateway.api_executor import _release_workflow_artifact_inventory
+        request = make_request(retry_of_issue_number=15167)
+        predecessor = {
+            "issue_number": 15167, "failed_run_id": 517, "workflow_id": 55,
+            "tag_name": "v1.2.3", "target_sha": SHA,
+            "workflow_path": request.params["workflow_path"],
+            "reuse_successful_artifact": True, "artifact_id": 90,
+            "artifact_size_in_bytes": 100, "artifact_count": 1,
+            "expired_artifact_count": 0, "usable_artifact_count": 1,
+        }
+        client = ReusableSuccessfulArtifactClient()
+
+        def download(command, **kwargs):
+            root = __import__("pathlib").Path(command[command.index("--dir") + 1])
+            (root / "distribution.zip").write_bytes(b"archive")
+
+        with patch("gateway.api_executor.subprocess.run", side_effect=download):
+            run_id, _, _, source = _release_workflow_artifact_inventory(
+                client, request, "token", 55, "v1.2.3", SHA, "release-distribution", 60,
+                retry_predecessor=predecessor,
+            )
+        self.assertEqual(run_id, 517)
+        self.assertEqual(client.dispatch_calls, [])
+        self.assertTrue(source["reused_successful_tag_push_run"])
+        self.assertFalse(source["dispatch_requested"])
 
     def test_retry_ignores_only_the_predecessor_failed_tag_push_and_dispatches_once(self):
         from gateway.api_executor import _release_workflow_artifact_inventory
