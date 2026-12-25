@@ -6007,8 +6007,8 @@ class ActionsExecutionPolicyExecutorTests(unittest.TestCase):
             self.calls = []
             self.verifications = []
 
-        def get(self, path):
-            self.calls.append(("GET", path, None))
+        def get(self, path, **kwargs):
+            self.calls.append(("GET", path, kwargs.get("api_version")))
             if path == "/repos/" + REPO:
                 return {"id": 1, "full_name": REPO, "private": False}
             if path == "/repos/" + REPO + "/actions/policies/44":
