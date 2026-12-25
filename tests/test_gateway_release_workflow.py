@@ -140,7 +140,8 @@ class ArtifactInventoryClient:
         if "/actions/workflows/55/runs?" in path:
             return [{
                 "id": 123, "workflow_id": 55, "event": "push", "status": "completed",
-                "conclusion": "success", "head_branch": "v1.2.3", "head_sha": SHA,
+                "conclusion": "success", "ref": "refs/tags/v1.2.3", "run_attempt": 1,
+                "head_branch": "v1.2.3", "head_sha": SHA,
                 "path": ".github/workflows/release-distribution.yml",
             }]
         if path.endswith("/actions/runs/123/artifacts"):
