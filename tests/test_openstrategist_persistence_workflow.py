@@ -85,6 +85,10 @@ class OpenStrategistEvidencePersistenceWorkflowTests(unittest.TestCase):
         )
         self.assertLess(
             workflow.index("Validate OpenStrategist persistence tracking issue"),
+            workflow.index("Mint exact-destination Gateway write token"),
+        )
+        self.assertLess(
+            workflow.index("Validate OpenStrategist persistence tracking issue"),
             workflow.index("Open normal pull request for newly persisted bundles"),
         )
 
