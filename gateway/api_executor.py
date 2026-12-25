@@ -2513,10 +2513,15 @@ def _actions_policy_preserves_existing(current: dict[str, Any], desired_body: di
     desired_rules = desired_body.get("rules")
     if not isinstance(current_rules, list) or not isinstance(desired_rules, list):
         raise TaskError("Actions policy update requires complete existing and desired rule lists")
-    current_by_type = {rule.get("type"): rule for rule in current_rules if isinstance(rule, dict)}
-    desired_by_type = {rule.get("type"): rule for rule in desired_rules if isinstance(rule, dict)}
-    if len(current_by_type) != len(current_rules) or len(desired_by_type) != len(desired_rules):
-        raise TaskError("Actions policy update requires well-formed unique rule types")
+    def index_rules(rules: list[Any]) -> dict[str, dict[str, Any]]:
+        indexed: dict[str, dict[str, Any]] = {}
+        for rule in rules:
+            if not isinstance(rule, dict) or not isinstance(rule.get("type"), str) or rule["type"] in indexed:
+                raise TaskError("Actions policy update requires well-formed unique rule types")
+            indexed[rule["type"]] = rule
+        return indexed
+    current_by_type = index_rules(current_rules)
+    desired_by_type = index_rules(desired_rules)
     for rule_type, current_rule in current_by_type.items():
         desired_rule = desired_by_type.get(rule_type)
         if desired_rule is None:
@@ -2527,6 +2532,7 @@ def _actions_policy_preserves_existing(current: dict[str, Any], desired_body: di
             current_events = current_parameters.get("allowed_events") if isinstance(current_parameters, dict) else None
             desired_events = desired_parameters.get("allowed_events") if isinstance(desired_parameters, dict) else None
             if (not isinstance(current_events, list) or not isinstance(desired_events, list)
+                    or any(not isinstance(event, str) for event in current_events + desired_events)
                     or not set(current_events).issubset(set(desired_events))):
                 raise TaskError("Actions policy update may add allowed events but cannot remove existing events")
         elif rule_type == "restrict_actions_actors":
@@ -2534,9 +2540,17 @@ def _actions_policy_preserves_existing(current: dict[str, Any], desired_body: di
             desired_actors = desired_parameters.get("allowed_actors") if isinstance(desired_parameters, dict) else None
             if not isinstance(current_actors, list) or not isinstance(desired_actors, list):
                 raise TaskError("Actions policy actor update requires complete actor allowlists")
-            current_identities = {(item.get("type"), item.get("id")) for item in current_actors if isinstance(item, dict)}
-            desired_identities = {(item.get("type"), item.get("id")) for item in desired_actors if isinstance(item, dict)}
-            if len(current_identities) != len(current_actors) or not current_identities.issubset(desired_identities):
+            def actor_identities(actors: list[Any]) -> set[tuple[str, int]]:
+                identities: set[tuple[str, int]] = set()
+                for actor in actors:
+                    if (not isinstance(actor, dict) or not isinstance(actor.get("type"), str)
+                            or type(actor.get("id")) is not int or actor["id"] <= 0):
+                        raise TaskError("Actions policy actor allowlists must contain valid actor identities")
+                    identities.add((actor["type"], actor["id"]))
+                return identities
+            current_identities = actor_identities(current_actors)
+            desired_identities = actor_identities(desired_actors)
+            if not current_identities.issubset(desired_identities):
                 raise TaskError("Actions policy update may add allowed actors but cannot remove existing actors")
         elif json.dumps(current_rule, sort_keys=True, separators=(",", ":"), ensure_ascii=False) != json.dumps(desired_rule, sort_keys=True, separators=(",", ":"), ensure_ascii=False):
             raise TaskError("Actions policy update must preserve every unsupported or unrelated rule exactly")
@@ -3399,6 +3413,8 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
                 return _result(op, "ok", {"method": method, "path": p["path"], "data": data})
             if re.fullmatch(r"/actions/policies/[1-9][0-9]*", p["path"]):
                 if method == "GET":
+                    if query:
+                        raise TaskError("Actions policy reads do not accept caller-controlled query parameters")
                     data = client.get(resource_path, api_version=ACTIONS_POLICIES_API_VERSION)
                     if not isinstance(data, dict) or type(data.get("id")) is not int:
                         raise TaskError("Actions policy read-back is incomplete or invalid")
