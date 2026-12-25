@@ -215,6 +215,14 @@ class TargetExecutionValidationTests(unittest.TestCase):
         with self.assertRaises(consumer.ConsumerError):
             consumer.safe_data_path(ROOT, "data/../secrets.json")
 
+
+    def test_target_pr_token_can_read_linked_issue_without_issue_write(self):
+        workflow = (ROOT / ".github/workflows/openstrategist-target-execution-consumer.yml").read_text(encoding="utf-8")
+        pr_token = workflow.split("id: target-pr-token", 1)[1].split("      - name: Mint least-privilege target token for issue close", 1)[0]
+        self.assertIn("permission-issues: read", pr_token)
+        self.assertIn("permission-pull-requests: write", pr_token)
+        self.assertNotIn("permission-issues: write", pr_token)
+
     def test_maintainer_approval_is_not_fabricated_for_delegated_execution(self):
         case = {"p3": {}, "owner_delegated_execution": {}, "maintainer_approved_change": {}}
         plan = make_plan("issue.close")
