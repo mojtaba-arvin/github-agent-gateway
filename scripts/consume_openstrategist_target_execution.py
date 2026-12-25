@@ -403,7 +403,7 @@ def validate_openstrategist_state(plan: dict[str, Any], open_dir: Path,
     case_scope = authorization.get("project_scope", {})
     need(case_scope.get("project_id") == plan["project_id"]
          and case_scope.get("repository_id") == target["id"]
-         and case_scope.get("repository_full_name") == target["full_name"]
+         and case_scope.get("full_name") == target["full_name"]
          and case_scope.get("default_branch") == target["default_branch"],
          "case_repository_scope_mismatch")
     p3 = case.get("p3", {})
@@ -779,7 +779,13 @@ def update_case_record(case: dict[str, Any], plan: dict[str, Any],
         "github_actor_role": "unknown",
         "actor_role_evidence_ref": DELEGATION_REF,
         "proposal_link_ref": plan["proposal_ref"],
-        "action_change_category": plan["action_class"],
+        "action_change_category": {
+            "prioritize": "priority_resource_allocation",
+            "scope": "scope",
+            "maintenance": "action",
+            "release": "action",
+            "stop_continue": "stop_continue",
+        }[plan["action_class"]],
         "evidence_refs": plan["input_evidence_ids"],
         "manual_confirmation_used": False,
         "target_repo_write_performed": True,
