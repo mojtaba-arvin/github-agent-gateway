@@ -223,6 +223,7 @@ class RetryArtifactInventoryClient:
             return {
                 "id": 123, "workflow_id": 55, "event": "workflow_dispatch",
                 "status": "completed", "conclusion": "success",
+                "ref": "refs/tags/v1.2.3", "run_attempt": 1,
                 "head_branch": "v1.2.3", "head_sha": SHA,
                 "path": ".github/workflows/release-distribution.yml",
                 "display_title": "Release workflow / release-workflow-test-0001 / v1.2.3",
