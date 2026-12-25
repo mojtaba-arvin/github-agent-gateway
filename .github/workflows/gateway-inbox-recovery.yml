@@ -68,6 +68,15 @@ jobs:
           GATEWAY_EXACT_STALE_RUN_IDS: ${{ inputs.exact_stale_run_ids }}
         run: python scripts/recover_stale_queue_runs.py
 
+      - name: Recover valid Gateway request Issues missed by Preview event delivery
+        id: unadmitted
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GATEWAY_REPOSITORY_ID: ${{ github.repository_id }}
+          GATEWAY_GH_TOKEN_CREDENTIAL_KIND: job_token
+        run: python scripts/recover_unadmitted_gateway_requests.py
+
       - name: Upload sanitized stale-run recovery API usage
         if: always() && hashFiles('gateway-stale-run-recovery-api-usage.json') != ''
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
