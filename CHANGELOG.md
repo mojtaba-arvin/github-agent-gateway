@@ -6,6 +6,9 @@ All notable user-facing changes to GitHub Agent Gateway are documented here. Ent
 The format follows the categories in the [Gateway product release policy](docs/product/release-policy.md).
 
 ## [Unreleased]
+### Fixed
+- Correlate GH-008 workflow dispatches by the unique Gateway request ID while verifying the tag independently from the exact run branch and source SHA.
+
 
 ## [0.5.0] - 2026-12-25
 

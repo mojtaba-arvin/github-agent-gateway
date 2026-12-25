@@ -194,7 +194,7 @@ class ExactRunDispatchClient(ArtifactInventoryClient):
                 "head_sha": SHA, "path": ".github/workflows/release-distribution.yml",
                 "repository": {"full_name": REPO},
                 "html_url": f"https://github.com/{REPO}/actions/runs/123",
-                "display_title": "Release workflow / release-workflow-test-0001 / v1.2.3",
+                "display_title": "Release workflow / release-workflow-test-0001",
                 "run_attempt": 1,
             }
         raise AssertionError("unexpected GET " + path)
@@ -239,7 +239,7 @@ class RetryArtifactInventoryClient:
                     "status": "completed", "conclusion": "success",
                     "head_branch": "v1.2.3", "head_sha": SHA,
                     "path": ".github/workflows/release-distribution.yml",
-                    "display_title": "Release workflow / release-workflow-test-0001 / v1.2.3",
+                    "display_title": "Release workflow / release-workflow-test-0001",
                 })
             if self.unrelated_dispatch:
                 runs.append({
@@ -247,7 +247,7 @@ class RetryArtifactInventoryClient:
                     "status": "completed", "conclusion": "success",
                     "head_branch": "v1.2.3", "head_sha": SHA,
                     "path": ".github/workflows/release-distribution.yml",
-                    "display_title": "Manual release / other-request / v1.2.3",
+                    "display_title": "Manual release / other-request",
                 })
             return runs
         if path.endswith("/actions/runs/517/artifacts"):
@@ -274,7 +274,7 @@ class RetryArtifactInventoryClient:
                 "ref": "refs/tags/v1.2.3", "run_attempt": 1,
                 "head_branch": "v1.2.3", "head_sha": SHA,
                 "path": ".github/workflows/release-distribution.yml",
-                "display_title": "Release workflow / release-workflow-test-0001 / v1.2.3",
+                "display_title": "Release workflow / release-workflow-test-0001",
             }
         raise AssertionError("unexpected GET " + path)
 
@@ -477,7 +477,7 @@ class ArtifactInventoryTests(unittest.TestCase):
                         "ref": "refs/tags/v1.2.3", "run_attempt": 1,
                         "head_branch": "v1.2.3", "head_sha": SHA,
                         "path": ".github/workflows/release-distribution.yml",
-                        "display_title": "Release workflow / release-workflow-test-0001 / v1.2.3",
+                        "display_title": "Release workflow / release-workflow-test-0001",
                     }]
                 return super().paginate(path)
 
@@ -488,7 +488,7 @@ class ArtifactInventoryTests(unittest.TestCase):
                         "ref": "refs/tags/v1.2.3", "run_attempt": 1, "status": "completed", "conclusion": "success",
                         "head_branch": "v1.2.3", "head_sha": SHA,
                         "path": ".github/workflows/release-distribution.yml",
-                        "display_title": "Release workflow / release-workflow-test-0001 / v1.2.3",
+                        "display_title": "Release workflow / release-workflow-test-0001",
                     }
                 return super().get(path)
 
@@ -527,7 +527,7 @@ class ArtifactInventoryTests(unittest.TestCase):
                         "ref": "refs/tags/v1.2.3", "run_attempt": 1, "status": "completed", "conclusion": "success",
                         "head_branch": "v1.2.3", "head_sha": SHA,
                         "path": ".github/workflows/release-distribution.yml",
-                        "display_title": "Release workflow / release-workflow-test-0001 / v1.2.3",
+                        "display_title": "Release workflow / release-workflow-test-0001",
                     }]
                 return super().paginate(path)
 
@@ -540,7 +540,7 @@ class ArtifactInventoryTests(unittest.TestCase):
                         "path": ".github/workflows/release-distribution.yml",
                         "repository": {"full_name": REPO},
                         "html_url": "https://github.com/example-org/example-repo/actions/runs/123",
-                        "display_title": "Release workflow / release-workflow-test-0001 / v1.2.3",
+                        "display_title": "Release workflow / release-workflow-test-0001",
                     }
                 return super().get(path)
 
@@ -665,7 +665,7 @@ class ArtifactInventoryTests(unittest.TestCase):
                         "ref": "refs/tags/v1.2.3", "run_attempt": 1, "status": "completed", "conclusion": "success",
                         "head_branch": "v1.2.3", "head_sha": SHA,
                         "path": ".github/workflows/release-distribution.yml",
-                        "display_title": "Release workflow / release-workflow-test-0001 / v1.2.3",
+                        "display_title": "Release workflow / release-workflow-test-0001",
                     }]
                 return super().paginate(path)
 
@@ -678,7 +678,7 @@ class ArtifactInventoryTests(unittest.TestCase):
                         "path": ".github/workflows/release-distribution.yml",
                         "repository": {"full_name": REPO},
                         "html_url": "https://github.com/example-org/example-repo/actions/runs/123",
-                        "display_title": "Release workflow / release-workflow-test-0001 / v1.2.3",
+                        "display_title": "Release workflow / release-workflow-test-0001",
                     }
                 return super().get(path)
 
@@ -730,7 +730,7 @@ class ArtifactInventoryTests(unittest.TestCase):
                         "ref": "refs/tags/v1.2.3", "run_attempt": 1, "status": "completed", "conclusion": "failure",
                         "head_branch": "v1.2.3", "head_sha": SHA,
                         "path": ".github/workflows/release-distribution.yml",
-                        "display_title": "Manual release / unrelated-request / v1.2.3",
+                        "display_title": "Manual release / unrelated-request",
                     }]
                 raise AssertionError("unexpected PAGINATE " + path)
 
