@@ -168,6 +168,7 @@ jobs:
           permission-contents: write
           permission-pull-requests: write
           permission-checks: read
+          permission-statuses: read
           permission-actions: read
           permission-administration: read
 
