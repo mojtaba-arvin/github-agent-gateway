@@ -117,7 +117,7 @@ class DuplicateRequestValidationTests(unittest.TestCase):
         )
         result = validate_duplicate_request(
             data, current_issue=10, request_id="current",
-            idempotency_key=workflow_dispatch_idempotency_key(json.loads(envelope("current", operation="workflow.dispatch").split("\n", 1)[1])), operation="workflow.dispatch",
+            idempotency_key=workflow_dispatch_idempotency_key(json.loads(envelope("current", operation="workflow.dispatch", apply=True).split("\n", 1)[1])), operation="workflow.dispatch",
             target_repository="owner/repo",
         )
         self.assertEqual(result["idempotency_matches"], 1)
