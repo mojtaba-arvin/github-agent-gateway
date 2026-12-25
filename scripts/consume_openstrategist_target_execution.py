@@ -157,10 +157,16 @@ def download_preflight(run_id: int, open_token: str, open_dir: Path,
     need(request.get("operation") == "workflow.dispatch", "gateway_request_operation_invalid")
     need(request.get("target", {}).get("repository") == GATEWAY_REPO, "gateway_request_target_invalid")
     params = request.get("params", {})
-    need(params.get("workflow") == CONSUMER_WORKFLOW and params.get("ref") == "main",
+    need(params.get("workflow") == CONSUMER_WORKFLOW and params.get("ref") == "main"
+         and params.get("request_id_input") == "gateway_request_id"
+         and params.get("source_issue_number_input") == "gateway_source_issue_number"
+         and params.get("actor_id_input") == "gateway_requester_id"
+         and params.get("actor_login_input") == "gateway_requester_login"
+         and params.get("idempotency_key") == gateway_request_id,
          "gateway_consumer_workflow_binding_invalid")
     inputs = params.get("inputs", {})
-    need(str(inputs.get("preflight_run_id")) == str(run_id)
+    need(set(inputs) == {"preflight_run_id", "expected_preflight_request_id"}
+         and str(inputs.get("preflight_run_id")) == str(run_id)
          and inputs.get("expected_preflight_request_id") == expected_preflight_request_id,
          "gateway_preflight_inputs_mismatch")
     return plan, request_file, run
