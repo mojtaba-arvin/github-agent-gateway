@@ -296,7 +296,7 @@ OPERATIONS: dict[str, Operation] = {
     "rest.deployments.cleanup": Operation("GH-010", {"deployments":"write"}, frozenset({"deployments"}), high_risk=True),
     "rest.repository.metadata.get": Operation("GH-012", {"metadata":"read"}, frozenset()),
     "rest.repository.metadata.update": Operation("GH-012", {"administration":"write"}, frozenset(), frozenset({"description","topics","is_template","homepage"}), high_risk=True),
-    "rest.repository.auto_merge.update": Operation("GH-024", {"administration":"write"}, frozenset({"allow_auto_merge"}), high_risk=True),
+    "rest.repository.auto_merge.update": Operation("GH-024", {"administration":"write"}, frozenset({"allow_auto_merge"}), frozenset({"delete_branch_on_merge"}), high_risk=True),
     "rest.repository.default_branch.update": Operation("GH-026", {"administration":"write"}, frozenset({"expected_current_default_branch","default_branch","expected_target_sha"}), high_risk=True),
     "repository.process_pause.get": Operation("GH-025", {"actions_variables":"read"}, frozenset()),
     "repository.process_pause.set": Operation("GH-025", {"actions_variables":"write"}, frozenset({"value"}), high_risk=True),
