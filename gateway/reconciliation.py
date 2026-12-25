@@ -612,9 +612,6 @@ def _diagnose_release_workflow_retry(
                 expired_artifact_count += 1
             else:
                 usable_artifact_count += 1
-        if usable_artifact_count:
-            raise ValueError("the failed workflow run has a usable distribution artifact")
-
         releases_path = f"{repo_path}/releases?per_page=100"
         releases = read(releases_path)
         if not isinstance(releases, list) or len(releases) >= 100:
@@ -705,6 +702,8 @@ def _diagnose_release_workflow_retry(
                 "missing_evidence": [],
             }
 
+        if usable_artifact_count:
+            raise ValueError("the failed workflow run has a usable distribution artifact")
         evidence["readback_path"] = runs_path
     except RuntimeError as exc:
         return _unresolved(ReasonCode.READBACK_UNAVAILABLE.value, f"Release read-only verification could not complete: {str(exc)[:180]}.", evidence)
