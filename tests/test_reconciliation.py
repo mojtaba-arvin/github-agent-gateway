@@ -1049,7 +1049,7 @@ class ExactTerminalReconciliationTests(unittest.TestCase):
         self.assertEqual(decision["close_reason"], "not_planned")
         self.assertIs(decision["retry_authorized"], False)
 
-    def _dispatch_without_run_id_case(self, runs, total_count=None, run_status=200, terminal_at="2000-01-01T00:00:00Z"):
+    def _dispatch_without_run_id_case(self, runs, total_count=None, run_status=200, terminal_at="2000-01-01T00:00:00Z", payload_fields=None):
         repository = "mojtaba-arvin/wardrobecommerceforge"
         request_id = "bootstrap-init-dispatch-wardrobecommerceforge-20261225-02"
         params = {
@@ -1064,10 +1064,9 @@ class ExactTerminalReconciliationTests(unittest.TestCase):
             "repository": repository, "operation": "workflow.dispatch",
             "terminal_at": terminal_at,
         }
-        result = {"status": "RESULT_UNCONFIRMED", "payload": {
-            "operation": "workflow.dispatch", "repository": repository, "request_id": request_id,
-            "data": {"request_id": request_id}, "mutation_evidence": [],
-        }}
+        result_payload = {"data": {"request_id": request_id}, "mutation_evidence": []}
+        result_payload.update(payload_fields or {})
+        result = {"status": "RESULT_UNCONFIRMED", "payload": result_payload}
         workflow_path = "/repos/mojtaba-arvin/wardrobecommerceforge/actions/workflows/initialize-template.yml"
         runs_path = "/repos/mojtaba-arvin/wardrobecommerceforge/actions/workflows/456/runs?event=workflow_dispatch&per_page=100&page=1"
         def read_public(repo, path):
@@ -1103,6 +1102,18 @@ class ExactTerminalReconciliationTests(unittest.TestCase):
         self.assertEqual(decision["reason_code"], ReasonCode.DISPATCH_CONFIRMED.value)
         self.assertEqual(decision["resolution"], "dispatch_confirmed")
         self.assertEqual(decision["evidence"]["run_id"], 987)
+
+    def test_dispatch_without_run_id_uses_immutable_admission_when_result_identity_is_omitted(self):
+        decision = self._dispatch_without_run_id_case([], total_count=0)
+        self.assertEqual(decision["status"], "resolved")
+        self.assertEqual(decision["reason_code"], ReasonCode.NO_REACHABLE_CHANGE.value)
+
+    def test_dispatch_without_run_id_rejects_conflicting_present_result_identity(self):
+        decision = self._dispatch_without_run_id_case(
+            [], total_count=0, payload_fields={"repository": "someone/else"}
+        )
+        self.assertEqual(decision["status"], "unresolved")
+        self.assertIn("conflicts with the immutable request", decision["reason"])
 
     def test_dispatch_without_run_id_rejects_wrong_ref_and_duplicate_matches(self):
         request_id = "bootstrap-init-dispatch-wardrobecommerceforge-20261225-02"
