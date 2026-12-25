@@ -159,11 +159,28 @@ jobs:
         working-directory: openstrategist-destination
         env:
           BUNDLE_DIR: ${{ runner.temp }}/openstrategist-source-artifact/openstrategist-ingestion/bundles
+          FLAT_BUNDLE_DIR: ${{ runner.temp }}/openstrategist-flat-bundles
         run: |
           set -euo pipefail
           python -m pip install --disable-pip-version-check jsonschema==4.23.0
+          mkdir -p "$FLAT_BUNDLE_DIR"
+          while IFS= read -r -d '' source_file; do
+            target_file="$FLAT_BUNDLE_DIR/$(basename "$source_file")"
+            if [ -e "$target_file" ]; then
+              cmp -s "$source_file" "$target_file" || {
+                echo "duplicate bundle filename contains conflicting exact bytes" >&2
+                exit 1
+              }
+            else
+              cp -- "$source_file" "$target_file"
+            fi
+          done < <(find "$BUNDLE_DIR" -type f -name '*.json' -print0)
+          if ! find "$FLAT_BUNDLE_DIR" -maxdepth 1 -type f -name '*.json' -print -quit | grep -q .; then
+            echo "source artifact contains no exact Evidence Bundles" >&2
+            exit 1
+          fi
           python scripts/persist_evidence_bundles.py \
-            --input-dir "$BUNDLE_DIR" \
+            --input-dir "$FLAT_BUNDLE_DIR" \
             --output-root data/ingestion/github \
             > "$RUNNER_TEMP/persisted-bundles.json"
           cat "$RUNNER_TEMP/persisted-bundles.json" >> "$GITHUB_STEP_SUMMARY"
