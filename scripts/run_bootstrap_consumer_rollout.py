@@ -532,6 +532,35 @@ def _legacy_lifecycle_payload(applied: dict[str, Any]) -> dict[str, Any] | None:
     }
 
 
+def _initial_rollout_counts(enrolled_count: int, legacy_candidate_count: int) -> dict[str, int]:
+    """Initialize every outcome bucket before any consumer can take a branch."""
+    return {
+        "eligible": enrolled_count,
+        "policy_opt_out": 0,
+        "policy_restricted": 0,
+        "preview_ready": 0,
+        "updated": 0,
+        "no_change": 0,
+        "merged": 0,
+        "auto_merge_enabled": 0,
+        "deferred": 0,
+        "failed": 0,
+        "self_adoption_deferred": 0,
+        "branch_cleanup_requested": 0,
+        "legacy": legacy_candidate_count,
+        "legacy_updated": 0,
+        "legacy_no_change": 0,
+        "legacy_deferred": 0,
+        "legacy_failed": 0,
+        "legacy_preview_ready": 0,
+        "legacy_merged": 0,
+        "legacy_auto_merge_enabled": 0,
+        "legacy_pr_ready": 0,
+        "legacy_branch_cleanup_requested": 0,
+        "preview_only": 0,
+    }
+
+
 def _write_summary(counts: dict[str, int], classification: str, version: str) -> None:
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if not summary:
@@ -622,15 +651,7 @@ def run() -> int:
 
         consumers = inventory["enrolled"]
         legacy_candidates = inventory["legacy_migration_candidates"]
-        counts = {
-            "eligible": len(consumers), "policy_opt_out": 0, "policy_restricted": 0, "preview_ready": 0, "updated": 0,
-            "no_change": 0, "merged": 0, "auto_merge_enabled": 0,
-            "deferred": 0, "failed": 0,
-            "branch_cleanup_requested": 0,
-            "legacy": len(legacy_candidates), "legacy_updated": 0,
-            "legacy_no_change": 0, "legacy_deferred": 0, "legacy_failed": 0,
-            "legacy_preview_ready": 0, "preview_only": 0,
-        }
+        counts = _initial_rollout_counts(len(consumers), len(legacy_candidates))
         diagnostics: dict[str, int] = {}
 
         # Legacy migration is independent of release-impact classification.
