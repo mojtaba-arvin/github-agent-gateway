@@ -397,10 +397,11 @@ class AtomicGatewayClaimTests(unittest.TestCase):
                 "mutation_evidence_sha256": "e" * 64,
             },
         }
+        bot = {"login": "mojtaba-repository-automation[bot]"}
         comments = [
-            {"body": "gateway-queue:v1\\n" + json.dumps(queue)},
-            {"body": "gateway-result:v1\\nRequest: predecessor\\nJSON result:\\n```json\\n" + json.dumps(result) + "\\n```"},
-            {"body": "gateway-reconciliation:v1\\n" + json.dumps(reconciliation)},
+            {"user": bot, "body": "gateway-queue:v1\\n" + json.dumps(queue)},
+            {"user": bot, "body": "gateway-result:v1\\nRequest: predecessor\\nJSON result:\\n```json\\n" + json.dumps(result) + "\\n```"},
+            {"user": bot, "body": "gateway-reconciliation:v1\\n" + json.dumps(reconciliation)},
         ]
         class RetryFakeGitHub(FakeGitHub):
             def __call__(self, method, path, payload=None):
