@@ -27,8 +27,10 @@ class GatewayPreviewWorkflowTests(unittest.TestCase):
             "      - name:", 1
         )[0]
         self.assertIn("TARGET_REPOSITORY: ${{ inputs.repository }}", duplicate_step)
-        self.assertIn("WORKFLOW: ${{ inputs.workflow }}", duplicate_step)
-        self.assertIn("TARGET_REF: ${{ inputs.ref }}", duplicate_step)
+        self.assertIn("WORKFLOW: ${{ steps.validate-request.outputs.workflow }}", duplicate_step)
+        self.assertIn("TARGET_REF: ${{ steps.validate-request.outputs.ref }}", duplicate_step)
+        self.assertNotIn("inputs.workflow", duplicate_step)
+        self.assertNotIn("inputs.ref", duplicate_step)
 
     def test_preview_admission_concurrency_is_scoped_per_issue(self):
         workflow = Path(__file__).resolve().parents[1] / ".github/workflows/gateway-inbox-preview.yml"
