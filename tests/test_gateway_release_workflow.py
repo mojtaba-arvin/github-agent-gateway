@@ -597,7 +597,7 @@ class ArtifactInventoryTests(unittest.TestCase):
             root = __import__("pathlib").Path(command[command.index("--dir") + 1])
             (root / "distribution.zip").write_bytes(b"archive")
 
-        with patch("gateway.api_executor.time.monotonic", side_effect=[0, 11, 12]), \
+        with patch("gateway.api_executor.time.monotonic", side_effect=[0, 0, 11, 12]), \
              patch("gateway.api_executor.time.sleep") as sleep, \
              patch("gateway.api_executor.subprocess.run", side_effect=download):
             run_id, _, _, source = _release_workflow_artifact_inventory(
