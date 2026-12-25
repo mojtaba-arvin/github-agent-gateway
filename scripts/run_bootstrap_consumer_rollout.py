@@ -84,14 +84,53 @@ def _rollout_exception_diagnostic(error: Exception, repository: str, stage: str)
 def _rollout_result_diagnostic(result: dict[str, Any], repository: str, stage: str) -> str:
     data = result.get("data") if isinstance(result, dict) else None
     data = data if isinstance(data, dict) else {}
-    reason = (
-        data.get("error_code") or data.get("reason") or data.get("adoption_status")
-        or result.get("status") if isinstance(result, dict) else "UNCLASSIFIED_RESULT"
-    )
-    summary = data.get("summary") or data.get("error") or data.get("message")
-    if not summary and isinstance(result, dict):
-        summary = result.get("error") or result.get("message")
-    detail = f"{reason}: {summary}" if isinstance(summary, str) and summary.strip() else str(reason)
+    plan = data.get("plan") if isinstance(data.get("plan"), dict) else {}
+
+    reason_codes: dict[str, int] = {}
+    for container in (data, plan):
+        codes = container.get("error_codes")
+        if isinstance(codes, list):
+            for code in codes[:50]:
+                if isinstance(code, str) and re.fullmatch(r"[A-Z0-9_]{2,80}", code):
+                    reason_codes[code] = reason_codes.get(code, 0) + 1
+        conflicts = container.get("conflicts")
+        if isinstance(conflicts, list):
+            for conflict in conflicts[:200]:
+                code = conflict.get("reason") if isinstance(conflict, dict) else None
+                if isinstance(code, str) and re.fullmatch(r"[A-Z0-9_]{2,80}", code):
+                    reason_codes[code] = reason_codes.get(code, 0) + 1
+
+    for nested_key in ("gateway_child_validation", "gateway_compatibility"):
+        nested = plan.get(nested_key)
+        if isinstance(nested, dict):
+            for collection_key in ("errors", "error_codes", "conflicts"):
+                collection = nested.get(collection_key)
+                if isinstance(collection, list):
+                    for item in collection[:100]:
+                        code = item if isinstance(item, str) else (
+                            item.get("error_code") or item.get("reason") or item.get("code")
+                            if isinstance(item, dict) else None
+                        )
+                        if isinstance(code, str) and re.fullmatch(r"[A-Z0-9_]{2,80}", code):
+                            reason_codes[code] = reason_codes.get(code, 0) + 1
+
+    top_reason = data.get("error_code") or data.get("reason") or data.get("adoption_status")
+    if isinstance(top_reason, str) and re.fullmatch(r"[A-Z0-9_]{2,80}", top_reason):
+        reason = top_reason
+    elif reason_codes:
+        reason = next(iter(reason_codes)) if len(reason_codes) == 1 else "BLOCKED_PLAN_CONFLICTS"
+    else:
+        reason = "BLOCKED_UNCLASSIFIED_PLAN" if top_reason == "BLOCKED" else (
+            top_reason if isinstance(top_reason, str) else
+            result.get("status") if isinstance(result, dict) else "UNCLASSIFIED_RESULT"
+        )
+    if reason_codes:
+        summary = ", ".join(
+            f"{code}={count}" for code, count in sorted(reason_codes.items())
+        )[:160]
+        detail = f"{reason}: {summary}"
+    else:
+        detail = str(reason)
     return _rollout_exception_diagnostic(RuntimeError(detail), repository, stage)
 
 
