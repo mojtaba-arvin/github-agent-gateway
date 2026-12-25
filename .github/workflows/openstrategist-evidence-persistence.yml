@@ -70,42 +70,6 @@ jobs:
           token: ${{ steps.destination-read-token.outputs.token }}
           persist-credentials: false
 
-      - name: Mint exact-destination Gateway issue-read token
-        id: destination-issue-read-token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
-        with:
-          client-id: ${{ vars.GATEWAY_APP_ID }}
-          private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
-          owner: mojtaba-arvin
-          repositories: openstrategist
-          permission-issues: read
-
-      - name: Validate OpenStrategist persistence tracking issue
-        env:
-          GH_TOKEN: ${{ steps.destination-issue-read-token.outputs.token }}
-          TRACKING_ISSUE_NUMBER: ${{ inputs.tracking_issue_number }}
-        run: |
-          set -euo pipefail
-          if ! [[ "$TRACKING_ISSUE_NUMBER" =~ ^[1-9][0-9]{0,8}$ ]]; then
-            echo "tracking_issue_number must be a positive issue number." >&2
-            exit 1
-          fi
-          gh api "repos/mojtaba-arvin/openstrategist/issues/$TRACKING_ISSUE_NUMBER" > "$RUNNER_TEMP/tracking-issue.json"
-          python - <<'PY'
-          import json
-          import re
-          from pathlib import Path
-
-          issue = json.loads(Path(__import__("os").environ["RUNNER_TEMP"] + "/tracking-issue.json").read_text(encoding="utf-8"))
-          if issue.get("state") != "open" or "pull_request" in issue:
-              raise SystemExit("tracking issue must be open and must not be a pull request")
-          if not re.match(r"^feat\\([a-z0-9-]+\\):\\s+\\S", issue.get("title", "")):
-              raise SystemExit("tracking issue title must use the feat(scope): conventional type")
-          if "gateway-evidence-persistence:v1" not in issue.get("body", ""):
-              raise SystemExit("tracking issue is missing the Gateway persistence authorization marker")
-          print(f"Validated open evidence-persistence issue #{issue['number']}: {issue['title']}")
-          PY
-
       - name: Validate Gateway identity and exact source artifact
         env:
           GH_TOKEN: ${{ github.token }}
@@ -179,6 +143,43 @@ jobs:
           if len(matches) != 1 or matches[0].get("expired") is not False or matches[0].get("size_in_bytes", 0) <= 0:
               raise SystemExit("the exact source diagnostic artifact is missing, expired, or ambiguous")
           print(f"Validated source run {expected_id} and exact artifact {expected_name}.")
+          PY
+
+      - name: Mint exact-destination Gateway issue-read token
+        id: destination-issue-read-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.GATEWAY_APP_ID }}
+          private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
+          owner: mojtaba-arvin
+          repositories: openstrategist
+          permission-issues: read
+
+      - name: Validate OpenStrategist persistence tracking issue
+        env:
+          GH_TOKEN: ${{ steps.destination-issue-read-token.outputs.token }}
+          TRACKING_ISSUE_NUMBER: ${{ inputs.tracking_issue_number }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$TRACKING_ISSUE_NUMBER" =~ ^[1-9][0-9]{0,8}$ ]]; then
+            echo "tracking_issue_number must be a positive issue number." >&2
+            exit 1
+          fi
+          gh api "repos/mojtaba-arvin/openstrategist/issues/$TRACKING_ISSUE_NUMBER" > "$RUNNER_TEMP/tracking-issue.json"
+          python - <<'PY'
+          import json
+          import os
+          import re
+          from pathlib import Path
+
+          issue = json.loads((Path(os.environ["RUNNER_TEMP"]) / "tracking-issue.json").read_text(encoding="utf-8"))
+          if issue.get("state") != "open" or "pull_request" in issue:
+              raise SystemExit("tracking issue must be open and must not be a pull request")
+          if not re.match(r"^feat\([a-z0-9-]+\):\s+\S", issue.get("title", "")):
+              raise SystemExit("tracking issue title must use the feat(scope): conventional type")
+          if "gateway-evidence-persistence:v1" not in issue.get("body", ""):
+              raise SystemExit("tracking issue is missing the Gateway persistence authorization marker")
+          print(f"Validated open evidence-persistence issue #{issue['number']}: {issue['title']}")
           PY
 
       - name: Download exact prior Gateway evidence artifact
