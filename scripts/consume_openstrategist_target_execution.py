@@ -207,7 +207,8 @@ def validate_project_mapping(plan: dict[str, Any], open_dir: Path,
     resource = resources[0]
     target = plan["target_repository"]
     expected_id = resource.get("immutable_id")
-    need(type(expected_id) is int and target["id"] == expected_id, "target_repository_id_mismatch")
+    need(str(expected_id).isdigit() and target["id"] == int(expected_id),
+         "target_repository_id_mismatch")
     need(resource.get("owner", {}).get("provider_id") == OWNER_ID == target["owner_id"],
          "target_repository_owner_mismatch")
     need(resource.get("locator") == target["full_name"] == cohort_project.get("source_repository"),
