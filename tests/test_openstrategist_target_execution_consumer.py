@@ -216,6 +216,15 @@ class TargetExecutionValidationTests(unittest.TestCase):
             consumer.safe_data_path(ROOT, "data/../secrets.json")
 
 
+    def test_schema_dependency_is_pinned_and_installed_in_ci_and_consumer(self):
+        root = Path(__file__).resolve().parents[1]
+        requirements = (root / "requirements-target-execution.txt").read_text(encoding="utf-8")
+        self.assertIn("jsonschema==4.23.0", requirements)
+        policy = (root / ".github/workflows/policy.yml").read_text(encoding="utf-8")
+        consumer = (root / ".github/workflows/openstrategist-target-execution-consumer.yml").read_text(encoding="utf-8")
+        self.assertIn("requirements-target-execution.txt", policy)
+        self.assertIn("requirements-target-execution.txt", consumer)
+
     def test_target_pr_token_can_read_linked_issue_without_issue_write(self):
         workflow = (ROOT / ".github/workflows/openstrategist-target-execution-consumer.yml").read_text(encoding="utf-8")
         pr_token = workflow.split("id: target-pr-token", 1)[1].split("      - name: Mint least-privilege target token for issue close", 1)[0]
