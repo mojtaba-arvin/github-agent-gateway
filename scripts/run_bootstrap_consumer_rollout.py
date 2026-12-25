@@ -611,9 +611,11 @@ def _verified_gateway_actor_context(
         request = json.loads(raw)
     except (TypeError, ValueError):
         raise RolloutError("GATEWAY_REQUEST_BODY_INVALID") from None
-    params = request.get("params") if isinstance(request, dict) else None
+    if not isinstance(request, dict):
+        raise RolloutError("GATEWAY_REQUEST_BODY_INVALID")
+    params = request.get("params")
     inputs = params.get("inputs") if isinstance(params, dict) else None
-    target = request.get("target") if isinstance(request, dict) else None
+    target = request.get("target")
     if (
         request.get("request_id") != request_id
         or request.get("operation") != "workflow.dispatch"
