@@ -753,7 +753,7 @@
       "scope": "repository",
       "status": "registered_not_live_verified",
       "official_docs": "https://docs.github.com/en/rest/actions/policies?apiVersion=2026-03-10",
-      "notes": "List repository Actions execution policies; bounded pagination; App-backed acceptance pending."
+      "notes": "List all repository Actions policies including inherited organization/enterprise policies (has_parents=true); bounded pagination; App-backed acceptance pending."
     },
     {
       "capability_id": "GH-003",
@@ -775,7 +775,7 @@
       "scope": "repository",
       "status": "registered_not_live_verified",
       "official_docs": "https://docs.github.com/en/rest/actions/policies?apiVersion=2026-03-10",
-      "notes": "Create active policy scoped to exact workflow file paths only; supports restrict_action_events and restrict_actions_actors; read-back verified; App-backed acceptance pending."
+      "notes": "Create active policy scoped to exact workflow file paths only; rejects duplicate names and overlapping existing/inherited policies; supports restrict_action_events and restrict_actions_actors; read-back verified; App-backed acceptance pending."
     },
     {
       "capability_id": "GH-003",
@@ -786,7 +786,7 @@
       "scope": "repository",
       "status": "registered_not_live_verified",
       "official_docs": "https://docs.github.com/en/rest/actions/policies?apiVersion=2026-03-10",
-      "notes": "Update an exact policy only with expected_policy_sha256 matching the current read; exact workflow-path scope and full policy read-back required; App-backed acceptance pending."
+      "notes": "Update only a repository-owned policy with expected_policy_sha256; preserve name, enforcement, workflow scope, and every existing rule; allow only additive event/actor allowlist changes; verify full read-back; App-backed acceptance pending."
     }
   ],
   "non_exposed_families": [
