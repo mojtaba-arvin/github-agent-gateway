@@ -100,9 +100,12 @@ class ReleaseWorkflowClient:
         if path.endswith("/git/ref/tags/v1.2.3"):
             if not self.tag_exists:
                 raise GitHubAPIError(404, "not found")
-            return {"object": {"sha": TAG_OBJECT, "type": "tag"}}
+            return {"ref": "refs/tags/v1.2.3", "object": {"sha": TAG_OBJECT, "type": "tag"}}
         if path.endswith("/git/tags/" + TAG_OBJECT):
-            return {"object": {"sha": ("c" * 40) if self.conflicting_tag else SHA, "type": "commit"}}
+            return {
+                "tag": "v1.2.3", "message": "Release v1.2.3",
+                "object": {"sha": ("c" * 40) if self.conflicting_tag else SHA, "type": "commit"},
+            }
         if path.endswith("/commits/" + SHA):
             return {"sha": SHA}
         if path.endswith("/commits/" + ("c" * 40)):
@@ -114,6 +117,8 @@ class ReleaseWorkflowClient:
         raise AssertionError("unexpected GET " + path)
 
     def paginate(self, path):
+        if path.endswith("/releases?per_page=100"):
+            return []
         if path.endswith("/actions/workflows"):
             return [{"id": 55, "path": ".github/workflows/release-distribution.yml", "state": "active"}]
         raise AssertionError("unexpected PAGINATE " + path)
@@ -518,7 +523,7 @@ class ReleaseWorkflowExecutionTests(unittest.TestCase):
         client = ReleaseWorkflowClient(conflicting_tag=True)
         client.tag_exists = True
         with patch("gateway.api_executor._release_workflow_artifact_inventory") as inventory:
-            with self.assertRaisesRegex(TaskError, "different source commit"):
+            with self.assertRaisesRegex(TaskError, "annotated release tag metadata or target"):
                 execute(request, "token", client=client)
         inventory.assert_not_called()
 
