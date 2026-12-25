@@ -3295,7 +3295,7 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
         if query:
             resource_path += "?" + urllib.parse.urlencode(query, doseq=True)
         try:
-            if p["path"] == "/actions/policies":
+            if p["path"] == "/actions/policies" and method == "GET":
                 data = client.paginate(resource_path)
                 return _result(op, "ok", {"method": method, "path": p["path"], "data": data})
             if re.fullmatch(r"/actions/policies/[1-9][0-9]*", p["path"]):
