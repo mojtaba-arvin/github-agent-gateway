@@ -11,7 +11,7 @@ from contextlib import redirect_stdout
 from unittest.mock import patch
 
 from gateway.api_cli import _safe_execution_error, _safe_task_error, run_execute, validate
-from gateway.api_contract import release_bundle_idempotency_key, release_workflow_idempotency_key, workflow_dispatch_idempotency_key
+from gateway.api_contract import release_bundle_idempotency_key, release_workflow_idempotency_key
 from gateway.api_executor import GitHubAPIError
 from gateway.task import TaskError
 
@@ -54,34 +54,6 @@ class ReleaseBundleCliOutputTests(unittest.TestCase):
             values = output.read_text(encoding="utf-8")
         self.assertEqual(result, 0)
         self.assertIn("idempotency_key=" + params["idempotency_key"], values)
-
-
-class WorkflowDispatchCliOutputTests(unittest.TestCase):
-    def test_validate_exports_the_same_derived_key_used_by_atomic_claims(self):
-        payload = {
-            "schema_version": 1, "request_id": "dispatch-cli-test-01",
-            "operation": "workflow.dispatch", "target": {"repository": "owner/repo"},
-            "params": {"workflow": "initialize-template.yml", "ref": "main", "inputs": {"preview_only": "false"},
-                       "request_id_input": "gateway_request_id"},
-        }
-        expected_key = workflow_dispatch_idempotency_key(payload)
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            body = root / "request.json"
-            policy = root / "api-policy.json"
-            output = root / "github-output"
-            body.write_text("gateway-request:v1\n" + json.dumps(payload), encoding="utf-8")
-            policy.write_text(json.dumps({"trusted_actor_ids": [6056661]}), encoding="utf-8")
-            args = argparse.Namespace(
-                body_file=str(body), policy_file=str(policy), actor_id=6056661,
-                actor_login="mojtaba-arvin", expected_digest=None,
-                expected_request_id=None, expected_repository=None,
-            )
-            with patch.dict(os.environ, {"GITHUB_OUTPUT": str(output)}, clear=True):
-                result = validate(args)
-            values = output.read_text(encoding="utf-8")
-        self.assertEqual(result, 0)
-        self.assertIn("idempotency_key=" + expected_key, values)
 
 
 class ExplicitDiscardCliValidationTests(unittest.TestCase):

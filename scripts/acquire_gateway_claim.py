@@ -22,7 +22,7 @@ ROOT = next(
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from gateway.api_contract import release_workflow_idempotency_key, workflow_dispatch_idempotency_key
+from gateway.api_contract import release_workflow_idempotency_key
 from gateway.release_retry import ReleaseRetryValidationError, verify_release_retry_predecessor
 from gateway.mutation_lifecycle import (
     begin_mutation, finish_mutation, mutation_evidence_scope,
@@ -267,6 +267,30 @@ def acquire_claim(api, *, kind: str, key: str, metadata: dict[str, str], main_sh
             raise ClaimError('CLAIM_READBACK_AMBIGUOUS') from error
         raise ClaimError('CLAIM_REF_CREATE_DENIED') from error
 
+
+
+def workflow_dispatch_idempotency_key(request: dict) -> str:
+    """Return a stable semantic claim key; an explicit key permits an intentional replay."""
+    params = request.get("params") or {}
+    target = request.get("target") or {}
+    repository = target.get("repository")
+    explicit = params.get("idempotency_key")
+    if isinstance(explicit, str) and explicit:
+        return f"workflow.dispatch:explicit:{repository}:{explicit}"
+
+    inputs = params.get("inputs")
+    if not isinstance(inputs, dict):
+        raise ClaimError("CLAIM_DISPATCH_INPUTS_INVALID")
+    semantic_request = {
+        "target_repository": repository,
+        "workflow": params.get("workflow"),
+        "ref": params.get("ref"),
+        "inputs": inputs,
+    }
+    canonical = json.dumps(
+        semantic_request, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    )
+    return "workflow.dispatch:derived:" + sha256_text(canonical)
 
 
 def should_claim_idempotency(request: dict) -> bool:

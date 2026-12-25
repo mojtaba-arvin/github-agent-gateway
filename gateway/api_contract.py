@@ -185,37 +185,6 @@ def release_bundle_idempotency_key(repository: str, params: dict[str, Any]) -> s
     return "release-bundle-v1:" + hashlib.sha256(canonical).hexdigest()
 
 
-def workflow_dispatch_idempotency_key(request: dict[str, Any]) -> str:
-    """Return the canonical semantic identity used by Preview and atomic Apply claims."""
-    if not isinstance(request, dict) or request.get("operation") != "workflow.dispatch":
-        raise ValueError("workflow.dispatch request is required")
-    params = request.get("params")
-    target = request.get("target")
-    if not isinstance(params, dict) or not isinstance(target, dict):
-        raise ValueError("workflow.dispatch target and params must be objects")
-    repository = target.get("repository")
-    workflow = params.get("workflow")
-    ref = params.get("ref")
-    inputs = params.get("inputs")
-    if not all(isinstance(value, str) and value for value in (repository, workflow, ref)):
-        raise ValueError("workflow.dispatch repository, workflow, and ref are required")
-    if not isinstance(inputs, dict):
-        raise ValueError("workflow.dispatch inputs must be an object")
-    explicit = params.get("idempotency_key")
-    if isinstance(explicit, str) and explicit:
-        return f"workflow.dispatch:explicit:{repository}:{explicit}"
-    semantic_request = {
-        "target_repository": repository,
-        "workflow": workflow,
-        "ref": ref,
-        "inputs": inputs,
-    }
-    canonical = json.dumps(
-        semantic_request, sort_keys=True, separators=(",", ":"), ensure_ascii=False
-    )
-    return "workflow.dispatch:derived:" + hashlib.sha256(canonical.encode("utf-8")).hexdigest()
-
-
 def release_workflow_idempotency_key(repository: str, params: dict[str, Any]) -> str:
     """Bind one end-to-end release to the exact source, workflow, and release metadata."""
     payload = {

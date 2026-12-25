@@ -163,6 +163,51 @@ class ArtifactInventoryClient:
         raise AssertionError("release inventory must not manually dispatch a replacement workflow")
 
 
+class ExactRunDispatchClient(ArtifactInventoryClient):
+    def __init__(self, *, visibility_404s=0, readback_status=200):
+        self.visibility_404s = visibility_404s
+        self.readback_status = readback_status
+        self.run_id_reads = 0
+        self.run_list_reads = 0
+        self.dispatch_calls = []
+
+    def paginate(self, path):
+        if path.endswith("/actions/workflows"):
+            return [{"id": 55, "path": ".github/workflows/release-distribution.yml", "state": "active"}]
+        if "/actions/workflows/55/runs?" in path:
+            self.run_list_reads += 1
+            return []
+        if path.endswith("/actions/runs/123/artifacts"):
+            return [{"id": 88, "name": "release-distribution", "expired": False, "size_in_bytes": 100}]
+        raise AssertionError("unexpected PAGINATE " + path)
+
+    def get(self, path):
+        if path.endswith("/actions/runs/123"):
+            self.run_id_reads += 1
+            if self.run_id_reads <= self.visibility_404s:
+                raise GitHubAPIError(404, "run not visible yet")
+            if self.readback_status != 200:
+                raise GitHubAPIError(self.readback_status, "run read-back failed")
+            return {
+                "id": 123, "workflow_id": 55, "event": "workflow_dispatch",
+                "status": "completed", "conclusion": "success", "head_branch": "v1.2.3",
+                "head_sha": SHA, "path": ".github/workflows/release-distribution.yml",
+                "repository": {"full_name": REPO},
+                "html_url": f"https://github.com/{REPO}/actions/runs/123",
+                "display_title": "Release workflow / release-workflow-test-0001 / v1.2.3",
+                "run_attempt": 1,
+            }
+        raise AssertionError("unexpected GET " + path)
+
+    def request(self, method, path, payload=None, **kwargs):
+        self.dispatch_calls.append((method, path, payload, kwargs))
+        return {
+            "workflow_run_id": 123,
+            "run_url": f"https://api.github.com/repos/{REPO}/actions/runs/123",
+            "html_url": f"https://github.com/{REPO}/actions/runs/123",
+        }, {}
+
+
 class RetryArtifactInventoryClient:
     def __init__(self, *, dispatch_already_exists=False, extra_tag_push=False,
                  unrelated_dispatch=False, predecessor_artifacts=False, ambiguous_dispatch=False):
@@ -493,6 +538,8 @@ class ArtifactInventoryTests(unittest.TestCase):
                         "ref": "refs/tags/v1.2.3", "run_attempt": 1, "status": "completed", "conclusion": "success",
                         "head_branch": "v1.2.3", "head_sha": SHA,
                         "path": ".github/workflows/release-distribution.yml",
+                        "repository": {"full_name": REPO},
+                        "html_url": "https://github.com/example-org/example-repo/actions/runs/123",
                         "display_title": "Release workflow / release-workflow-test-0001 / v1.2.3",
                     }
                 return super().get(path)
@@ -508,10 +555,16 @@ class ArtifactInventoryTests(unittest.TestCase):
                             "gateway_request_id": "release-workflow-test-0001",
                             "tag": "v1.2.3",
                         },
+                        "return_run_details": True,
                     }
+                    and kwargs.get("api_version") == "2026-03-10"
                 )
                 self.dispatched = True
-                return {}, {}
+                return {
+                    "workflow_run_id": 123,
+                    "run_url": "https://api.github.com/repos/example-org/example-repo/actions/runs/123",
+                    "html_url": "https://github.com/example-org/example-repo/actions/runs/123",
+                }, {}
 
         request = make_request()
         client = ManualDispatchClient()
@@ -534,6 +587,62 @@ class ArtifactInventoryTests(unittest.TestCase):
         self.assertTrue(source["dispatch_requested"])
         self.assertEqual(set(files), {"distribution.zip", "release-manifest.json"})
         self.assertEqual(len(assets), 2)
+
+    def test_inventory_polls_exact_dispatch_run_id_after_visibility_404s(self):
+        from gateway.api_executor import _release_workflow_artifact_inventory
+
+        client = ExactRunDispatchClient(visibility_404s=2)
+
+        def download(command, **kwargs):
+            root = __import__("pathlib").Path(command[command.index("--dir") + 1])
+            (root / "distribution.zip").write_bytes(b"archive")
+
+        with patch("gateway.api_executor.time.monotonic", side_effect=[0, 0, 11, 12]), \
+             patch("gateway.api_executor.time.sleep") as sleep, \
+             patch("gateway.api_executor.subprocess.run", side_effect=download):
+            run_id, _, _, source = _release_workflow_artifact_inventory(
+                client, make_request(), "token", 55, "v1.2.3", SHA, "release-distribution", 60,
+            )
+
+        self.assertEqual(run_id, 123)
+        self.assertEqual(client.run_id_reads, 4)
+        self.assertEqual(client.run_list_reads, 1)
+        self.assertEqual(len(client.dispatch_calls), 1)
+        self.assertEqual(client.dispatch_calls[0][2]["return_run_details"], True)
+        self.assertEqual(client.dispatch_calls[0][3].get("api_version"), "2026-03-10")
+        self.assertEqual(sum(call.args == (1,) for call in sleep.call_args_list), 2)
+        self.assertEqual(source["event"], "workflow_dispatch")
+        self.assertTrue(source["dispatch_requested"])
+
+    def test_inventory_does_not_redispatch_when_exact_run_remains_404(self):
+        from gateway.api_executor import _release_workflow_artifact_inventory
+
+        client = ExactRunDispatchClient(visibility_404s=99, readback_status=404)
+        with patch("gateway.api_executor.time.monotonic", side_effect=[0, 11]), \
+             patch("gateway.api_executor.time.sleep") as sleep:
+            with self.assertRaisesRegex(TaskError, "five bounded reads"):
+                _release_workflow_artifact_inventory(
+                    client, make_request(), "token", 55, "v1.2.3", SHA, "release-distribution", 60,
+                )
+
+        self.assertEqual(client.run_id_reads, 5)
+        self.assertEqual(len(client.dispatch_calls), 1)
+        self.assertEqual(sum(call.args == (1,) for call in sleep.call_args_list), 4)
+
+    def test_inventory_does_not_retry_non_404_exact_run_readback_errors(self):
+        from gateway.api_executor import _release_workflow_artifact_inventory
+
+        client = ExactRunDispatchClient(readback_status=403)
+        with patch("gateway.api_executor.time.monotonic", side_effect=[0, 11]), \
+             patch("gateway.api_executor.time.sleep") as sleep:
+            with self.assertRaisesRegex(TaskError, "exact run read-back failed"):
+                _release_workflow_artifact_inventory(
+                    client, make_request(), "token", 55, "v1.2.3", SHA, "release-distribution", 60,
+                )
+
+        self.assertEqual(client.run_id_reads, 1)
+        self.assertEqual(len(client.dispatch_calls), 1)
+        self.assertEqual(sum(call.args == (1,) for call in sleep.call_args_list), 0)
 
     def test_inventory_dispatches_explicit_release_tag_input(self):
         from gateway.api_executor import _release_workflow_artifact_inventory
@@ -567,14 +676,21 @@ class ArtifactInventoryTests(unittest.TestCase):
                         "ref": "refs/tags/v1.2.3", "run_attempt": 1, "status": "completed", "conclusion": "success",
                         "head_branch": "v1.2.3", "head_sha": SHA,
                         "path": ".github/workflows/release-distribution.yml",
+                        "repository": {"full_name": REPO},
+                        "html_url": "https://github.com/example-org/example-repo/actions/runs/123",
                         "display_title": "Release workflow / release-workflow-test-0001 / v1.2.3",
                     }
                 return super().get(path)
 
             def request(self, method, path, payload=None, **kwargs):
                 self.dispatch_payload = payload
+                self.dispatch_kwargs = kwargs
                 self.dispatched = True
-                return {}, {}
+                return {
+                    "workflow_run_id": 123,
+                    "run_url": "https://api.github.com/repos/example-org/example-repo/actions/runs/123",
+                    "html_url": "https://github.com/example-org/example-repo/actions/runs/123",
+                }, {}
 
         client = ExplicitInputClient()
         def download(command, **kwargs):
@@ -593,7 +709,9 @@ class ArtifactInventoryTests(unittest.TestCase):
                 "gateway_request_id": request.request_id,
                 "release_tag": "v1.2.3",
             },
+            "return_run_details": True,
         })
+        self.assertEqual(client.dispatch_kwargs.get("api_version"), "2026-03-10")
         self.assertEqual(source["tag_input"], "release_tag")
 
     def test_inventory_ignores_unrelated_historical_dispatch_and_starts_exact_request(self):

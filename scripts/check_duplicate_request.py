@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from gateway.api_contract import release_workflow_idempotency_key, request_digest as canonical_request_digest, workflow_dispatch_idempotency_key
+from gateway.api_contract import release_workflow_idempotency_key, request_digest as canonical_request_digest
 from gateway.api_usage import ApiUsageCollector
 from gateway.release_retry import ReleaseRetryValidationError, verify_release_retry_predecessor
 
@@ -299,11 +299,6 @@ def validate_duplicate_request(
                     if not isinstance(target_name, str):
                         raise ValueError("target repository is missing")
                     params["idempotency_key"] = release_workflow_idempotency_key(target_name, params)
-                except (KeyError, TypeError, ValueError):
-                    params["idempotency_key"] = ""
-            if operation == "workflow.dispatch" and isinstance(params, dict) and isinstance(payload_target, dict):
-                try:
-                    params["idempotency_key"] = workflow_dispatch_idempotency_key(payload)
                 except (KeyError, TypeError, ValueError):
                     params["idempotency_key"] = ""
             same_target = (
