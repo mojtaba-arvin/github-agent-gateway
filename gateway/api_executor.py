@@ -3402,6 +3402,8 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
         method = p["method"]
         resource_path = repo + p["path"]
         query = p.get("query", {})
+        if p["path"].startswith("/actions/policies") and query:
+            raise TaskError("Actions policy endpoints do not accept caller-controlled query parameters")
         if query:
             resource_path += "?" + urllib.parse.urlencode(query, doseq=True)
         try:
