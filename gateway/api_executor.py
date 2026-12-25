@@ -2204,6 +2204,7 @@ def _release_workflow_artifact_inventory(
     if (not isinstance(run, dict) or run.get("head_sha") != target_sha
             or run.get("head_branch") != tag_name or run.get("workflow_id") != workflow_id
             or run.get("event") not in {"push", "workflow_dispatch"}
+            or run.get("ref") != f"refs/tags/{tag_name}" or run.get("run_attempt") != 1
             or run.get("path") != expected_run_path
             or run.get("status") != "completed" or run.get("conclusion") != "success"):
         raise TaskError("release workflow run failed exact tag, source, workflow, event, or completion read-back")
