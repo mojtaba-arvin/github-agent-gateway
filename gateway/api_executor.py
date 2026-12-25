@@ -2099,7 +2099,7 @@ def _release_workflow_artifact_inventory(
                 or failed_run.get("path") != expected_run_path
                 or failed_run.get("event") != "push"
                 or failed_run.get("status") != "completed"
-                or failed_run.get("conclusion") != "failure"
+                or failed_run.get("conclusion") not in {"failure", "cancelled"}
                 or failed_run.get("ref") != f"refs/tags/{tag_name}"
                 or failed_run.get("head_branch") != tag_name
                 or failed_run.get("head_sha") != target_sha
@@ -2107,8 +2107,18 @@ def _release_workflow_artifact_inventory(
             ):
                 raise TaskError("predecessor failed tag-push run no longer matches its verified receipt")
             failed_artifacts = client.paginate(f"{repo}/actions/runs/{failed_run_id}/artifacts")
-            if failed_artifacts:
-                raise TaskError("predecessor failed tag-push run now has artifacts; retry is not authorized")
+            expected_artifact_count = retry_predecessor.get("artifact_count")
+            if not isinstance(failed_artifacts, list) or len(failed_artifacts) != expected_artifact_count:
+                raise TaskError("predecessor failed-run artifact inventory changed after reconciliation")
+            for artifact in failed_artifacts:
+                if (
+                    not isinstance(artifact, dict)
+                    or artifact.get("name") != request.params.get("artifact_name")
+                    or artifact.get("expired") is not True
+                    or type(artifact.get("size_in_bytes")) is not int
+                    or artifact.get("size_in_bytes") <= 0
+                ):
+                    raise TaskError("predecessor failed-run artifact is not the exact expired distribution artifact")
         if len(exact_dispatches) > 1:
             raise TaskError("multiple release workflow runs match the exact Gateway request, tag, and source SHA")
         if exact_dispatches:
