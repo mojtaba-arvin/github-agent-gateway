@@ -57,6 +57,8 @@ def configured_max_pages(raw: str | None) -> int:
 
 
 MAX_PAGES = configured_max_pages(os.environ.get("OPENSTRATEGIST_MAX_PAGES"))
+INSTALLATION_INVENTORY_PAGE_SIZE = 50
+INSTALLATION_INVENTORY_MAX_PAGES = 20
 SOURCE_ACTIVITY_WINDOW = timedelta(days=14)
 REPOSITORY_NAME_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 
@@ -203,11 +205,20 @@ class GitHubAppClient:
             except (UnicodeDecodeError, json.JSONDecodeError):
                 raise CollectionError("GitHub API response validation failed") from None
 
-    def paginate(self, path: str, *, collection_key: str | None = None) -> list[dict[str, Any]]:
+    def paginate(
+        self,
+        path: str,
+        *,
+        collection_key: str | None = None,
+        max_pages: int | None = None,
+    ) -> list[dict[str, Any]]:
+        page_limit = MAX_PAGES if max_pages is None else max_pages
+        if type(page_limit) is not int or not 1 <= page_limit <= 20:
+            raise CollectionError("GitHub pagination page limit is invalid")
         next_url = API_ROOT + path
         expected_path = urllib.parse.urlparse(next_url).path
         results: list[dict[str, Any]] = []
-        for _ in range(MAX_PAGES):
+        for _ in range(page_limit):
             parsed = urllib.parse.urlparse(next_url)
             if parsed.scheme != "https" or parsed.netloc != "api.github.com" or parsed.path != expected_path:
                 raise CollectionError("GitHub pagination escaped the expected API collection")
@@ -223,7 +234,7 @@ class GitHubAppClient:
             if not match:
                 return results
             next_url = match.group(1)
-        raise CollectionError("GitHub API pagination exceeded the configured page limit")
+        raise CollectionError(f"GitHub API pagination exceeded the configured page limit ({page_limit})")
 
     def request_url(self, url: str) -> tuple[Any, dict[str, str]]:
         parsed = urllib.parse.urlparse(url)
@@ -232,7 +243,10 @@ class GitHubAppClient:
         return self.request("GET", parsed.path + (("?" + parsed.query) if parsed.query else ""))
 
     def list_installations(self) -> list[dict[str, Any]]:
-        return self.paginate("/app/installations?per_page=100")
+        return self.paginate(
+            f"/app/installations?per_page={INSTALLATION_INVENTORY_PAGE_SIZE}",
+            max_pages=INSTALLATION_INVENTORY_MAX_PAGES,
+        )
 
     def create_installation_token(
         self, installation_id: int, *, repository_ids: list[int] | None = None
@@ -259,8 +273,28 @@ class GitHubAppClient:
     def list_installation_repositories(self, installation_id: int) -> list[dict[str, Any]]:
         token = self.create_installation_token(installation_id)
         return GitHubAppClient(token, credential_kind="installation", timeout=self.timeout).paginate(
-            "/installation/repositories?per_page=100", collection_key="repositories"
+            f"/installation/repositories?per_page={INSTALLATION_INVENTORY_PAGE_SIZE}",
+            collection_key="repositories",
+            max_pages=INSTALLATION_INVENTORY_MAX_PAGES,
         )
+
+
+def safe_inventory_failure_code(exc: Exception) -> str:
+    """Return a non-sensitive diagnostic for installation inventory failures."""
+    message = str(exc).lower()
+    if "pagination exceeded" in message or "page limit" in message:
+        return "installation_inventory_pagination_limit_reached"
+    if "response exceeded" in message or "size limit" in message:
+        return "installation_inventory_response_too_large"
+    if "rate limit" in message or "http 429" in message:
+        return "installation_inventory_rate_limited"
+    if "http 401" in message:
+        return "installation_inventory_credential_rejected"
+    if "http 403" in message:
+        return "installation_inventory_permission_denied"
+    if "transport" in message:
+        return "installation_inventory_transport_error"
+    return "installation_inventory_unavailable"
 
 
 def discover_public_repositories(client: Any) -> dict[str, Any]:
@@ -271,6 +305,7 @@ def discover_public_repositories(client: Any) -> dict[str, Any]:
     active_installation_ids: list[int] = []
     suspended_installation_ids: list[int] = []
     unavailable_installation_ids: list[int] = []
+    unavailable_installation_errors: list[dict[str, Any]] = []
     total_repositories = 0
     for installation in installations:
         installation_id = installation.get("id")
@@ -282,8 +317,12 @@ def discover_public_repositories(client: Any) -> dict[str, Any]:
         active_installation_ids.append(installation_id)
         try:
             repositories = client.list_installation_repositories(installation_id)
-        except CollectionError:
+        except CollectionError as exc:
             unavailable_installation_ids.append(installation_id)
+            unavailable_installation_errors.append({
+                "installation_id": installation_id,
+                "failure_code": safe_inventory_failure_code(exc),
+            })
             continue
         total_repositories += len(repositories)
         if total_repositories > MAX_REPOSITORIES:
@@ -321,11 +360,15 @@ def discover_public_repositories(client: Any) -> dict[str, Any]:
         "schema_version": 1,
         "generated_at": utc_now(),
         "visibility_policy": "public-and-recently-active-14-days-nonfork-nonarchived",
-        "installation_count": len(output),
+        "installation_count": len(active_installation_ids) - len(unavailable_installation_ids),
+        "eligible_installation_count": len(output),
+        "active_installation_count": len(active_installation_ids),
+        "unavailable_installation_count": len(unavailable_installation_ids),
         "repository_count": sum(len(item["repositories"]) for item in output),
         "active_installation_ids": sorted(active_installation_ids),
         "suspended_installation_ids": sorted(suspended_installation_ids),
         "unavailable_installation_ids": sorted(unavailable_installation_ids),
+        "unavailable_installation_errors": sorted(unavailable_installation_errors, key=lambda item: item["installation_id"]),
         "installations": output,
     }
 
