@@ -300,7 +300,7 @@ class ReleaseWorkflowRetryInventoryTests(unittest.TestCase):
                 return super().paginate(path)
 
         with patch("gateway.api_executor.time.monotonic", side_effect=[0, 1, 2, 3]):
-            with self.assertRaisesRegex(TaskError, "completed with failure"):
+            with self.assertRaisesRegex(TaskError, "workflow failed"):
                 _release_workflow_artifact_inventory(
                     FailedTagPushClient(), make_request(), "token", 55,
                     "v1.2.3", SHA, "release-distribution", 60,
