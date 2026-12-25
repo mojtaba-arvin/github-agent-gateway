@@ -148,7 +148,7 @@ jobs:
             if [[ "$OPERATION" == "rest.releases.publish_from_workflow" ]]; then
               IDEMPOTENCY_QUERY="repo:${GITHUB_REPOSITORY} is:issue in:comments \"${IDEMPOTENCY_KEY}\""
             elif [[ "$OPERATION" == "workflow.dispatch" ]]; then
-              IDEMPOTENCY_QUERY="repo:${GITHUB_REPOSITORY} is:issue in:body \"gateway-request:v1\""
+              IDEMPOTENCY_QUERY="repo:${GITHUB_REPOSITORY} is:issue in:body \"${IDEMPOTENCY_KEY}\""
             else
               IDEMPOTENCY_QUERY="repo:${GITHUB_REPOSITORY} is:issue in:body \"${IDEMPOTENCY_KEY}\""
             fi
