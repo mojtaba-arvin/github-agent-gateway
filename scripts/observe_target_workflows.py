@@ -39,6 +39,10 @@ BOT_LOGIN = "github-actions[bot]"
 BOT_ID = 41898282
 RESULT_BOT_LOGIN = "mojtaba-repository-automation[bot]"
 RESULT_BOT_ID = 365439602
+RESULT_BOT_IDENTITIES = {
+    (RESULT_BOT_LOGIN, RESULT_BOT_ID),
+    ("github-actions[bot]", 41898282),
+}
 MARKER = "gateway-target-run:v1"
 REQUEST_MARKER = "gateway-request:v1"
 MAX_PAGES = 10
@@ -1051,7 +1055,7 @@ def update_gateway_result_target_outcome(token: str, gateway_repository: str, is
     matches = []
     for comment in comments:
         author, body = comment.get("user") or {}, comment.get("body")
-        if author.get("login") != RESULT_BOT_LOGIN or author.get("id") != RESULT_BOT_ID or not isinstance(body, str) or not body.startswith("gateway-result:v1"):
+        if (author.get("login"), author.get("id")) not in RESULT_BOT_IDENTITIES or not isinstance(body, str) or not body.startswith("gateway-result:v1"):
             continue
         if not re.search(r"(?m)^Request: " + re.escape(str(record["request_id"])) + r"\s*$", body):
             continue
@@ -1078,7 +1082,7 @@ def update_gateway_result_target_outcome(token: str, gateway_repository: str, is
     }
     prefix = re.sub(r"(?m)^Target workflow:.*\n?", "", prefix).rstrip()
     prefix += f"\nTarget workflow: {status} ({conclusion or 'unknown'})\n"
-    updated_body = prefix + "JSON result:\n```json\n" + render_result_json(result) + "\n```"
+    updated_body = prefix + "JSON result:\n" + render_result_json(result)
     request(token, "PATCH", f"/repos/{owner}/{name}/issues/comments/{comment['id']}", {"body": updated_body})
     observed, _ = request(token, "GET", f"/repos/{owner}/{name}/issues/comments/{comment['id']}")
     if not isinstance(observed, dict) or observed.get("body") != updated_body:
