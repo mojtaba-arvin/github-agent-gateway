@@ -7,6 +7,7 @@ from scripts.consume_openstrategist_execution import (
     PR_MERGE_TIMEOUT_SECONDS,
     COLLECTOR_RUN_TIMEOUT_SECONDS,
     OBSERVER_RUN_TIMEOUT_SECONDS,
+    execution_record_timestamp,
     execution_records_match,
     find_existing_execution_record,
     find_execution_record_commit_sha,
@@ -17,6 +18,19 @@ from scripts.consume_openstrategist_execution import (
 
 
 class ConsumerValidationTests(unittest.TestCase):
+    def test_execution_record_timestamp_uses_downstream_dispatch_created_at(self):
+        created_at = "2026-12-25T05:30:01Z"
+        self.assertEqual(execution_record_timestamp({"created_at": created_at}, "fallback"), created_at)
+
+    def test_execution_record_timestamp_fails_closed_when_run_timestamp_is_missing_or_invalid(self):
+        with self.assertRaisesRegex(ConsumerError, "downstream_created_at_missing"):
+            execution_record_timestamp({}, "fallback")
+        with self.assertRaisesRegex(ConsumerError, "downstream_created_at_invalid"):
+            execution_record_timestamp({"created_at": "not-a-timestamp"}, "fallback")
+
+    def test_execution_record_timestamp_uses_fallback_only_when_no_run_was_dispatched(self):
+        self.assertEqual(execution_record_timestamp(None, "2026-12-25T05:30:00Z"), "2026-12-25T05:30:00Z")
+
     def test_execution_record_pr_wait_allows_policy_checks_to_finish_within_job_timeout(self):
         self.assertGreater(PR_MERGE_TIMEOUT_SECONDS, 20 * 60)
         self.assertLess(PR_MERGE_TIMEOUT_SECONDS, 90 * 60)
