@@ -20,7 +20,7 @@ STATE_MARKER = "<!-- bootstrap-pending-work-state:v2 -->"
 STALE_AFTER_DAYS = 14
 MAX_PAGES = 5
 MAX_BODY_BYTES = 60_000
-ISSUE_BRANCH = re.compile(r"(?:^|/)issue-([1-9][0-9]*)-")
+ISSUE_BRANCH = re.compile(r"(?:^|/)issue-([1-9][0-9]*)(?=-|$)")
 SCHEMA_VERSION = 2
 
 
