@@ -497,7 +497,14 @@ class ReleaseWorkflowSafeRetryDiagnosisTests(unittest.TestCase):
                 "state": "uploaded", "size": 2048, "digest": "sha256:" + "d" * 64,
             }],
         }
-        diagnosis = self.diagnose({release_path: [release]})
+        artifact_path = f"/repos/{self.repository}/actions/runs/51736176345/artifacts?per_page=100"
+        diagnosis = self.diagnose({
+            release_path: [release],
+            artifact_path: {"total_count": 1, "artifacts": [{
+                "id": 900, "name": "bootstrap-1.0.9-distribution",
+                "expired": False, "size_in_bytes": 2048,
+            }]},
+        })
         self.assertEqual(diagnosis["status"], "resolved")
         self.assertEqual(diagnosis["reason_code"], ReasonCode.SEMANTIC_POSTCONDITION_VERIFIED.value)
         self.assertEqual(diagnosis["resolution"], "published")
