@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from gateway.api_contract import BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_SOURCE_REPOSITORY, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, MARKER, parse_request
-from gateway.api_executor import GitHubAPIError, GitHubClient, GitHubResponseTooLarge, _decode_github_blob_content, _is_ordered_line_subset, _pagination_path_is_allowed, _run_name_contains_request_input, execute
+from gateway.api_executor import GitHubAPIError, GitHubClient, GitHubResponseTooLarge, _actions_policy_preflight, _actions_policy_preserves_existing, _decode_github_blob_content, _is_ordered_line_subset, _pagination_path_is_allowed, _run_name_contains_request_input, execute
 from gateway.task import TaskError
 
 REPO = "example-org/example-repo"
@@ -6004,6 +6004,7 @@ class ActionsExecutionPolicyExecutorTests(unittest.TestCase):
                 "rules": [{"type": "restrict_action_events", "parameters": {"allowed_events": ["pull_request", "workflow_dispatch"]}}],
             }
             self.apply = apply
+            self.policies = [dict(self.policy)]
             self.calls = []
             self.verifications = []
 
@@ -6016,8 +6017,8 @@ class ActionsExecutionPolicyExecutorTests(unittest.TestCase):
             raise AssertionError("unexpected GET " + path)
 
         def paginate(self, path, **kwargs):
-            self.calls.append(("PAGINATE", path, kwargs.get("api_version")) )
-            return [dict(self.policy)]
+            self.calls.append(("PAGINATE", path, kwargs.get("api_version")))
+            return [dict(policy) for policy in self.policies]
 
         def request(self, method, path, payload=None, **kwargs):
             self.calls.append((method, path, payload))
@@ -6047,7 +6048,7 @@ class ActionsExecutionPolicyExecutorTests(unittest.TestCase):
         self.assertEqual(result["status"], "ok")
         self.assertTrue(result["data"]["verified"])
         self.assertEqual(len(result["data"]["policy_sha256"]), 64)
-        self.assertEqual([call[0] for call in client.calls], ["GET", "GET", "PUT", "GET"])
+        self.assertEqual([call[0] for call in client.calls], ["GET", "GET", "PAGINATE", "PUT", "GET"])
         self.assertEqual(len(client.verifications), 1)
 
     def test_policy_update_rejects_stale_digest_before_write(self):
@@ -6062,6 +6063,7 @@ class ActionsExecutionPolicyExecutorTests(unittest.TestCase):
 
     def test_policy_create_reads_back_created_policy(self):
         client = self.PolicyClient()
+        client.policies = []
         with patch("gateway.api_executor.GitHubClient", return_value=client):
             result = execute(request("rest.request", {
                 "method": "POST", "path": "/actions/policies", "body": self.policy_body(),
@@ -6069,4 +6071,44 @@ class ActionsExecutionPolicyExecutorTests(unittest.TestCase):
         self.assertEqual(result["status"], "ok")
         self.assertTrue(result["data"]["verified"])
         self.assertEqual(len(result["data"]["policy_sha256"]), 64)
-        self.assertEqual([call[0] for call in client.calls], ["GET", "POST", "GET"])
+        self.assertEqual([call[0] for call in client.calls], ["GET", "PAGINATE", "POST", "GET"])
+
+
+    def test_policy_update_allows_adding_events_without_removing_existing(self):
+        current = self.PolicyClient().policy
+        desired = self.policy_body()
+        desired["rules"][0]["parameters"]["allowed_events"].append("push")
+        _actions_policy_preserves_existing(current, desired)
+
+    def test_policy_update_rejects_removing_existing_events(self):
+        current = self.PolicyClient().policy
+        desired = self.policy_body()
+        desired["rules"][0]["parameters"]["allowed_events"].remove("workflow_dispatch")
+        with self.assertRaisesRegex(TaskError, "cannot remove existing events"):
+            _actions_policy_preserves_existing(current, desired)
+
+    def test_policy_create_rejects_inherited_overlapping_policy(self):
+        inherited = {
+            "id": 99, "source_type": "Organization", "name": "Org-wide restriction",
+            "conditions": {}, "rules": [],
+        }
+        with self.assertRaisesRegex(TaskError, "higher-level Actions policy"):
+            _actions_policy_preflight([inherited], self.policy_body())
+
+    def test_policy_create_rejects_overlapping_repository_policy(self):
+        existing = {
+            "id": 99, "source_type": "Repository", "name": "Existing repository policy",
+            "conditions": {"workflow_path": {"include": [".github/workflows/*.yml"], "exclude": []}},
+            "rules": [],
+        }
+        with self.assertRaisesRegex(TaskError, "existing repository Actions policy overlaps"):
+            _actions_policy_preflight([existing], self.policy_body())
+
+    def test_policy_create_rejects_duplicate_policy_name(self):
+        existing = {
+            "id": 99, "source_type": "Repository", "name": self.policy_body()["name"],
+            "conditions": {"workflow_path": {"include": [".github/workflows/other.yml"], "exclude": []}},
+            "rules": [],
+        }
+        with self.assertRaisesRegex(TaskError, "already exists"):
+            _actions_policy_preflight([existing], self.policy_body())
