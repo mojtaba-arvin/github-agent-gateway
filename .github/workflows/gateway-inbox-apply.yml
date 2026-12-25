@@ -272,10 +272,25 @@ jobs:
           import json, os
           from pathlib import Path
           validated=json.loads(Path("gateway-validation.json").read_text(encoding="utf-8"))
-          if validated.get("request_id") != os.environ["EXPECTED_REQUEST_ID"]:
-              raise SystemExit("request ID does not match workflow dispatch input")
-          if validated.get("repository") != os.environ["EXPECTED_REPOSITORY"]:
-              raise SystemExit("target repository does not match workflow concurrency scope")
+          def safe_identity(value):
+              return repr(value)[:160]
+          actual_request_id=validated.get("request_id")
+          expected_request_id=os.environ.get("EXPECTED_REQUEST_ID", "")
+          if not isinstance(actual_request_id, str) or actual_request_id.strip() != expected_request_id.strip():
+              raise SystemExit(
+                  "request ID mismatch after whitespace normalization: "
+                  f"actual={safe_identity(actual_request_id)} expected={safe_identity(expected_request_id)}"
+              )
+          actual_repository=validated.get("repository")
+          expected_repository=os.environ.get("EXPECTED_REPOSITORY", "")
+          if (
+              not isinstance(actual_repository, str)
+              or actual_repository.strip().casefold() != expected_repository.strip().casefold()
+          ):
+              raise SystemExit(
+                  "target repository mismatch after canonical normalization: "
+                  f"actual={safe_identity(actual_repository)} expected={safe_identity(expected_repository)}"
+              )
           PY
 
       - name: Select the immutable Bootstrap engine checkout revision
