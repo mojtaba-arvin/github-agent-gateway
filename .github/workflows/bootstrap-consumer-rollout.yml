@@ -11,6 +11,18 @@ on:
         description: Opaque Gateway request correlation ID
         required: false
         type: string
+      source_issue_number:
+        description: Authenticated Gateway source Issue number injected by GH-001
+        required: false
+        type: string
+      actor_id:
+        description: Authenticated Gateway source Issue author ID injected by GH-001
+        required: false
+        type: string
+      actor_login:
+        description: Authenticated Gateway source Issue author login injected by GH-001
+        required: false
+        type: string
       scope_expanded:
         description: Confirm this run is authorized to inspect enrolled consumer repositories
         required: true
@@ -145,14 +157,16 @@ jobs:
           BOOTSTRAP_GITHUB_TOKEN: ${{ steps.inventory-token.outputs.token }}
           GATEWAY_GITHUB_TOKEN: ${{ steps.inventory-token.outputs.token }}
           GITHUB_TOKEN: ${{ github.token }}
-          GATEWAY_ACTOR_ID: ${{ github.actor_id }}
-          GATEWAY_ACTOR_LOGIN: ${{ github.actor }}
+          GATEWAY_ACTOR_ID: ${{ inputs.actor_id || '' }}
+          GATEWAY_ACTOR_LOGIN: ${{ inputs.actor_login || '' }}
+          GATEWAY_SOURCE_ISSUE_NUMBER: ${{ inputs.source_issue_number || '' }}
+          GATEWAY_REQUEST_ID: ${{ inputs.gateway_request_id || '' }}
           BOOTSTRAP_SOURCE_ROOT: ${{ steps.source-pin.outputs.ready == 'true' && 'bootstrap-source' || '' }}
           BOOTSTRAP_SOURCE_COMMIT: ${{ steps.classify.outputs.source_commit }}
           BOOTSTRAP_TEMPLATE_SOURCE_READY: ${{ steps.source-pin.outputs.ready || 'false' }}
           BOOTSTRAP_LEGACY_SOURCE_ROOT: bootstrap-legacy-source
           BOOTSTRAP_ROLLOUT_SCOPE_EXPANDED: ${{ inputs.scope_expanded || 'false' }}
-          BOOTSTRAP_ROLLOUT_MODE: ${{ github.event_name == 'schedule' && 'apply' || inputs.mode || 'preview' }}
+          BOOTSTRAP_ROLLOUT_MODE: ${{ github.event_name == 'schedule' && 'preview' || inputs.mode || 'preview' }}
           BOOTSTRAP_ROLLOUT_APPLY_SCOPE_CONFIRMED: ${{ inputs.apply_scope_confirmed || 'false' }}
         run: python scripts/run_bootstrap_consumer_rollout.py
 
