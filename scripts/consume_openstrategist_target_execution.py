@@ -433,7 +433,7 @@ def validate_openstrategist_state(plan: dict[str, Any], open_dir: Path,
         "scripts/autonomy_policy.py": sha256_bytes((open_dir / "scripts/autonomy_policy.py").read_bytes()),
         "schemas/project-registry-v1.schema.json": sha256_bytes((open_dir / "schemas/project-registry-v1.schema.json").read_bytes()),
         "schemas/evidence-ledger-v1.schema.json": sha256_bytes((open_dir / "schemas/evidence-ledger-v1.schema.json").read_bytes()),
-        "__decision_records_listing__": canonical_sha256(sorted(path.name for path in (open_dir / "data/decision-records").glob("*.json"))),
+        "__decision_records_listing__": canonical_sha256(sorted(path.relative_to(open_dir).as_posix() for path in (open_dir / "data/decision-records").glob("*.json"))),
         **{path.relative_to(open_dir).as_posix(): sha256_bytes(path.read_bytes())
            for path in sorted((open_dir / "data/decision-records").glob("*.json"))},
     }
@@ -795,7 +795,7 @@ def persist_openstrategist_update(open_dir: Path, open_token: str, ec: Any,
     for relative, expected_digest in context["source_digests"].items():
         if relative == "__decision_records_listing__":
             names = run_command(["git", "ls-tree", "-r", "--name-only", "origin/main", "data/decision-records"], open_dir).splitlines()
-            current_digest = canonical_sha256(sorted(Path(name).name for name in names if name.endswith(".json")))
+            current_digest = canonical_sha256(sorted(name for name in names if name.endswith(".json")))
         elif relative.endswith(".gz"):
             current_digest = run_command(["bash", "-lc", f"git show origin/main:{relative} | sha256sum | cut -d ' ' -f1"], open_dir)
         else:
@@ -882,11 +882,9 @@ def main() -> int:
             if relative == "__decision_records_listing__":
                 names = run_command(["git", "ls-tree", "-r", "--name-only", "origin/main", "data/decision-records"], open_dir).splitlines()
                 current_digest = canonical_sha256(sorted(Path(name).name for name in names if name.endswith(".json")))
-            elif relative.endswith(".gz"):
-                current_digest = run_command(["bash", "-lc", f"git show origin/main:{relative} | sha256sum | cut -d ' ' -f1"], open_dir)
             else:
-                current = run_command(["git", "show", f"origin/main:{relative}"], open_dir)
-                current_digest = sha256_bytes(current.encode("utf-8"))
+                current_digest = run_command(["bash", "-lc",
+                    f"set -o pipefail; git show origin/main:{relative} | sha256sum | cut -d ' ' -f1"], open_dir)
             need(current_digest == expected_digest, "openstrategist_authorization_source_changed")
         if args.phase == "inspect":
             output = Path(os.environ["GITHUB_OUTPUT"])
