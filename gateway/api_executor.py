@@ -30,6 +30,7 @@ from .release_retry import ReleaseRetryValidationError, verify_release_retry_pre
 API = "https://api.github.com"
 UPLOAD_API = "https://uploads.github.com"
 API_VERSION = "2022-11-28"
+ACTIONS_POLICIES_API_VERSION = "2026-03-10"
 MAX_RESPONSE = 1_000_000
 MAX_TREE_RESPONSE = 8_000_000
 TIMEOUT = 25
@@ -539,17 +540,17 @@ class GitHubClient:
                 raise RuntimeError("GitHub API transport failed") from exc
         raise RuntimeError("GitHub API retry budget exhausted")
 
-    def get(self, path: str) -> Any:
-        return self.request("GET", path)[0]
+    def get(self, path: str, *, api_version: str | None = None) -> Any:
+        return self.request("GET", path, api_version=api_version)[0]
 
-    def paginate(self, path: str) -> list[dict[str, Any]]:
+    def paginate(self, path: str, *, api_version: str | None = None) -> list[dict[str, Any]]:
         results: list[dict[str, Any]] = []
         separator = "&" if "?" in path else "?"
         next_path = path if re.search(r"(?:[?&])per_page=", path) else path + separator + "per_page=100"
         for _ in range(MAX_PAGES):
-            page, headers = self.request("GET", next_path)
+            page, headers = self.request("GET", next_path, api_version=api_version)
             if isinstance(page, dict):
-                collection = next((page[k] for k in ("jobs","workflow_runs","workflows","check_runs","environments","branch_policies","secrets","variables","milestones","releases","deployments","labels","tags","annotations","assets","artifacts","rulesets","comments") if isinstance(page.get(k),list)), None)
+                collection = next((page[k] for k in ("jobs","workflow_runs","workflows","check_runs","environments","branch_policies","secrets","variables","milestones","releases","deployments","labels","tags","annotations","assets","artifacts","rulesets","policies","comments") if isinstance(page.get(k),list)), None)
                 if collection is None:
                     raise TaskError("expected a paginated GitHub API collection")
                 page = collection
@@ -2445,6 +2446,115 @@ def _publish_release_from_workflow(client: GitHubClient, request: GatewayRequest
     })
 
 
+
+def _actions_policy_applies_to_workflow(policy: dict[str, Any], workflow_path: str) -> bool:
+    """Fail closed when an existing policy's workflow scope is broad or malformed."""
+    conditions = policy.get("conditions")
+    if not isinstance(conditions, dict):
+        return True
+    workflow_condition = conditions.get("workflow_path")
+    if workflow_condition is None:
+        return True
+    if not isinstance(workflow_condition, dict):
+        return True
+    include = workflow_condition.get("include", [])
+    exclude = workflow_condition.get("exclude", [])
+    if (not isinstance(include, list) or not isinstance(exclude, list)
+            or any(not isinstance(pattern, str) or not pattern for pattern in include + exclude)
+            or ("~ALL" in include and len(include) != 1)
+            or "~ALL" in exclude):
+        return True
+    included = not include or "~ALL" in include or any(
+        fnmatch.fnmatchcase(workflow_path, pattern) for pattern in include
+    )
+    excluded = any(fnmatch.fnmatchcase(workflow_path, pattern) for pattern in exclude)
+    return included and not excluded
+
+
+def _actions_policy_preflight(
+    existing_policies: list[dict[str, Any]],
+    desired_body: dict[str, Any],
+    *,
+    current_policy_id: int | None = None,
+) -> None:
+    """Reject duplicate names and path overlaps, including inherited policies."""
+    if not isinstance(existing_policies, list):
+        raise TaskError("Actions policy inventory is incomplete; refusing policy mutation")
+    desired_paths = desired_body["conditions"]["workflow_path"]["include"]
+    for existing in existing_policies:
+        if not isinstance(existing, dict) or type(existing.get("id")) is not int:
+            raise TaskError("Actions policy inventory contains an incomplete policy; refusing mutation")
+        if existing["id"] == current_policy_id:
+            continue
+        if existing.get("name") == desired_body["name"]:
+            raise TaskError("An Actions policy with this name already exists; refusing a duplicate policy")
+        overlapping_paths = [
+            path for path in desired_paths
+            if _actions_policy_applies_to_workflow(existing, path)
+        ]
+        if overlapping_paths:
+            source_type = existing.get("source_type")
+            if source_type != "Repository":
+                raise TaskError(
+                    "A higher-level Actions policy overlaps the target workflow; repository policy cannot override it"
+                )
+            raise TaskError(
+                "An existing repository Actions policy overlaps the target workflow; update that policy instead of creating an ambiguous duplicate"
+            )
+
+
+def _actions_policy_preserves_existing(current: dict[str, Any], desired_body: dict[str, Any]) -> None:
+    """Allow additive policy rules only; never remove existing events or actors."""
+    for field in ("name", "enforcement", "conditions"):
+        if current.get(field) != desired_body.get(field):
+            raise TaskError(f"Actions policy update must preserve the existing {field}")
+    current_rules = current.get("rules")
+    desired_rules = desired_body.get("rules")
+    if not isinstance(current_rules, list) or not isinstance(desired_rules, list):
+        raise TaskError("Actions policy update requires complete existing and desired rule lists")
+    def index_rules(rules: list[Any]) -> dict[str, dict[str, Any]]:
+        indexed: dict[str, dict[str, Any]] = {}
+        for rule in rules:
+            if not isinstance(rule, dict) or not isinstance(rule.get("type"), str) or rule["type"] in indexed:
+                raise TaskError("Actions policy update requires well-formed unique rule types")
+            indexed[rule["type"]] = rule
+        return indexed
+    current_by_type = index_rules(current_rules)
+    desired_by_type = index_rules(desired_rules)
+    for rule_type, current_rule in current_by_type.items():
+        desired_rule = desired_by_type.get(rule_type)
+        if desired_rule is None:
+            raise TaskError("Actions policy update cannot remove an existing rule")
+        current_parameters = current_rule.get("parameters")
+        desired_parameters = desired_rule.get("parameters")
+        if not isinstance(current_parameters, dict) or not isinstance(desired_parameters, dict):
+            raise TaskError("Actions policy update requires complete rule parameters")
+        if rule_type == "restrict_action_events":
+            current_events = current_parameters.get("allowed_events")
+            desired_events = desired_parameters.get("allowed_events")
+            if (not isinstance(current_events, list) or not isinstance(desired_events, list)
+                    or any(not isinstance(event, str) for event in current_events + desired_events)
+                    or not set(current_events).issubset(set(desired_events))):
+                raise TaskError("Actions policy update cannot remove existing events")
+        elif rule_type == "restrict_actions_actors":
+            current_actors = current_parameters.get("allowed_actors")
+            desired_actors = desired_parameters.get("allowed_actors")
+            if not isinstance(current_actors, list) or not isinstance(desired_actors, list):
+                raise TaskError("Actions policy actor rule is incomplete")
+            def actor_identities(actors: list[Any]) -> set[tuple[str, int]]:
+                identities: set[tuple[str, int]] = set()
+                for actor in actors:
+                    if (not isinstance(actor, dict) or not isinstance(actor.get("type"), str)
+                            or type(actor.get("id")) is not int or actor["id"] <= 0):
+                        raise TaskError("Actions policy actor allowlists must contain valid actor identities")
+                    identities.add((actor["type"], actor["id"]))
+                return identities
+            if not actor_identities(current_actors).issubset(actor_identities(desired_actors)):
+                raise TaskError("Actions policy update cannot remove existing actors")
+        elif current_rule != desired_rule:
+            raise TaskError("Actions policy update cannot rewrite an existing rule")
+
+
 def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None = None, source_issue_number: int | None = None, actor_id: int | None = None, actor_login: str | None = None, gateway_token: str | None = None, target_app_id: int | None = None, target_installation_id: int | None = None, owner_standing_authorization: dict[str, Any] | None = None) -> dict[str, Any]:
     client = client or GitHubClient(token)
     p = request.params
@@ -3295,6 +3405,68 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
         if query:
             resource_path += "?" + urllib.parse.urlencode(query, doseq=True)
         try:
+            if p["path"] == "/actions/policies" and method == "GET":
+                if query:
+                    raise TaskError("Actions policy inventory always includes inherited policies; caller-controlled query parameters are not supported")
+                data = client.paginate(resource_path + "?has_parents=true", api_version=ACTIONS_POLICIES_API_VERSION)
+                return _result(op, "ok", {"method": method, "path": p["path"], "data": data})
+            if re.fullmatch(r"/actions/policies/[1-9][0-9]*", p["path"]):
+                if method == "GET":
+                    if query:
+                        raise TaskError("Actions policy reads do not accept caller-controlled query parameters")
+                    data = client.get(resource_path, api_version=ACTIONS_POLICIES_API_VERSION)
+                    if not isinstance(data, dict) or type(data.get("id")) is not int:
+                        raise TaskError("Actions policy read-back is incomplete or invalid")
+                    policy_digest = hashlib.sha256(json.dumps(data, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest()
+                    return _result(op, "ok", {"method": method, "path": p["path"], "data": data,
+                                              "policy_sha256": policy_digest})
+                if method == "PUT":
+                    if query:
+                        raise TaskError("Actions policy updates do not accept caller-controlled query parameters")
+                    current = client.get(resource_path, api_version=ACTIONS_POLICIES_API_VERSION)
+                    if (not isinstance(current, dict) or type(current.get("id")) is not int
+                            or current.get("source_type") != "Repository"):
+                        raise TaskError("Actions policy is inherited, not repository-owned, or incomplete; refusing to update it")
+                    current_digest = hashlib.sha256(json.dumps(current, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest()
+                    if p.get("expected_policy_sha256") != current_digest:
+                        raise TaskError("Actions policy changed since inspection; refusing stale update")
+                    existing_policies = client.paginate(repo + "/actions/policies?has_parents=true", api_version=ACTIONS_POLICIES_API_VERSION)
+                    if not any(item.get("id") == current["id"] and item.get("source_type") == "Repository" for item in existing_policies):
+                        raise TaskError("Actions policy inventory did not confirm the repository-owned policy; refusing update")
+                    _actions_policy_preflight(existing_policies, p["body"], current_policy_id=current["id"])
+                    _actions_policy_preserves_existing(current, p["body"])
+                    response, _ = client.request("PUT", resource_path, p["body"], api_version=ACTIONS_POLICIES_API_VERSION)
+                    readback = client.get(resource_path, api_version=ACTIONS_POLICIES_API_VERSION)
+                    if (not isinstance(readback, dict) or readback.get("source_type") != "Repository"
+                            or any(readback.get(key) != p["body"][key] for key in ("name", "enforcement", "conditions", "rules"))):
+                        raise TaskError("Actions policy read-back did not match the requested repository-owned policy")
+                    verified_fields = ["name", "enforcement", "conditions", "rules"]
+                    client.record_semantic_verification(resource_path, resource_path, verified_fields, readback)
+                    return _result(op, "ok", {"method": method, "path": p["path"], "response": response,
+                                             "readback": readback, "verified_fields": verified_fields,
+                                             "expected_policy_sha256": current_digest,
+                                             "policy_sha256": hashlib.sha256(json.dumps(readback, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest(),
+                                             "verified": True})
+            if p["path"] == "/actions/policies" and method == "POST":
+                if query:
+                    raise TaskError("Actions policy creation does not accept caller-controlled query parameters")
+                existing_policies = client.paginate(repo + "/actions/policies?has_parents=true", api_version=ACTIONS_POLICIES_API_VERSION)
+                _actions_policy_preflight(existing_policies, p["body"])
+                response, _ = client.request("POST", resource_path, p["body"], api_version=ACTIONS_POLICIES_API_VERSION)
+                policy_id = response.get("id") if isinstance(response, dict) else None
+                if type(policy_id) is not int or policy_id <= 0:
+                    raise TaskError("Actions policy create response omitted a valid policy ID")
+                readback_path = repo + "/actions/policies/" + str(policy_id)
+                readback = client.get(readback_path, api_version=ACTIONS_POLICIES_API_VERSION)
+                if (not isinstance(readback, dict) or readback.get("source_type") != "Repository"
+                        or any(readback.get(key) != p["body"][key] for key in ("name", "enforcement", "conditions", "rules"))):
+                    raise TaskError("created Actions policy read-back did not match the requested repository-owned policy")
+                verified_fields = ["id", "name", "enforcement", "conditions", "rules"]
+                client.record_semantic_verification(resource_path, readback_path, verified_fields, readback)
+                return _result(op, "ok", {"method": method, "path": p["path"], "response": response,
+                                         "readback": readback, "verified_fields": verified_fields,
+                                         "policy_sha256": hashlib.sha256(json.dumps(readback, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest(),
+                                         "verified": True})
             if p["path"] == "/actions/permissions/workflow":
                 if method == "GET":
                     data = client.get(resource_path)

@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from gateway.api_contract import BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_SOURCE_REPOSITORY, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, MARKER, parse_request
-from gateway.api_executor import GitHubAPIError, GitHubClient, GitHubResponseTooLarge, _decode_github_blob_content, _is_ordered_line_subset, _pagination_path_is_allowed, _run_name_contains_request_input, execute
+from gateway.api_executor import GitHubAPIError, GitHubClient, GitHubResponseTooLarge, _actions_policy_preflight, _actions_policy_preserves_existing, _decode_github_blob_content, _is_ordered_line_subset, _pagination_path_is_allowed, _run_name_contains_request_input, execute
 from gateway.task import TaskError
 
 REPO = "example-org/example-repo"
@@ -3743,8 +3743,8 @@ class ActionsWorkflowPermissionExecutionTests(unittest.TestCase):
             self.denial_status = denial_status
             self.calls = []
 
-        def get(self, path):
-            self.calls.append(("GET", path, None))
+        def get(self, path, **kwargs):
+            self.calls.append(("GET", path, kwargs.get("api_version")))
             if path == "/repos/" + REPO:
                 return {"full_name": REPO, "default_branch": "main", "node_id": "REPO_NODE"}
             if path != "/repos/" + REPO + "/actions/permissions/workflow":
@@ -5990,3 +5990,203 @@ class MutationLifecycleEvidenceTests(unittest.TestCase):
         self.assertTrue(result["data"]["deleted"])
         self.assertTrue(result["data"]["verified"])
 
+
+
+class ActionsExecutionPolicyExecutorTests(unittest.TestCase):
+    class PolicyClient:
+        def __init__(self, *, apply=True):
+            self.policy = {
+                "id": 44,
+                "source_type": "Repository",
+                "name": "Allow repository policy checks",
+                "enforcement": "active",
+                "conditions": {"workflow_path": {"include": [".github/workflows/policy.yml"], "exclude": []}},
+                "rules": [
+                    {"type": "restrict_action_events", "parameters": {"allowed_events": ["pull_request"]}},
+                    {"type": "restrict_actions_actors", "parameters": {"allowed_actors": [{"id": 41898282, "type": "Bot"}]}},
+                ],
+            }
+            self.apply = apply
+            self.policies = [dict(self.policy)]
+            self.calls = []
+            self.verifications = []
+
+        def get(self, path, **kwargs):
+            self.calls.append(("GET", path, kwargs.get("api_version")))
+            if path == "/repos/" + REPO:
+                return {"id": 1, "full_name": REPO, "private": False}
+            if path == "/repos/" + REPO + "/actions/policies/44":
+                return dict(self.policy)
+            raise AssertionError("unexpected GET " + path)
+
+        def paginate(self, path, **kwargs):
+            self.calls.append(("PAGINATE", path, kwargs.get("api_version")))
+            return [dict(policy) for policy in self.policies]
+
+        def request(self, method, path, payload=None, **kwargs):
+            self.calls.append((method, path, payload))
+            if self.apply:
+                self.policy.update(payload or {})
+            return dict(self.policy), {}
+
+        def record_semantic_verification(self, *args):
+            self.verifications.append(args)
+
+    def policy_body(self):
+        return {
+            "name": "Allow repository policy checks",
+            "enforcement": "active",
+            "conditions": {"workflow_path": {"include": [".github/workflows/policy.yml"], "exclude": []}},
+            "rules": [
+                    {"type": "restrict_action_events", "parameters": {"allowed_events": ["pull_request"]}},
+                    {"type": "restrict_actions_actors", "parameters": {"allowed_actors": [{"id": 41898282, "type": "Bot"}]}},
+                ],
+        }
+
+    def test_policy_update_checks_exact_current_digest_and_reads_back(self):
+        client = self.PolicyClient()
+        current_digest = hashlib.sha256(json.dumps(client.policy, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("rest.request", {
+                "method": "PUT", "path": "/actions/policies/44",
+                "body": self.policy_body(), "expected_policy_sha256": current_digest,
+            }), "app-token")
+        self.assertEqual(result["status"], "ok")
+        self.assertTrue(result["data"]["verified"])
+        self.assertEqual(len(result["data"]["policy_sha256"]), 64)
+        self.assertEqual([call[0] for call in client.calls], ["GET", "GET", "PAGINATE", "PUT", "GET"])
+        self.assertEqual(len(client.verifications), 1)
+
+    def test_policy_update_rejects_stale_digest_before_write(self):
+        client = self.PolicyClient()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            with self.assertRaisesRegex(TaskError, "changed since inspection"):
+                execute(request("rest.request", {
+                    "method": "PUT", "path": "/actions/policies/44",
+                    "body": self.policy_body(), "expected_policy_sha256": "b" * 64,
+                }), "app-token")
+        self.assertEqual([call[0] for call in client.calls], ["GET", "GET"])
+
+    def test_policy_create_reads_back_created_policy(self):
+        client = self.PolicyClient()
+        client.policies = []
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("rest.request", {
+                "method": "POST", "path": "/actions/policies", "body": self.policy_body(),
+            }), "app-token")
+        self.assertEqual(result["status"], "ok")
+        self.assertTrue(result["data"]["verified"])
+        self.assertEqual(len(result["data"]["policy_sha256"]), 64)
+        self.assertEqual([call[0] for call in client.calls], ["GET", "PAGINATE", "POST", "GET"])
+
+
+    def test_policy_update_allows_adding_events_without_removing_existing(self):
+        current = self.PolicyClient().policy
+        desired = self.policy_body()
+        desired["rules"][0]["parameters"]["allowed_events"].append("push")
+        _actions_policy_preserves_existing(current, desired)
+
+    def test_policy_update_rejects_removing_existing_events(self):
+        current = self.PolicyClient().policy
+        desired = self.policy_body()
+        desired["rules"][0]["parameters"]["allowed_events"].remove("pull_request")
+        with self.assertRaisesRegex(TaskError, "cannot remove existing events"):
+            _actions_policy_preserves_existing(current, desired)
+
+    def test_policy_create_rejects_inherited_overlapping_policy(self):
+        inherited = {
+            "id": 99, "source_type": "Organization", "name": "Org-wide restriction",
+            "conditions": {}, "rules": [],
+        }
+        with self.assertRaisesRegex(TaskError, "higher-level Actions policy"):
+            _actions_policy_preflight([inherited], self.policy_body())
+
+    def test_policy_create_rejects_overlapping_repository_policy(self):
+        existing = {
+            "id": 99, "source_type": "Repository", "name": "Existing repository policy",
+            "conditions": {"workflow_path": {"include": [".github/workflows/*.yml"], "exclude": []}},
+            "rules": [],
+        }
+        with self.assertRaisesRegex(TaskError, "existing repository Actions policy overlaps"):
+            _actions_policy_preflight([existing], self.policy_body())
+
+    def test_policy_create_rejects_duplicate_policy_name(self):
+        existing = {
+            "id": 99, "source_type": "Repository", "name": self.policy_body()["name"],
+            "conditions": {"workflow_path": {"include": [".github/workflows/other.yml"], "exclude": []}},
+            "rules": [],
+        }
+        with self.assertRaisesRegex(TaskError, "already exists"):
+            _actions_policy_preflight([existing], self.policy_body())
+
+
+    def test_policy_list_includes_inherited_policies_and_returns_all_pages(self):
+        client = self.PolicyClient()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("rest.request", {
+                "method": "GET", "path": "/actions/policies",
+            }), "app-token")
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual([call[0] for call in client.calls], ["GET", "PAGINATE"])
+        self.assertEqual(client.calls[1][1], "/repos/" + REPO + "/actions/policies?has_parents=true")
+        self.assertEqual(client.calls[1][2], "2026-03-10")
+
+    def test_policy_list_rejects_caller_query_overrides(self):
+        client = self.PolicyClient()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            with self.assertRaisesRegex(TaskError, "caller-controlled query"):
+                execute(request("rest.request", {
+                    "method": "GET", "path": "/actions/policies", "query": {"has_parents": False},
+                }), "app-token")
+        self.assertEqual([call[0] for call in client.calls], ["GET"])
+
+    def test_policy_update_rejects_caller_query_parameters(self):
+        client = self.PolicyClient()
+        current_digest = hashlib.sha256(json.dumps(client.policy, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            with self.assertRaisesRegex(TaskError, "caller-controlled query"):
+                execute(request("rest.request", {
+                    "method": "PUT", "path": "/actions/policies/44",
+                    "body": self.policy_body(), "expected_policy_sha256": current_digest,
+                    "query": {"per_page": 100},
+                }), "app-token")
+        self.assertEqual([call[0] for call in client.calls], ["GET"])
+
+    def test_policy_update_allows_adding_actor_without_removing_existing(self):
+        current = self.PolicyClient().policy
+        current["rules"] = [{"type": "restrict_actions_actors", "parameters": {
+            "allowed_actors": [{"id": 6056661, "type": "User"}],
+        }}]
+        desired = self.policy_body()
+        desired["rules"] = [{"type": "restrict_actions_actors", "parameters": {
+            "allowed_actors": [{"id": 6056661, "type": "User"}, {"id": 41898282, "type": "Bot"}],
+        }}]
+        _actions_policy_preserves_existing(current, desired)
+
+    def test_policy_update_rejects_removing_existing_actor(self):
+        current = self.PolicyClient().policy
+        current["rules"] = [{"type": "restrict_actions_actors", "parameters": {
+            "allowed_actors": [{"id": 6056661, "type": "User"}, {"id": 41898282, "type": "Bot"}],
+        }}]
+        desired = self.policy_body()
+        desired["rules"] = [{"type": "restrict_actions_actors", "parameters": {
+            "allowed_actors": [{"id": 6056661, "type": "User"}],
+        }}]
+        with self.assertRaisesRegex(TaskError, "cannot remove existing actors"):
+            _actions_policy_preserves_existing(current, desired)
+
+
+    def test_policy_update_rejects_malformed_existing_rules(self):
+        current = self.PolicyClient().policy
+        current["rules"] = [{"type": {"unexpected": "object"}, "parameters": {}}]
+        with self.assertRaisesRegex(TaskError, "well-formed unique rule types"):
+            _actions_policy_preserves_existing(current, self.policy_body())
+
+    def test_policy_overlap_preflight_fails_closed_on_malformed_existing_scope(self):
+        malformed = {
+            "id": 101, "source_type": "Repository", "name": "Malformed policy",
+            "conditions": {"workflow_path": {"include": [None], "exclude": []}},
+            "rules": [],
+        }
+        with self.assertRaisesRegex(TaskError, "overlaps"):
+            _actions_policy_preflight([malformed], self.policy_body())

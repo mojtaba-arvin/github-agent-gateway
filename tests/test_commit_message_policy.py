@@ -9,6 +9,8 @@ class CanonicalCommitTermTests(unittest.TestCase):
             "fix(lifecycle): correct queue GraphQL readback scope",
             "fix(lifecycle): guard observer evidence outputs outside Actions",
             "test(lifecycle): provide HTTP status in queue response fixtures",
+            "test(actions-policy): pin narrow PR actor and event scope",
+            "ci: run canonical Python unit suite on pull requests",
         )
         for subject in subjects:
             with self.subTest(subject=subject):

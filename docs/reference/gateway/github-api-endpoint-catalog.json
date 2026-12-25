@@ -743,6 +743,50 @@
       "status": "registered_not_live_verified",
       "official_docs": "https://docs.github.com/en/rest/actions/variables#update-a-repository-variable",
       "notes": "Dedicated GH-025 only. Updates the fixed boolean variable and verifies exact read-back; generic GH-003 cannot call this endpoint."
+    },
+    {
+      "capability_id": "GH-003",
+      "api_kind": "rest",
+      "method": "GET",
+      "path": "/repos/{owner}/{repo}/actions/policies",
+      "permission": "administration:write",
+      "scope": "repository",
+      "status": "registered_not_live_verified",
+      "official_docs": "https://docs.github.com/en/rest/actions/policies?apiVersion=2026-03-10",
+      "notes": "List all repository Actions policies including inherited organization/enterprise policies (has_parents=true); bounded pagination; App-backed acceptance pending."
+    },
+    {
+      "capability_id": "GH-003",
+      "api_kind": "rest",
+      "method": "GET",
+      "path": "/repos/{owner}/{repo}/actions/policies/{policy_id}",
+      "permission": "administration:write",
+      "scope": "repository",
+      "status": "registered_not_live_verified",
+      "official_docs": "https://docs.github.com/en/rest/actions/policies?apiVersion=2026-03-10",
+      "notes": "Read one exact repository Actions execution policy; App-backed acceptance pending."
+    },
+    {
+      "capability_id": "GH-003",
+      "api_kind": "rest",
+      "method": "POST",
+      "path": "/repos/{owner}/{repo}/actions/policies",
+      "permission": "administration:write",
+      "scope": "repository",
+      "status": "registered_not_live_verified",
+      "official_docs": "https://docs.github.com/en/rest/actions/policies?apiVersion=2026-03-10",
+      "notes": "Create active policy scoped to exact workflow file paths only; rejects duplicate names and overlapping existing/inherited policies; supports restrict_action_events and restrict_actions_actors; read-back verified; App-backed acceptance pending."
+    },
+    {
+      "capability_id": "GH-003",
+      "api_kind": "rest",
+      "method": "PUT",
+      "path": "/repos/{owner}/{repo}/actions/policies/{policy_id}",
+      "permission": "administration:write",
+      "scope": "repository",
+      "status": "registered_not_live_verified",
+      "official_docs": "https://docs.github.com/en/rest/actions/policies?apiVersion=2026-03-10",
+      "notes": "Update only a repository-owned policy with expected_policy_sha256; preserve name, enforcement, workflow scope, and every existing rule; allow only additive event/actor allowlist changes; verify full read-back; App-backed acceptance pending."
     }
   ],
   "non_exposed_families": [

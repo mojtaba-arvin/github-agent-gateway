@@ -2230,3 +2230,62 @@ class ReleaseWorkflowDocumentationConsistencyTests(unittest.TestCase):
         self.assertIn("classic personal access token", capabilities)
         self.assertIn("does not include a package-visibility update endpoint", capabilities)
         self.assertIn("public visibility is irreversible", capabilities.lower())
+
+
+class ActionsExecutionPolicyContractTests(unittest.TestCase):
+    def policy(self):
+        return {
+            "name": "Allow repository policy checks",
+            "enforcement": "active",
+            "conditions": {"workflow_path": {
+                "include": [".github/workflows/policy.yml"],
+                "exclude": [],
+            }},
+            "rules": [
+                {"type": "restrict_action_events", "parameters": {"allowed_events": ["pull_request"]}},
+                {"type": "restrict_actions_actors", "parameters": {"allowed_actors": [{"id": 41898282, "type": "Bot"}]}},
+            ],
+        }
+
+    def test_actions_policy_list_and_get_are_repository_admin_reads(self):
+        listed = parse_request(body("rest.request", {"method": "GET", "path": "/actions/policies"}))
+        fetched = parse_request(body("rest.request", {"method": "GET", "path": "/actions/policies/123"}))
+        self.assertEqual(listed.spec.permissions, {"administration": "write"})
+        self.assertTrue(listed.spec.collection)
+        self.assertEqual(fetched.spec.permissions, {"administration": "write"})
+
+    def test_actions_policy_create_is_exact_workflow_scoped_and_admin_write(self):
+        parsed = parse_request(body("rest.request", {
+            "method": "POST", "path": "/actions/policies", "body": self.policy(),
+        }))
+        self.assertEqual(parsed.spec.permissions, {"administration": "write"})
+
+    def test_actions_policy_update_requires_expected_state_digest(self):
+        parsed = parse_request(body("rest.request", {
+            "method": "PUT", "path": "/actions/policies/123",
+            "body": self.policy(), "expected_policy_sha256": "a" * 64,
+        }))
+        self.assertEqual(parsed.spec.permissions, {"administration": "write"})
+        with self.assertRaises(TaskError):
+            parse_request(body("rest.request", {
+                "method": "PUT", "path": "/actions/policies/123", "body": self.policy(),
+            }))
+
+    def test_actions_policy_rejects_broad_or_unsafe_scope(self):
+        for mutate in (
+            lambda p: p["conditions"]["workflow_path"].update(include=[".github/workflows/**"]),
+            lambda p: p.update(enforcement="evaluate"),
+            lambda p: p.update(conditions={"workflow_path": {"include": ["~ALL"], "exclude": []}}),
+            lambda p: p.update(rules=[{"type": "restrict_action_events", "parameters": {"allowed_events": ["made_up"]}}]),
+            lambda p: p.update(rules=[{"type": "restrict_actions_actors", "parameters": {"allowed_actors": [{"id": 0, "type": "Bot"}]}}]),
+        ):
+            candidate = self.policy()
+            mutate(candidate)
+            with self.subTest(candidate=candidate), self.assertRaises(TaskError):
+                parse_request(body("rest.request", {"method": "POST", "path": "/actions/policies", "body": candidate}))
+
+    def test_expected_policy_digest_is_rejected_outside_policy_update(self):
+        with self.assertRaises(TaskError):
+            parse_request(body("rest.request", {
+                "method": "GET", "path": "/actions/policies", "expected_policy_sha256": "a" * 64,
+            }))

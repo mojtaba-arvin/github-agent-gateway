@@ -85,6 +85,16 @@ The desired repository policy must be as narrow as the platform supports:
 
 ## 4. Route the policy mutation through the canonical capability
 
+For repository Actions execution policies, the GH-003 `rest.request` routes are:
+
+- `GET /actions/policies`: list repository and inherited organization/enterprise policies. The Gateway always sets `has_parents=true`; GitHub requires Administration:write even for list/read.
+- `GET /actions/policies/{id}`: read one policy and its `policy_sha256` precondition digest.
+- `POST /actions/policies`: create only an active policy scoped to exact workflow paths. Gateway rejects duplicate names and any overlap with an existing repository or inherited policy.
+- `PUT /actions/policies/{id}`: update only a repository-owned policy, with the exact `expected_policy_sha256`. Preserve its name, enforcement, workflow scope, and every existing rule. Only additive changes to allowed events or allowed actors are permitted; removals and inherited-policy edits are rejected. The complete result is read back and verified.
+
+Use GitHub API version `2026-03-10`. Never create a repository policy to try to override an inherited organization or enterprise policy. If the blocker comes from a parent policy, report its source and stop; the owning organization/enterprise administrator must change it.
+
+
 1. Read the canonical Gateway Skill and inspect the live capability catalog for an exact repository Actions-policy operation. Do not infer support from a generic ruleset capability or a documentation example.
 2. Verify target visibility before any Inbox request. The public Gateway Inbox must not receive private, internal, or unknown target identifiers or metadata. A private target requires an explicitly configured private Gateway deployment/inbox.
 3. If the exact operation is registered and the target is eligible, submit the typed allowlisted request through Gateway. Bind the exact repository, workflow path, event, requested policy state, authenticated actor, and request ID. Preserve unrelated allowed events and conditions.
