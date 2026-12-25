@@ -349,8 +349,14 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
             "descriptor_sha256": "1dec069e2274575ea10cb2f51688b8797b531c992f0b0174c4318dedabe718c1",
             "manifest_schema_versions": [2],
         }
-        with self.assertRaisesRegex(reconciler.ReconcileError, "qualified Gateway child pin"):
-            reconciler.render_updates(files, [release])
+        malformed = {
+            **release,
+            "gateway_child": {"gateway_version": "0.3.3", "gateway_ref": "floating-or-malformed-ref"},
+        }
+        for candidate in (release, malformed):
+            with self.subTest(gateway_child=candidate.get("gateway_child")):
+                with self.assertRaisesRegex(reconciler.ReconcileError, "qualified Gateway child pin"):
+                    reconciler.render_updates(files, [candidate])
 
 
     def test_template_update_contract_count_accounts_for_shared_initial_adoption_source(self):
