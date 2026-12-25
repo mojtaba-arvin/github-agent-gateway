@@ -2039,6 +2039,28 @@ def _publish_release_bundle(client: GitHubClient, request: GatewayRequest, token
     })
 
 
+def _verify_annotated_release_tag(
+    client: GitHubClient, repository: str, tag_name: str, target_sha: str, tag_message: str
+) -> dict[str, Any]:
+    ref = client.get(repository + "/git/ref/tags/" + urllib.parse.quote(tag_name, safe=""))
+    tag_ref_object = ref.get("object") if isinstance(ref, dict) else None
+    if not isinstance(tag_ref_object, dict) or tag_ref_object.get("type") != "tag":
+        raise TaskError("release tag must be an annotated tag ref")
+    tag_object_sha = tag_ref_object.get("sha")
+    if not isinstance(tag_object_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", tag_object_sha):
+        raise TaskError("annotated release tag ref has no valid tag object SHA")
+    tag_object = client.get(repository + "/git/tags/" + tag_object_sha)
+    target = tag_object.get("object") if isinstance(tag_object, dict) else None
+    if (
+        not isinstance(tag_object, dict) or tag_object.get("tag") != tag_name
+        or tag_object.get("message") != tag_message
+        or not isinstance(target, dict) or target.get("type") != "commit"
+        or target.get("sha") != target_sha
+    ):
+        raise TaskError("annotated release tag message or target commit does not match the immutable release request")
+    return {"tag_object_sha": tag_object_sha, "tag_message": tag_message, "target_sha": target_sha}
+
+
 def _release_workflow_artifact_inventory(
     client: GitHubClient, request: GatewayRequest, token: str, workflow_id: int,
     tag_name: str, target_sha: str, artifact_name: str, timeout_seconds: int,
@@ -2083,7 +2105,25 @@ def _release_workflow_artifact_inventory(
             return exact_dispatches[0]
         if len(tag_pushes) > 1:
             raise TaskError("multiple tag-push workflow runs match the exact tag and source SHA")
-        return tag_pushes[0] if tag_pushes else None
+        if not tag_pushes:
+            return None
+        tag_push = tag_pushes[0]
+        if (
+            request.params.get("retry_of_issue_number") is not None
+            and tag_push.get("status") == "completed"
+            and tag_push.get("conclusion") in {"failure", "cancelled", "timed_out"}
+        ):
+            failed_run_id = tag_push.get("id")
+            if type(failed_run_id) is not int or failed_run_id <= 0:
+                raise TaskError("failed predecessor tag-push run has no valid ID; retry is withheld")
+            failed_artifacts = client.paginate(f"{repo}/actions/runs/{failed_run_id}/artifacts")
+            if failed_artifacts:
+                raise TaskError("failed predecessor tag-push run produced artifacts; retry is withheld")
+            existing_releases = client.paginate(repo + "/releases")
+            if any(item.get("tag_name") == tag_name for item in existing_releases):
+                raise TaskError("a draft or published release already references the tag; retry is withheld")
+            return None
+        return tag_push
 
     # Allow a tag-push event to win when the hosting platform emits one for the ref creation.
     # GitHub API ref creation does not reliably emit that event, so dispatch the same workflow
@@ -2193,6 +2233,8 @@ def _release_workflow_artifact_inventory(
         "artifact_name": artifact_name, "source_sha": target_sha,
         "event": run.get("event"), "dispatch_requested": dispatched,
         "tag_input": request.params.get("tag_input", "tag"),
+        "retry_of_issue_number": request.params.get("retry_of_issue_number"),
+        "tag_object_sha": tag_readback["tag_object_sha"],
         "asset_count": len(assets), "total_size": total_size,
     }
 
@@ -2252,6 +2294,9 @@ def _publish_release_from_workflow(client: GitHubClient, request: GatewayRequest
                 raise TaskError('release tag ref creation conflicted with a different tag target') from create_error
     if _resolve_tag_commit(client, repo, p['tag_name']) != p['target_sha']:
         raise TaskError('existing immutable release tag points to a different source commit')
+    tag_readback = _verify_annotated_release_tag(
+        client, repo, p['tag_name'], p['target_sha'], p['tag_message']
+    )
 
     run_id, files, assets, workflow_source = _release_workflow_artifact_inventory(
         client, request, token, workflow_id, p['tag_name'], p['target_sha'],
