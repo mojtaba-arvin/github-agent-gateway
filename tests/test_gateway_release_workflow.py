@@ -152,7 +152,8 @@ class ArtifactInventoryClient:
         if path.endswith("/actions/runs/123"):
             return {
                 "id": 123, "workflow_id": 55, "event": "push", "status": "completed",
-                "conclusion": "success", "head_branch": "v1.2.3", "head_sha": SHA,
+                "conclusion": "success", "ref": "refs/tags/v1.2.3", "run_attempt": 1,
+                "head_branch": "v1.2.3", "head_sha": SHA,
                 "path": ".github/workflows/release-distribution.yml",
             }
         raise AssertionError("unexpected GET " + path)
@@ -202,14 +203,14 @@ class RetryArtifactInventoryClient:
                     "path": ".github/workflows/release-distribution.yml",
                     "display_title": "Manual release / other-request / v1.2.3",
                 })
-            return {"total_count": len(runs), "workflow_runs": runs}
+            return runs
         if path.endswith("/actions/runs/517/artifacts"):
             artifacts = [{"id": 90, "name": "unexpected"}] if self.predecessor_artifacts else []
-            return {"total_count": len(artifacts), "artifacts": artifacts}
+            return artifacts
         if path.endswith("/actions/runs/123/artifacts"):
-            return {"total_count": 1, "artifacts": [
+            return [
                 {"id": 88, "name": "release-distribution", "expired": False, "size_in_bytes": 100}
-            ]}
+            ]
         raise AssertionError("unexpected PAGINATE " + path)
 
     def get(self, path):
