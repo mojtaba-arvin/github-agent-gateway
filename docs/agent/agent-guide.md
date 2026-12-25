@@ -100,7 +100,7 @@ To enable or disable GitHub's template-repository flag, use the registered `rest
 
 ### Repository-level Auto-merge setting
 
-To enable or disable the repository-level Auto-merge capability, use the registered `rest.repository.auto_merge.update` operation with exactly `{"allow_auto_merge": true}` or `{"allow_auto_merge": false}` in `params`. This GH-024 operation requires Administration:write on the exact target repository and verifies the boolean by read-back. It preserves all unrelated repository settings. It does **not** enable Auto-merge on any individual pull request; each eligible PR requires its own separate Auto-merge action, and GitHub's required checks, reviews, merge method, and branch protections remain authoritative.
+To enable or disable repository-level merge settings, use the registered `rest.repository.auto_merge.update` operation with required `allow_auto_merge` and optional `delete_branch_on_merge` boolean values in `params`. This GH-024 operation requires Administration:write on the exact target repository, changes only supplied fields, and verifies each by independent read-back. It preserves all unrelated repository settings. It does **not** enable Auto-merge on any individual pull request; each eligible PR requires its own separate Auto-merge action, and GitHub's required checks, reviews, merge method, and branch protections remain authoritative.
 
 ## Result handling
 
