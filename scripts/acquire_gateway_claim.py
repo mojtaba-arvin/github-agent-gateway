@@ -23,6 +23,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from gateway.api_contract import release_workflow_idempotency_key
+from gateway.release_retry import ReleaseRetryValidationError, verify_release_retry_predecessor
 from gateway.mutation_lifecycle import (
     begin_mutation, finish_mutation, mutation_evidence_scope,
     mutation_evidence_summary, record_readback,
@@ -149,6 +150,51 @@ def resolve_existing_claim(api, tag_name: str, expected_metadata: dict[str, str]
             'recovered_after_ambiguous_create': True,
         }
     raise ClaimError('CLAIM_ALREADY_HELD')
+
+
+
+def load_release_retry_predecessor(api, issue_number: int, target_repository: str, idempotency_key: str) -> dict:
+    if type(issue_number) is not int or issue_number <= 0:
+        raise ClaimError("RELEASE_RETRY_PREDECESSOR_NOT_AUTHORIZED")
+    try:
+        _, issue = api("GET", f"/issues/{issue_number}")
+        _, comments = api("GET", f"/issues/{issue_number}/comments?per_page=100")
+        if not isinstance(comments, list) or len(comments) >= 100:
+            raise ClaimError("RELEASE_RETRY_PREDECESSOR_NOT_AUTHORIZED")
+        return verify_release_retry_predecessor(
+            issue,
+            comments,
+            expected_issue_number=issue_number,
+            expected_repository=target_repository,
+            expected_idempotency_key=idempotency_key,
+        )
+    except (GitHubAPIError, ReleaseRetryValidationError, KeyError, TypeError, ValueError) as error:
+        raise ClaimError("RELEASE_RETRY_PREDECESSOR_NOT_AUTHORIZED") from error
+
+
+def reuse_idempotency_claim(api, *, key: str, target_repository: str, operation: str, predecessor: dict) -> dict:
+    expected_metadata = {
+        "kind": "idempotency",
+        "key_sha256": sha256_text(key),
+        "issue_number": str(predecessor["issue_number"]),
+        "request_id_sha256": sha256_text(str(predecessor["request_id"])),
+        "target_repository": target_repository,
+        "operation": operation,
+        "request_digest": str(predecessor["request_digest"]),
+    }
+    try:
+        existing = resolve_existing_claim(api, claim_tag_name("idempotency", key), expected_metadata)
+    except ClaimError as error:
+        if str(error) == "CLAIM_REF_NOT_FOUND":
+            raise ClaimError("RELEASE_RETRY_IDEMPOTENCY_CLAIM_MISSING") from error
+        if str(error) == "CLAIM_ALREADY_HELD":
+            raise ClaimError("RELEASE_RETRY_IDEMPOTENCY_CLAIM_MISMATCH") from error
+        raise
+    existing["recovered_after_ambiguous_create"] = False
+    existing["reused_existing_tombstone"] = True
+    existing["predecessor_issue_number"] = str(predecessor["issue_number"])
+    existing["verified"] = True
+    return existing
 
 
 def acquire_claim(api, *, kind: str, key: str, metadata: dict[str, str], main_sha: str, tree_sha: str) -> dict:
@@ -370,6 +416,15 @@ def main() -> int:
         }
         api = lambda method, path, payload=None: api_request(token, gateway_repository, method, path, payload)
 
+        retry_predecessor = None
+        retry_issue_number = params.get("retry_of_issue_number")
+        if retry_issue_number is not None:
+            if operation != "rest.releases.publish_from_workflow" or type(retry_issue_number) is not int or retry_issue_number == int(issue_number):
+                raise ClaimError("RELEASE_RETRY_PREDECESSOR_NOT_AUTHORIZED")
+            retry_predecessor = load_release_retry_predecessor(
+                api, retry_issue_number, target_repository, idempotency_key
+            )
+
         _, repository_data = api("GET", "")
         default_branch = repository_data.get("default_branch")
         if not isinstance(default_branch, str) or not default_branch:
@@ -394,9 +449,15 @@ def main() -> int:
             if operation == "workflow.dispatch":
                 claim_key = workflow_dispatch_idempotency_key(request)
             try:
-                result["idempotency_claim"] = acquire_claim(
-                    api, kind="idempotency", key=claim_key, metadata=metadata, main_sha=main_sha, tree_sha=tree_sha
-                )
+                if retry_predecessor is not None:
+                    result["idempotency_claim"] = reuse_idempotency_claim(
+                        api, key=claim_key, target_repository=target_repository,
+                        operation=operation, predecessor=retry_predecessor,
+                    )
+                else:
+                    result["idempotency_claim"] = acquire_claim(
+                        api, kind="idempotency", key=claim_key, metadata=metadata, main_sha=main_sha, tree_sha=tree_sha
+                    )
             except ClaimError as error:
                 if operation in {"workflow.dispatch", "rest.releases.publish_bundle", "rest.releases.publish_from_workflow"} and str(error) == "CLAIM_ALREADY_HELD":
                     raise ClaimError("DUPLICATE_IDEMPOTENCY_KEY") from error
@@ -409,6 +470,9 @@ def main() -> int:
             "issue_number": issue_number,
             "run_id": run_id,
             "run_attempt": run_attempt,
+            "retry_predecessor_verified": retry_predecessor is not None,
+            "retry_predecessor_issue_number": retry_predecessor.get("issue_number", "") if retry_predecessor else "",
+            "retry_failed_run_id": retry_predecessor.get("failed_run_id", "") if retry_predecessor else "",
             **mutation_evidence_summary(MUTATION_EVIDENCE),
         })
         write_outputs(result)
