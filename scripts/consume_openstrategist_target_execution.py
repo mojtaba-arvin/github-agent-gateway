@@ -75,8 +75,9 @@ def write_json(path: Path, value: Any) -> None:
 def safe_data_path(root: Path, relative: str) -> Path:
     need(isinstance(relative, str) and relative.startswith("data/") and "\\" not in relative,
          "unsafe_openstrategist_path")
-    path = (root / relative).resolve()
-    need(path.is_relative_to(root.resolve()), "openstrategist_path_escape")
+    data_root = (root.resolve() / "data").resolve()
+    path = (root.resolve() / relative).resolve()
+    need(path.is_relative_to(data_root), "openstrategist_path_escape")
     return path
 
 
