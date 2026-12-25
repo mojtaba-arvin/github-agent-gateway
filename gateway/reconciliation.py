@@ -774,6 +774,125 @@ def _diagnose_release_workflow_retry(
         "missing_evidence": [],
     }
 
+def _diagnose_release_create(
+    repository: str,
+    owner: str,
+    name: str,
+    params: dict[str, Any],
+    data: dict[str, Any],
+    read_public: Callable[[str, str], tuple[int | None, Any]],
+    reason_code: str,
+) -> dict[str, Any]:
+    tag_name = params.get("tag_name")
+    expected_target_sha = data.get("target_sha")
+    expected_release_id = data.get("id")
+    expected_draft = params.get("draft", True)
+    expected_prerelease = params.get("prerelease")
+    if (
+        not isinstance(tag_name, str) or not tag_name
+        or params.get("name") != tag_name
+        or not isinstance(params.get("body"), str)
+        or type(expected_draft) is not bool
+        or type(expected_prerelease) is not bool
+        or type(expected_release_id) is not int or expected_release_id <= 0
+        or not isinstance(expected_target_sha, str)
+        or not re.fullmatch(r"[0-9a-f]{40}", expected_target_sha)
+        or (params.get("target_commitish") is not None and params.get("target_commitish") != expected_target_sha)
+    ):
+        return _unresolved(
+            ReasonCode.SEMANTIC_READBACK_UNVERIFIED.value,
+            "Release creation request or terminal result lacks exact tag, notes, draft, prerelease, or target SHA identity.",
+        )
+
+    encoded_tag = urllib.parse.quote(tag_name, safe="")
+    release_path = f"/repos/{repository}/releases/tags/{encoded_tag}"
+    release_status, release = read_public(repository, release_path)
+    if release_status != 200 or not isinstance(release, dict):
+        return _unresolved(
+            ReasonCode.READBACK_UNAVAILABLE.value,
+            "The exact release-by-tag read-back is unavailable; release creation remains unresolved and must not be replayed.",
+            {"readback_path": release_path, "http_status": release_status, "tag_name": tag_name},
+        )
+
+    verified_fields = ("tag_name", "name", "body", "draft", "prerelease")
+    expected_values = {
+        "tag_name": tag_name,
+        "name": tag_name,
+        "body": params["body"],
+        "draft": expected_draft,
+        "prerelease": expected_prerelease,
+    }
+    mismatches = [field for field in verified_fields if release.get(field) != expected_values[field]]
+    if release.get("id") != expected_release_id:
+        mismatches.append("id")
+    if mismatches:
+        return _unresolved(
+            ReasonCode.SEMANTIC_READBACK_UNVERIFIED.value,
+            "The release exists, but its exact metadata does not match the immutable Gateway request.",
+            {"readback_path": release_path, "mismatched_fields": mismatches, "release_id": release.get("id")},
+        )
+
+    ref_path = f"/repos/{repository}/git/ref/tags/{encoded_tag}"
+    ref_status, ref = read_public(repository, ref_path)
+    if ref_status != 200 or not isinstance(ref, dict) or not isinstance(ref.get("object"), dict):
+        return _unresolved(
+            ReasonCode.READBACK_UNAVAILABLE.value,
+            "The exact release tag ref could not be read back; the release target remains unverified.",
+            {"readback_path": ref_path, "http_status": ref_status},
+        )
+    tag_object = ref["object"]
+    tag_object_sha = tag_object.get("sha")
+    if not isinstance(tag_object_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", tag_object_sha):
+        return _unresolved(ReasonCode.SEMANTIC_READBACK_UNVERIFIED.value, "The release tag ref returned an invalid object SHA.")
+
+    if tag_object.get("type") == "tag":
+        tag_path = f"/repos/{repository}/git/tags/{tag_object_sha}"
+        tag_status, tag = read_public(repository, tag_path)
+        target = tag.get("object") if isinstance(tag, dict) and isinstance(tag.get("object"), dict) else {}
+        observed_target_sha = target.get("sha")
+        if (
+            tag_status != 200 or not isinstance(tag, dict)
+            or tag.get("tag") != tag_name
+            or target.get("type") != "commit"
+            or observed_target_sha != expected_target_sha
+        ):
+            return _unresolved(
+                ReasonCode.SEMANTIC_READBACK_UNVERIFIED.value,
+                "The annotated release tag does not resolve to the exact target commit recorded by the executor.",
+                {"readback_path": tag_path, "http_status": tag_status, "tag_object_sha": tag_object_sha},
+            )
+        tag_readback_path = tag_path
+    elif tag_object.get("type") == "commit":
+        observed_target_sha = tag_object_sha
+        tag_readback_path = ref_path
+        if observed_target_sha != expected_target_sha:
+            return _unresolved(
+                ReasonCode.SEMANTIC_READBACK_UNVERIFIED.value,
+                "The release tag ref does not resolve to the exact target commit recorded by the executor.",
+                {"readback_path": ref_path, "observed_target_sha": observed_target_sha},
+            )
+    else:
+        return _unresolved(ReasonCode.SEMANTIC_READBACK_UNVERIFIED.value, "The release tag ref points to an unsupported Git object type.")
+
+    return {
+        "status": "resolved",
+        "reason_code": ReasonCode.SEMANTIC_POSTCONDITION_VERIFIED.value,
+        "reason": "The release metadata and exact tag target match the immutable release-create request.",
+        "resolution": "release_created",
+        "close_reason": "completed",
+        "evidence": {
+            "readback_path": release_path,
+            "tag_readback_path": tag_readback_path,
+            "verified_fields": list(verified_fields) + ["target_sha"],
+            "release_id": release.get("id"),
+            "tag_name": tag_name,
+            "target_sha": expected_target_sha,
+            "tag_object_sha": tag_object_sha,
+        },
+        "retry_authorized": False,
+    }
+
+
 def diagnose_read_only(
     request: Any,
     record: dict[str, Any],
@@ -1048,7 +1167,19 @@ def diagnose_read_only(
         else:
             return _unresolved(reason_code, "Update-branch mutation evidence is neither an exact accepted HTTP 202 nor a proven GitHub 422 rejection.")
 
-    if operation == "rest.request":
+    if operation == "rest.releases.create":
+        if not (
+            isinstance(params.get("tag_name"), str) and params.get("tag_name")
+            and params.get("name") == params.get("tag_name")
+            and isinstance(params.get("body"), str)
+            and type(params.get("prerelease")) is bool
+            and type(params.get("draft", True)) is bool
+            and type(data.get("id")) is int and data["id"] > 0
+            and isinstance(data.get("target_sha"), str)
+            and re.fullmatch(r"[0-9a-f]{40}", data["target_sha"])
+        ):
+            return _unresolved(ReasonCode.SEMANTIC_READBACK_UNVERIFIED.value, "Release creation result lacks the exact tag and target identity.")
+    elif operation == "rest.request":
         method = str(params.get("method") or "").upper()
         path = str(params.get("path") or "")
         if not (method == "PUT" and path == "/immutable-releases" and params.get("body") is None):
@@ -1090,6 +1221,9 @@ def diagnose_read_only(
     status, metadata = read_public(repository, f"/repos/{owner}/{name}")
     if status != 200 or not isinstance(metadata, dict) or metadata.get("private") is not False:
         return _unresolved(reason_code, "Target visibility or repository metadata could not be verified as public; no target read was attempted.")
+
+    if operation == "rest.releases.create":
+        return _diagnose_release_create(repository, owner, name, params, data, read_public, reason_code)
 
     if operation == "rest.pull_requests.update_branch":
         return _verify_update_branch_postcondition(
