@@ -297,7 +297,7 @@ class ArtifactInventoryTests(unittest.TestCase):
         from gateway.api_executor import _release_workflow_artifact_inventory
         request = make_request(retry_of_issue_number=15167)
         predecessor = {"issue_number": 15167, "failed_run_id": 517, "workflow_id": 55,
-                       "tag_name": "v1.2.3", "target_sha": SHA, "workflow_path": request.params["workflow_path"]}
+                       "tag_name": "v1.2.3", "target_sha": SHA, "workflow_path": request.params["workflow_path"], "artifact_count": 0}
         for client in (
             RetryArtifactInventoryClient(extra_tag_push=True),
             RetryArtifactInventoryClient(unrelated_dispatch=True),
@@ -313,7 +313,7 @@ class ArtifactInventoryTests(unittest.TestCase):
         from gateway.api_executor import _release_workflow_artifact_inventory
         request = make_request(retry_of_issue_number=15167)
         predecessor = {"issue_number": 15167, "failed_run_id": 517, "workflow_id": 55,
-                       "tag_name": "v1.2.3", "target_sha": SHA, "workflow_path": request.params["workflow_path"]}
+                       "tag_name": "v1.2.3", "target_sha": SHA, "workflow_path": request.params["workflow_path"], "artifact_count": 0}
         client = RetryArtifactInventoryClient(predecessor_artifacts=True)
         with self.assertRaisesRegex(TaskError, "artifact inventory changed after reconciliation"):
             _release_workflow_artifact_inventory(
@@ -326,7 +326,7 @@ class ArtifactInventoryTests(unittest.TestCase):
         from gateway.api_executor import _release_workflow_artifact_inventory
         request = make_request(retry_of_issue_number=15167)
         predecessor = {"issue_number": 15167, "failed_run_id": 517, "workflow_id": 55,
-                       "tag_name": "v1.2.3", "target_sha": SHA, "workflow_path": request.params["workflow_path"]}
+                       "tag_name": "v1.2.3", "target_sha": SHA, "workflow_path": request.params["workflow_path"], "artifact_count": 0}
         client = RetryArtifactInventoryClient(ambiguous_dispatch=True)
         with patch("gateway.api_executor.time.sleep"):
             with self.assertRaisesRegex(TaskError, "no second dispatch"):
@@ -376,7 +376,7 @@ class ArtifactInventoryTests(unittest.TestCase):
                 if "/actions/workflows/55/runs?" in path:
                     return [{
                         "id": 123, "workflow_id": 55, "event": "workflow_dispatch",
-                        "status": "completed", "conclusion": "success",
+                        "ref": "refs/tags/v1.2.3", "status": "completed", "conclusion": "success",
                         "ref": "refs/tags/v1.2.3", "run_attempt": 1,
                         "head_branch": "v1.2.3", "head_sha": SHA,
                         "path": ".github/workflows/release-distribution.yml",
@@ -388,7 +388,7 @@ class ArtifactInventoryTests(unittest.TestCase):
                 if path.endswith("/actions/runs/123"):
                     return {
                         "id": 123, "workflow_id": 55, "event": "workflow_dispatch",
-                        "status": "completed", "conclusion": "success",
+                        "ref": "refs/tags/v1.2.3", "status": "completed", "conclusion": "success",
                         "head_branch": "v1.2.3", "head_sha": SHA,
                         "path": ".github/workflows/release-distribution.yml",
                         "display_title": "Release workflow / release-workflow-test-0001 / v1.2.3",
@@ -427,7 +427,7 @@ class ArtifactInventoryTests(unittest.TestCase):
                         return []
                     return [{
                         "id": 123, "workflow_id": 55, "event": "workflow_dispatch",
-                        "status": "completed", "conclusion": "success",
+                        "ref": "refs/tags/v1.2.3", "status": "completed", "conclusion": "success",
                         "head_branch": "v1.2.3", "head_sha": SHA,
                         "path": ".github/workflows/release-distribution.yml",
                         "display_title": "Release workflow / release-workflow-test-0001 / v1.2.3",
@@ -438,7 +438,7 @@ class ArtifactInventoryTests(unittest.TestCase):
                 if path.endswith("/actions/runs/123"):
                     return {
                         "id": 123, "workflow_id": 55, "event": "workflow_dispatch",
-                        "status": "completed", "conclusion": "success",
+                        "ref": "refs/tags/v1.2.3", "status": "completed", "conclusion": "success",
                         "head_branch": "v1.2.3", "head_sha": SHA,
                         "path": ".github/workflows/release-distribution.yml",
                         "display_title": "Release workflow / release-workflow-test-0001 / v1.2.3",
@@ -501,7 +501,7 @@ class ArtifactInventoryTests(unittest.TestCase):
                         return []
                     return [{
                         "id": 123, "workflow_id": 55, "event": "workflow_dispatch",
-                        "status": "completed", "conclusion": "success",
+                        "ref": "refs/tags/v1.2.3", "status": "completed", "conclusion": "success",
                         "head_branch": "v1.2.3", "head_sha": SHA,
                         "path": ".github/workflows/release-distribution.yml",
                         "display_title": "Release workflow / release-workflow-test-0001 / v1.2.3",
@@ -512,7 +512,7 @@ class ArtifactInventoryTests(unittest.TestCase):
                 if path.endswith("/actions/runs/123"):
                     return {
                         "id": 123, "workflow_id": 55, "event": "workflow_dispatch",
-                        "status": "completed", "conclusion": "success",
+                        "ref": "refs/tags/v1.2.3", "status": "completed", "conclusion": "success",
                         "head_branch": "v1.2.3", "head_sha": SHA,
                         "path": ".github/workflows/release-distribution.yml",
                         "display_title": "Release workflow / release-workflow-test-0001 / v1.2.3",
@@ -557,7 +557,7 @@ class ArtifactInventoryTests(unittest.TestCase):
                 if "/actions/workflows/55/runs?" in path:
                     return [{
                         "id": 123, "workflow_id": 55, "event": "workflow_dispatch",
-                        "status": "completed", "conclusion": "failure",
+                        "ref": "refs/tags/v1.2.3", "status": "completed", "conclusion": "failure",
                         "head_branch": "v1.2.3", "head_sha": SHA,
                         "path": ".github/workflows/release-distribution.yml",
                         "display_title": "Manual release / unrelated-request / v1.2.3",
