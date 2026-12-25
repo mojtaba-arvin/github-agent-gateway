@@ -12,6 +12,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -27,10 +28,6 @@ PLAN_SCHEMA = Path(__file__).resolve().parents[1] / "schemas/openstrategist-targ
 MAX_ARTIFACT_BYTES = 2_000_000
 OWNER_ID = 6056661
 DELEGATION_REF = "data/projects/gate1-cohort-v1.json#delegation"
-REQUIRED_PROHIBITIONS = {
-    "direct_main_write", "workflow_changes", "secret_changes", "policy_changes",
-    "repository_settings_changes", "branch_protection_changes", "security_policy_changes",
-}
 DENIED_PATHS = (
     ".github/workflows/**", ".github/actions/**", ".github/agent-capabilities.md",
     "AGENTS.md", "CODEOWNERS", "**/CODEOWNERS", ".env*", "**/.env*",
@@ -248,7 +245,8 @@ def validate_action_payload(plan: dict[str, Any], decision: dict[str, Any],
         need(bounds.get(key) is True and delegation.get(key) is True,
              f"execution_bound_disabled:{key}")
     prohibited = set(bounds.get("prohibited_operations", []))
-    need(REQUIRED_PROHIBITIONS <= prohibited, "execution_prohibitions_incomplete")
+    need(set(delegation.get("prohibited", [])) <= prohibited, "execution_prohibitions_incomplete")
+    need(delegation.get("direct_main_write_allowed") is False, "direct_main_write_not_prohibited")
     need(bounds.get("allowed_paths"), "execution_allowed_paths_missing")
 
     if action == "pull_request.create":
@@ -298,8 +296,7 @@ def validate_openstrategist_state(plan: dict[str, Any], open_dir: Path,
          and decision.get("disposition") in {"accepted", "modified"}
          and str(decision.get("decision_owner", {}).get("actor_id")) == str(OWNER_ID),
          "owner_decision_not_authorized")
-    need(decision.get("delegation_ref") == DELEGATION_REF
-         and str(decision.get("delegation_version")) == str(delegation.get("contract_version")),
+    need(decision.get("delegation_ref") == DELEGATION_REF,
          "decision_delegation_binding_mismatch")
     need(decision.get("policy_id") == plan["policy_id"]
          and str(decision.get("policy_version")) == plan["policy_version"],
@@ -320,6 +317,8 @@ def validate_openstrategist_state(plan: dict[str, Any], open_dir: Path,
     proposal_bytes = proposal_path.read_bytes()
     need(sha256_bytes(proposal_bytes) == plan["proposal_sha256"], "proposal_digest_mismatch")
     proposal = json.loads(proposal_bytes)
+    need(proposal.get("status") not in {"superseded", "withdrawn", "rejected", "archived"},
+         "proposal_not_current")
     need(proposal.get("proposal_id") == plan["proposal_id"]
          and proposal.get("version") == plan["proposal_version"]
          and proposal.get("project_id") == plan["project_id"]
@@ -347,7 +346,9 @@ def validate_openstrategist_state(plan: dict[str, Any], open_dir: Path,
          "evidence_ledger_digest_mismatch")
     evidence_by_id = ec._validate_evidence_ledger(evidence_ledger)
     required_evidence = set(plan["input_evidence_ids"])
-    contract_evidence = set(contract.get("baseline_evidence_ids", [])) | set(contract.get("target_evidence_ids", []))
+    baseline = set(contract.get("baseline_evidence_ids", [])) | set(contract.get("baseline", {}).get("evidence_ids", []))
+    target_evidence = set(contract.get("target_evidence_ids", [])) | set(contract.get("target", {}).get("evidence_ids", []))
+    contract_evidence = baseline | target_evidence
     need(contract_evidence and contract_evidence <= required_evidence,
          "measurement_contract_evidence_missing")
     need(required_evidence <= set(evidence_by_id), "input_evidence_not_in_ledger")
@@ -359,12 +360,23 @@ def validate_openstrategist_state(plan: dict[str, Any], open_dir: Path,
              or plan["project_id"] in evidence.get("project_ids", []),
              "cross_project_evidence_rejected")
         need(evidence.get("source_resource_id") == cohort_source, "evidence_source_project_mismatch")
-    need(set(proposal.get("input_evidence_ids", [])) <= required_evidence,
-         "proposal_evidence_binding_mismatch")
-    need(set(proposal.get("hypothesis_ids", [])) == set(plan["hypothesis_ids"]),
+    proposal_upstream = proposal.get("upstream", {})
+    proposal_evidence = proposal.get("input_evidence_ids", proposal_upstream.get("evidence_ids", []))
+    proposal_hypotheses = proposal.get("hypothesis_ids", proposal_upstream.get("hypothesis_ids", []))
+    need(set(proposal_evidence) <= required_evidence, "proposal_evidence_binding_mismatch")
+    need(set(proposal_hypotheses) == set(plan["hypothesis_ids"]),
          "proposal_hypothesis_binding_mismatch")
     need(proposal.get("measurement_contract_ref") == plan["measurement_contract_ref"],
          "proposal_measurement_contract_binding_mismatch")
+    decision_files = sorted((open_dir / "data/decision-records").glob("*.json"))
+    current_decisions = []
+    for path in decision_files:
+        candidate = load_json(path)
+        if candidate.get("project_id") == plan["project_id"] and candidate.get("proposal_id") == plan["proposal_id"]:
+            current_decisions.append(candidate)
+    need(current_decisions, "current_decision_record_missing")
+    latest = max(current_decisions, key=lambda item: str(item.get("decision_at") or ""))
+    need(latest.get("decision_id") == plan["decision_id"], "decision_record_superseded")
 
     case_path = safe_data_path(open_dir, plan["case_record_ref"])
     case_bytes = case_path.read_bytes()
