@@ -1083,8 +1083,14 @@ def parse_request(body: str) -> GatewayRequest:
                     raise TaskError("Template Update Preview accepts only its contract fields and optional existing_pr binding")
             else:
                 required = {"contract_version", "operation", "source_commit", "destination_base_sha", "plan_digest", "idempotency_key"}
-                if set(params) not in (required, required | {"existing_pr"}):
-                    raise TaskError("Template Update Apply requires the exact Preview base SHA, plan digest, idempotency key, and optional existing_pr binding")
+                allowed = {frozenset(required), frozenset(required | {"existing_pr"}),
+                           frozenset(required | {"retry_of_issue_number"}),
+                           frozenset(required | {"existing_pr", "retry_of_issue_number"})}
+                if frozenset(params) not in allowed:
+                    raise TaskError("Template Update Apply requires the exact Preview base SHA, plan digest, idempotency key, and optional existing_pr or retry predecessor binding")
+                retry_of_issue_number = params.get("retry_of_issue_number")
+                if retry_of_issue_number is not None and (type(retry_of_issue_number) is not int or retry_of_issue_number <= 0):
+                    raise TaskError("retry_of_issue_number must be a positive predecessor Issue number")
                 if not isinstance(params.get("destination_base_sha"), str) or not re.fullmatch(r"[0-9a-f]{40}", params["destination_base_sha"]):
                     raise TaskError("destination_base_sha must be a full lowercase 40-character SHA")
                 if not isinstance(params.get("plan_digest"), str) or not re.fullmatch(r"[0-9a-f]{64}", params["plan_digest"]):
@@ -1321,7 +1327,7 @@ def parse_request(body: str) -> GatewayRequest:
             spec = Operation(
                 "GH-021", apply_permissions,
                 frozenset({"contract_version", "operation", "source_commit", "destination_base_sha", "plan_digest", "idempotency_key"}),
-                optional=frozenset({"existing_pr"}), high_risk=True,
+                optional=frozenset({"existing_pr", "retry_of_issue_number"}), high_risk=True,
             )
         elif mode == "preview":
             spec = Operation("GH-021", {"contents":"read","issues":"read","pull_requests":"read"}, frozenset({"contract_version","operation","source_commit","profile"}))
