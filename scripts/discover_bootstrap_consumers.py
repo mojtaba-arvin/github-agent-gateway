@@ -35,11 +35,19 @@ DEFAULT_UPDATE_POLICY = {
     "require_required_checks": True,
     "require_exact_preview_apply_binding": True,
 }
+LEGACY_DEFAULT_UPDATE_POLICY = {
+    **DEFAULT_UPDATE_POLICY,
+    "auto_merge": "never",
+}
 
 
-def update_policy(manifest: dict[str, Any]) -> dict[str, Any] | None:
-    """Return a validated destination policy; old schema-v2 manifests use safe defaults."""
-    value = manifest.get("update_policy", DEFAULT_UPDATE_POLICY)
+def update_policy(
+    manifest: dict[str, Any],
+    *,
+    default: dict[str, Any] = DEFAULT_UPDATE_POLICY,
+) -> dict[str, Any] | None:
+    """Return a validated destination policy; defaults are version-specific and fail closed."""
+    value = manifest.get("update_policy", default)
     if not isinstance(value, dict) or set(value) != set(DEFAULT_UPDATE_POLICY):
         return None
     if (value.get("contract_version") != 1
@@ -191,6 +199,9 @@ def classify_manifest(
     if declared_branch is not None and declared_branch != default_branch:
         return None
     if schema_version == 1:
+        policy = update_policy(manifest, default=LEGACY_DEFAULT_UPDATE_POLICY)
+        if policy is None:
+            return None
         return {
             "repository": repository,
             "owner": owner,
@@ -200,6 +211,7 @@ def classify_manifest(
             "repository_id": repository_id,
             "bootstrap_version": None,
             "bootstrap_commit": None,
+            "update_policy": policy,
             "migration_required": True,
         }
     gateway = manifest.get("gateway")

@@ -172,3 +172,13 @@ The Gateway Issue Inbox is not a native ChatGPT tool or MCP endpoint. ChatGPT us
 - Scheduled consumer-rollout executions are Preview-only and must never call Apply, auto-merge, close tracking Issues, or request branch cleanup.
 - Manual workflow dispatch defaults to Preview. Apply is allowed only for `workflow_dispatch` with `mode=apply` and `apply_scope_confirmed=true`.
 - The rollout script enforces the event/mode contract independently before inventory or target-repository operations.
+
+## Bootstrap consumer rollout scope boundary
+
+- The automatic consumer-rollout workflow is manual-only; it has no scheduled trigger.
+- The workflow job is skipped unless `scope_expanded=true` is explicitly supplied.
+- Manual runs default to `mode=preview`; Preview must not Apply, auto-merge, close tracking Issues, or request branch cleanup.
+- Consumer Apply requires both `mode=apply` and `apply_scope_confirmed=true`.
+- The rollout script independently enforces the workflow-dispatch and scope-confirmation contract before reading installation inventory or calling target repositories.
+- Schema-v2 manifests without `update_policy` retain the documented safe default. Legacy schema-v1 adoption defaults to `auto_merge=never`; a valid explicit destination policy is respected. Malformed policy records are excluded from lifecycle processing.
+- Do not enable consumer scope or dispatch Apply while the active task scope is limited to Gateway and Bootstrap.

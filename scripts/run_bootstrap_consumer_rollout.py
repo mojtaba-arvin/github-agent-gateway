@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT))
 
-from discover_bootstrap_consumers import DEFAULT_UPDATE_POLICY, GitHub as InventoryGitHub, discover
+from discover_bootstrap_consumers import DEFAULT_UPDATE_POLICY, LEGACY_DEFAULT_UPDATE_POLICY, GitHub as InventoryGitHub, discover
 from classify_bootstrap_release_impact import classify_latest
 from reconcile_bootstrap_compatibility import GitHub as ReleaseGitHub, ReconcileError
 from gateway.api_contract import (
@@ -47,19 +47,15 @@ class RolloutError(RuntimeError):
 
 
 def _rollout_execution_mode(environment: dict[str, str]) -> str:
-    """Scheduled runs are read-only; Apply requires a manual, explicit confirmation."""
-    event = environment.get("GITHUB_EVENT_NAME", "")
-    if event not in {"schedule", "workflow_dispatch"}:
-        raise RolloutError("CONSUMER_ROLLOUT_EVENT_NOT_ALLOWED")
+    """Require explicit scope expansion; apply additionally requires mutation confirmation."""
+    if (environment.get("GITHUB_EVENT_NAME") != "workflow_dispatch"
+            or environment.get("BOOTSTRAP_ROLLOUT_SCOPE_EXPANDED", "false").strip().lower() != "true"):
+        raise RolloutError("CONSUMER_ROLLOUT_SCOPE_NOT_EXPANDED")
     mode = environment.get("BOOTSTRAP_ROLLOUT_MODE", "preview").strip().lower()
     if mode not in {"preview", "apply"}:
         raise RolloutError("CONSUMER_ROLLOUT_MODE_INVALID")
-    if event == "schedule" and mode != "preview":
-        raise RolloutError("SCHEDULED_CONSUMER_APPLY_FORBIDDEN")
-    if mode == "apply" and (
-        event != "workflow_dispatch"
-        or environment.get("BOOTSTRAP_ROLLOUT_APPLY_SCOPE_CONFIRMED", "false").strip().lower() != "true"
-    ):
+    if (mode == "apply"
+            and environment.get("BOOTSTRAP_ROLLOUT_APPLY_SCOPE_CONFIRMED", "false").strip().lower() != "true"):
         raise RolloutError("CONSUMER_APPLY_SCOPE_NOT_CONFIRMED")
     return mode
 
@@ -708,6 +704,7 @@ def run() -> int:
                         lifecycle_payload,
                         target_token=write_token,
                         source_commit=BOOTSTRAP_SOURCE_COMMIT,
+                        update_policy=consumer.get("update_policy") or LEGACY_DEFAULT_UPDATE_POLICY,
                     )
                     if lifecycle["outcome"] == "merged":
                         counts["legacy_merged"] += 1
@@ -880,6 +877,7 @@ def run() -> int:
         _write_summary(counts, str(classification.get("classification")), str(version))
         print(json.dumps({
             "mode": rollout_mode,
+            "scope_expanded": True,
             "rollout": counts,
             "diagnostics": diagnostics,
             "classification": classification.get("classification"),

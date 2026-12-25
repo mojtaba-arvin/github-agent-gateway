@@ -318,45 +318,48 @@ class BootstrapConsumerRolloutTests(unittest.TestCase):
         self.assertEqual(rollout._apply_result_disposition(partial), "failed")
         self.assertEqual(rollout._apply_result_disposition(unverified), "failed")
 
-    def test_scheduled_rollout_is_preview_only_and_keeps_target_identities_out_of_logs(self):
+    def test_consumer_rollout_is_manual_and_scope_gated(self):
         workflow = (rollout.ROOT / ".github/workflows/bootstrap-consumer-rollout.yml").read_text(encoding="utf-8")
-        self.assertIn('cron: "*/15 * * * *"', workflow)
+        self.assertNotIn('cron: "*/15 * * * *"', workflow)
+        self.assertIn("workflow_dispatch:", workflow)
+        self.assertIn("scope_expanded:", workflow)
+        self.assertIn("if: inputs.scope_expanded == true", workflow)
+        self.assertIn("BOOTSTRAP_ROLLOUT_SCOPE_EXPANDED", workflow)
+        self.assertIn("BOOTSTRAP_ROLLOUT_MODE", workflow)
+        self.assertIn("BOOTSTRAP_ROLLOUT_APPLY_SCOPE_CONFIRMED", workflow)
         self.assertIn("cancel-in-progress: false", workflow)
         self.assertIn("scripts/run_bootstrap_consumer_rollout.py", workflow)
-        self.assertIn("steps.source-pin.outputs.ready == 'true'", workflow)
-        self.assertIn("bootstrap-legacy-source", workflow)
-        self.assertIn("BOOTSTRAP_LEGACY_SOURCE_ROOT", workflow)
-        self.assertIn("BOOTSTRAP_TEMPLATE_SOURCE_READY", workflow)
-        self.assertIn("BOOTSTRAP_ROLLOUT_MODE:", workflow)
-        self.assertIn("github.event_name == 'schedule' && 'preview'", workflow)
-        self.assertIn("BOOTSTRAP_ROLLOUT_APPLY_SCOPE_CONFIRMED", workflow)
-        self.assertIn("mode:", workflow)
-        self.assertIn("apply_scope_confirmed:", workflow)
-        self.assertIn("continue-on-error: true", workflow)
-        self.assertIn("permission-contents: read", workflow)
-        self.assertNotIn("permission-contents: write", workflow)
         runner = (rollout.ROOT / "scripts/run_bootstrap_consumer_rollout.py").read_text(encoding="utf-8")
         self.assertIn('{"repository_ids": [repository_id], "permissions": permissions}', runner)
-        self.assertIn("SCHEDULED_CONSUMER_APPLY_FORBIDDEN", runner)
+        self.assertIn("CONSUMER_ROLLOUT_SCOPE_NOT_EXPANDED", runner)
         self.assertIn('if rollout_mode == "preview":', runner)
+        self.assertIn('update_policy=consumer.get("update_policy") or LEGACY_DEFAULT_UPDATE_POLICY', runner)
         self.assertIn("Never log repository names", runner)
 
-    def test_scheduled_runs_cannot_apply_and_manual_apply_requires_confirmation(self):
-        self.assertEqual(rollout._rollout_execution_mode({"GITHUB_EVENT_NAME": "schedule"}), "preview")
-        with self.assertRaisesRegex(rollout.RolloutError, "SCHEDULED_CONSUMER_APPLY_FORBIDDEN"):
+    def test_rollout_mode_requires_explicit_scope_and_apply_confirmation(self):
+        with self.assertRaisesRegex(rollout.RolloutError, "CONSUMER_ROLLOUT_SCOPE_NOT_EXPANDED"):
             rollout._rollout_execution_mode({
                 "GITHUB_EVENT_NAME": "schedule",
-                "BOOTSTRAP_ROLLOUT_MODE": "apply",
-                "BOOTSTRAP_ROLLOUT_APPLY_SCOPE_CONFIRMED": "true",
+                "BOOTSTRAP_ROLLOUT_SCOPE_EXPANDED": "true",
             })
-        self.assertEqual(rollout._rollout_execution_mode({"GITHUB_EVENT_NAME": "workflow_dispatch"}), "preview")
+        with self.assertRaisesRegex(rollout.RolloutError, "CONSUMER_ROLLOUT_SCOPE_NOT_EXPANDED"):
+            rollout._rollout_execution_mode({
+                "GITHUB_EVENT_NAME": "workflow_dispatch",
+                "BOOTSTRAP_ROLLOUT_SCOPE_EXPANDED": "false",
+            })
+        self.assertEqual(rollout._rollout_execution_mode({
+            "GITHUB_EVENT_NAME": "workflow_dispatch",
+            "BOOTSTRAP_ROLLOUT_SCOPE_EXPANDED": "true",
+        }), "preview")
         with self.assertRaisesRegex(rollout.RolloutError, "CONSUMER_APPLY_SCOPE_NOT_CONFIRMED"):
             rollout._rollout_execution_mode({
                 "GITHUB_EVENT_NAME": "workflow_dispatch",
+                "BOOTSTRAP_ROLLOUT_SCOPE_EXPANDED": "true",
                 "BOOTSTRAP_ROLLOUT_MODE": "apply",
             })
         self.assertEqual(rollout._rollout_execution_mode({
             "GITHUB_EVENT_NAME": "workflow_dispatch",
+            "BOOTSTRAP_ROLLOUT_SCOPE_EXPANDED": "true",
             "BOOTSTRAP_ROLLOUT_MODE": "apply",
             "BOOTSTRAP_ROLLOUT_APPLY_SCOPE_CONFIRMED": "true",
         }), "apply")
