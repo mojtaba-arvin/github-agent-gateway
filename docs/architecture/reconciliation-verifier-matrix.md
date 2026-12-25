@@ -21,7 +21,7 @@ Reconciliation is a separate, bounded, read-only process. It may inspect public 
 
 The verifier for `rest.releases.create` requires the executor result to preserve the exact peeled target commit SHA. A matching release name alone is not sufficient.
 
-A missing executor `run_id` is not treated as proof that no target dispatch occurred. The verifier resolves the target workflow metadata, paginates its public workflow-dispatch inventory up to 1,000 runs, and requires complete stable pagination. Exactly one request-ID match must also match workflow ID/path, event, and ref; zero matches resolve only after the consistency window; duplicates, mismatches, permission errors, and incomplete inventories remain unresolved.
+A missing executor `run_id` is not treated as proof that no target dispatch occurred. The verifier resolves the target workflow metadata, paginates its public workflow-dispatch inventory up to 1,000 runs, and requires complete pagination with a stable first-page re-read. Exactly one request-ID match must also match workflow ID/path, event, and ref; zero matches resolve only after the consistency window; duplicates, mismatches, permission errors, and incomplete inventories remain unresolved.
 
 ## Fail-closed operations without a registered verifier
 
