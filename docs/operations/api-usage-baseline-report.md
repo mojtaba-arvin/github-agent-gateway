@@ -477,6 +477,19 @@ At observer time (09:56:56Z), fresh installation snapshots reported GraphQL Poin
 
 The artifact explicitly reports `policy_configured=false` and `shadow_decisions_enabled=false`. These measurements improve operation-cost coverage but do not authorize a production admission policy or any global in-flight/reservation values.
 
+### Five-iteration same-cohort comment-read benchmark
+
+The read-only queue comment benchmark completed successfully on main:
+
+- Workflow run: [#49212604931](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/49212604931), completed 2026-12-14.
+- Cohort: 56 closed historical Gateway request Issues; iterations: 5.
+- Parity mismatches: 0; GraphQL errors: 0; rate-limit responses: 0.
+- Comment-read request reduction: 78.57% for bounded GraphQL batching versus REST comment pagination on the same cohort.
+- Artifact: `gateway-queue-comment-benchmark-49212604931` (702 bytes; SHA-256 `3fc0a305f402714b1847e970bd993d0b98e38dee0330eb9cb8fdece74f0188a4`).
+- Diagnostics contain comment IDs and hashes only; comment bodies are not emitted.
+
+This provides the five-iteration before/after API-demand comparison for the queue comment polling path. It does not substitute for direct Preview-wake queue-age or continuation-delay measurements; keep those populations separate.
+
 ### Ten queue-discover/continuation observations (not direct Preview wake samples)
 
 Ten queue workflow runs (n=10) were captured. Their run names show one request-originated run (`gateway-20261224-capacity-upload-07`, Issue #14571) and nine `queue-drain-<run-id>` continuation runs. All ten discover jobs succeeded. This is a valid queue-discover runner-wait/execution population, but it is **not** ten distinct direct Preview wake executions or ten safe probe Issues.
