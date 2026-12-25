@@ -5,6 +5,7 @@ import hashlib
 import json
 import re
 import urllib.parse
+from datetime import datetime, timezone, timedelta
 from enum import Enum
 from typing import Any, Callable
 
@@ -893,6 +894,204 @@ def _diagnose_release_create(
     }
 
 
+def _diagnose_workflow_dispatch_without_run_id(
+    request: Any,
+    record: dict[str, Any],
+    payload: dict[str, Any],
+    data: dict[str, Any],
+    read_public: Callable[[str, str], tuple[int | None, Any]],
+    repository: str,
+    owner: str,
+    name: str,
+    request_id: str,
+    params: dict[str, Any],
+) -> dict[str, Any]:
+    """Correlate a dispatch without an executor run ID using a complete bounded inventory."""
+    workflow = params.get("workflow")
+    target_ref = params.get("ref")
+    request_id_input = params.get("request_id_input")
+    inputs = params.get("inputs")
+    if not (
+        isinstance(workflow, str) and workflow
+        and isinstance(target_ref, str) and target_ref
+        and isinstance(request_id_input, str) and request_id_input
+        and isinstance(inputs, dict)
+        and payload.get("request_id") == request_id
+        and payload.get("repository") == repository
+        and payload.get("operation") == "workflow.dispatch"
+        and data.get("request_id", request_id) == request_id
+    ):
+        return _unresolved(
+            ReasonCode.UNMATCHED_WORKFLOW_DISPATCH.value,
+            "Dispatch result lacks the immutable request identity and workflow/ref/input contract needed for inventory reconciliation.",
+        )
+
+    workflow_path = workflow if workflow.startswith(".github/workflows/") else f".github/workflows/{workflow}"
+    if not workflow_path.endswith((".yml", ".yaml")) or ".." in workflow_path.split("/"):
+        return _unresolved(ReasonCode.UNMATCHED_WORKFLOW_DISPATCH.value, "Dispatch request contains an invalid workflow path.")
+
+    workflow_status, workflow_metadata = read_public(
+        repository,
+        f"/repos/{owner}/{name}/actions/workflows/{urllib.parse.quote(workflow, safe='/')}",
+    )
+    if (
+        workflow_status != 200
+        or not isinstance(workflow_metadata, dict)
+        or type(workflow_metadata.get("id")) is not int
+        or workflow_metadata.get("path") != workflow_path
+    ):
+        return _unresolved(
+            ReasonCode.UNMATCHED_WORKFLOW_DISPATCH.value,
+            "The exact target workflow metadata could not be verified; dispatch inventory is incomplete.",
+            {"exact_run_inventory": {"workflow_http_status": workflow_status, "workflow_path": workflow_path}},
+        )
+
+    workflow_id = workflow_metadata["id"]
+    inventory: list[dict[str, Any]] = []
+    total_count: int | None = None
+    page_size = 100
+    max_pages = 10
+    for page in range(1, max_pages + 1):
+        query = urllib.parse.urlencode({"event": "workflow_dispatch", "per_page": page_size, "page": page})
+        path = f"/repos/{owner}/{name}/actions/workflows/{workflow_id}/runs?{query}"
+        status, response = read_public(repository, path)
+        if (
+            status != 200 or not isinstance(response, dict)
+            or type(response.get("total_count")) is not int
+            or not isinstance(response.get("workflow_runs"), list)
+        ):
+            return _unresolved(
+                ReasonCode.UNMATCHED_WORKFLOW_DISPATCH.value,
+                "The target workflow-run inventory could not be read completely; no absence or success is inferred.",
+                {"exact_run_inventory": {"workflow_id": workflow_id, "page": page, "http_status": status}},
+            )
+        page_total = response["total_count"]
+        if total_count is None:
+            total_count = page_total
+            if total_count > page_size * max_pages:
+                return _unresolved(
+                    ReasonCode.UNMATCHED_WORKFLOW_DISPATCH.value,
+                    "The target workflow-run inventory exceeds the bounded 1,000-run verification limit.",
+                    {"exact_run_inventory": {"workflow_id": workflow_id, "total_count": total_count, "complete": False}},
+                )
+        elif page_total != total_count:
+            return _unresolved(
+                ReasonCode.UNMATCHED_WORKFLOW_DISPATCH.value,
+                "The target workflow-run inventory changed during pagination; completeness cannot be proven.",
+                {"exact_run_inventory": {"workflow_id": workflow_id, "complete": False}},
+            )
+        page_runs = response["workflow_runs"]
+        if any(not isinstance(item, dict) for item in page_runs):
+            return _unresolved(
+                ReasonCode.UNMATCHED_WORKFLOW_DISPATCH.value,
+                "The target workflow-run inventory contains malformed entries.",
+                {"exact_run_inventory": {"workflow_id": workflow_id, "complete": False}},
+            )
+        inventory.extend(page_runs)
+        if len(inventory) >= total_count:
+            break
+        if not page_runs:
+            return _unresolved(
+                ReasonCode.UNMATCHED_WORKFLOW_DISPATCH.value,
+                "The target workflow-run inventory ended before its reported total count.",
+                {"exact_run_inventory": {"workflow_id": workflow_id, "observed_count": len(inventory), "total_count": total_count, "complete": False}},
+            )
+    if total_count is None or len(inventory) != total_count:
+        return _unresolved(
+            ReasonCode.UNMATCHED_WORKFLOW_DISPATCH.value,
+            "The target workflow-run inventory is incomplete after the bounded pagination window.",
+            {"exact_run_inventory": {"workflow_id": workflow_id, "observed_count": len(inventory), "total_count": total_count, "complete": False}},
+        )
+
+    matching = [
+        run for run in inventory
+        if request_id in str(run.get("name") or run.get("display_title") or "")
+    ]
+    if len(matching) > 1:
+        return _unresolved(
+            ReasonCode.UNMATCHED_WORKFLOW_DISPATCH.value,
+            "Multiple target workflow runs contain the immutable request ID; duplicate dispatch cannot be resolved automatically.",
+            {"exact_run_inventory": {"workflow_id": workflow_id, "matching_run_ids": [run.get("id") for run in matching], "total_count": total_count, "complete": True}},
+        )
+    if len(matching) == 1:
+        run = matching[0]
+        observed_name = str(run.get("name") or run.get("display_title") or "")
+        if not (
+            type(run.get("id")) is int and run.get("id") > 0
+            and run.get("workflow_id") == workflow_id
+            and run.get("path") == workflow_path
+            and run.get("event") == "workflow_dispatch"
+            and run.get("head_branch") == target_ref
+            and request_id in observed_name
+        ):
+            return _unresolved(
+                ReasonCode.UNMATCHED_WORKFLOW_DISPATCH.value,
+                "A request-correlated run exists but its workflow, event, or target ref does not match the immutable request.",
+                {"exact_run_inventory": {
+                    "run_id": run.get("id"), "workflow_id": run.get("workflow_id"),
+                    "workflow_path": run.get("path"), "event": run.get("event"),
+                    "head_branch": run.get("head_branch"), "name": observed_name[:300],
+                    "total_count": total_count, "complete": True,
+                }},
+            )
+        run_id = run["id"]
+        return {
+            "status": "resolved",
+            "reason_code": ReasonCode.DISPATCH_CONFIRMED.value,
+            "reason": "A complete target workflow inventory contains exactly one run correlated to the immutable request ID, workflow, event, and ref.",
+            "resolution": "dispatch_confirmed",
+            "close_reason": "completed",
+            "evidence": {
+                "run_id": run_id,
+                "run_url": f"https://github.com/{repository}/actions/runs/{run_id}",
+                "workflow_id": workflow_id,
+                "workflow_path": workflow_path,
+                "request_id": request_id,
+                "event": run.get("event"),
+                "head_branch": run.get("head_branch"),
+                "status": run.get("status"),
+                "conclusion": run.get("conclusion"),
+                "exact_run_inventory": f"complete:{total_count}:match:{run_id}",
+            },
+            "retry_authorized": False,
+        }
+
+    terminal_at = record.get("terminal_at")
+    try:
+        terminal_time = datetime.fromisoformat(str(terminal_at).replace("Z", "+00:00"))
+        if terminal_time.tzinfo is None:
+            terminal_time = terminal_time.replace(tzinfo=timezone.utc)
+    except (TypeError, ValueError):
+        return _unresolved(
+            ReasonCode.UNMATCHED_WORKFLOW_DISPATCH.value,
+            "No matching run was found, but the terminal timestamp is missing or invalid; eventual consistency cannot be excluded.",
+            {"exact_run_inventory": {"workflow_id": workflow_id, "total_count": total_count, "complete": True, "matching_runs": 0}},
+        )
+    if datetime.now(timezone.utc) - terminal_time < timedelta(minutes=10):
+        return _unresolved(
+            ReasonCode.UNMATCHED_WORKFLOW_DISPATCH.value,
+            "No matching run is currently visible, but the terminal result is within the ten-minute workflow inventory consistency window.",
+            {"exact_run_inventory": {"workflow_id": workflow_id, "total_count": total_count, "complete": True, "matching_runs": 0, "consistency_window_elapsed": False}},
+        )
+    return {
+        "status": "resolved",
+        "reason_code": ReasonCode.NO_REACHABLE_CHANGE.value,
+        "reason": "A complete bounded inventory of the exact target workflow contains no run carrying this request ID after the consistency window; no target workflow dispatch occurred.",
+        "resolution": "no_target_mutation",
+        "close_reason": "not_planned",
+        "evidence": {
+            "read_only_observation": f"workflow_id={workflow_id}; workflow_path={workflow_path}; target_ref={target_ref}; event=workflow_dispatch; complete_inventory_count={total_count}; request_id_matches=0; consistency_window_elapsed=true",
+            "exact_run_inventory": f"complete:{total_count}:no-match:{request_id}",
+            "workflow_id": workflow_id,
+            "workflow_path": workflow_path,
+            "target_ref": target_ref,
+            "inventory_count": total_count,
+            "matching_run_count": 0,
+        },
+        "retry_authorized": False,
+    }
+
+
 def diagnose_read_only(
     request: Any,
     record: dict[str, Any],
@@ -1101,6 +1300,16 @@ def diagnose_read_only(
         workflow_path = data.get("workflow_path")
         target_ref = data.get("target_ref")
         run_url = data.get("run_url")
+        if run_id is None:
+            if (
+                payload.get("request_id") != request_id
+                or payload.get("repository") != repository
+                or payload.get("operation") != "workflow.dispatch"
+            ):
+                return _unresolved(reason_code, "Dispatch result does not match the immutable request identity.")
+            return _diagnose_workflow_dispatch_without_run_id(
+                request, record, payload, data, read_public, repository, owner, name, request_id, params,
+            )
         if (
             type(run_id) is not int or run_id <= 0
             or type(workflow_id) is not int or workflow_id <= 0
