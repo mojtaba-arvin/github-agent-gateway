@@ -100,7 +100,7 @@ class BootstrapConsumerRolloutTests(unittest.TestCase):
         issue = {
             "number": 123,
             "user": {"id": 6056661, "login": "mojtaba-arvin"},
-            "body": "gateway-request:v1\\n" + json.dumps(payload),
+            "body": "gateway-request:v1\n" + json.dumps(payload),
         }
         with patch.object(rollout, "_api_request", return_value=issue) as api:
             with patch.object(
@@ -135,7 +135,7 @@ class BootstrapConsumerRolloutTests(unittest.TestCase):
         issue = {
             "number": 123,
             "user": {"id": 1234, "login": "untrusted-user"},
-            "body": "gateway-request:v1\\n" + json.dumps(payload),
+            "body": "gateway-request:v1\n" + json.dumps(payload),
         }
         with patch.object(rollout, "_api_request", return_value=issue):
             with self.assertRaisesRegex(rollout.RolloutError, "GATEWAY_REQUESTER_AUTHOR_MISMATCH"):
