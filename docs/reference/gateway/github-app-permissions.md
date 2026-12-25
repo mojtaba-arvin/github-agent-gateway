@@ -187,3 +187,8 @@ Official API references: [Get a repository variable](https://docs.github.com/en/
 ## Repository Actions execution policies
 
 GitHub currently requires `administration:write` for repository Actions policy list/get as well as create/update. These GET requests are read-only, but the API does not expose an Administration:read permission for these routes. The Gateway therefore uses a repository-scoped installation token with the minimum permission GitHub supports, and it always includes inherited policies in the inventory so organization/enterprise ownership is visible. See the [GitHub REST Actions policies documentation](https://docs.github.com/en/rest/actions/policies).
+
+
+## GH-027 repository merge-method settings
+
+`rest.repository.merge_settings.update` requires `administration:write` on the exact target repository. It accepts only `allow_merge_commit`, `allow_rebase_merge`, `allow_squash_merge`, and `delete_branch_on_merge`; each supplied field must be a strict boolean and at least one field is required. Omitted settings are preserved. The operation reads the exact repository before mutation and independently verifies every requested field afterward. It does not modify `allow_auto_merge`, which remains isolated to GH-024. App-backed live acceptance is pending.

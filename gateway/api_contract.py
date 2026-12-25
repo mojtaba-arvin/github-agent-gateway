@@ -297,6 +297,7 @@ OPERATIONS: dict[str, Operation] = {
     "rest.repository.metadata.get": Operation("GH-012", {"metadata":"read"}, frozenset()),
     "rest.repository.metadata.update": Operation("GH-012", {"administration":"write"}, frozenset(), frozenset({"description","topics","is_template","homepage"}), high_risk=True),
     "rest.repository.auto_merge.update": Operation("GH-024", {"administration":"write"}, frozenset({"allow_auto_merge"}), frozenset({"delete_branch_on_merge"}), high_risk=True),
+    "rest.repository.merge_settings.update": Operation("GH-027", {"administration":"write"}, frozenset(), frozenset({"allow_merge_commit","allow_rebase_merge","allow_squash_merge","delete_branch_on_merge"}), high_risk=True),
     "rest.repository.default_branch.update": Operation("GH-026", {"administration":"write"}, frozenset({"expected_current_default_branch","default_branch","expected_target_sha"}), high_risk=True),
     "repository.process_pause.get": Operation("GH-025", {"actions_variables":"read"}, frozenset()),
     "repository.process_pause.set": Operation("GH-025", {"actions_variables":"write"}, frozenset({"value"}), high_risk=True),
@@ -749,6 +750,7 @@ CAPABILITY_TRANSPORTS = {
     "GH-024": ("rest.repository.auto_merge.update",),
     "GH-025": ("repository.process_pause.get", "repository.process_pause.set"),
     "GH-026": ("rest.repository.default_branch.update",),
+    "GH-027": ("rest.repository.merge_settings.update",),
 }
 
 @dataclass(frozen=True)
@@ -965,6 +967,13 @@ def parse_request(body: str) -> GatewayRequest:
             raise TaskError("allow_auto_merge must be a boolean")
         if "delete_branch_on_merge" in params and type(params.get("delete_branch_on_merge")) is not bool:
             raise TaskError("delete_branch_on_merge must be a boolean")
+    if operation == "rest.repository.merge_settings.update":
+        allowed_merge_settings = {"allow_merge_commit","allow_rebase_merge","allow_squash_merge","delete_branch_on_merge"}
+        if not params or not set(params).issubset(allowed_merge_settings):
+            raise TaskError("merge settings update requires at least one allowlisted setting")
+        for field, value in params.items():
+            if type(value) is not bool:
+                raise TaskError(f"{field} must be a boolean")
     if operation == "rest.repository.default_branch.update":
         for field in ("expected_current_default_branch", "default_branch"):
             branch = params.get(field)

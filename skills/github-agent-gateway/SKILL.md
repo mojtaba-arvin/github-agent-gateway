@@ -465,3 +465,12 @@ Always inspect the full policy inventory with inherited policies included. If an
 For updates, compute `expected_policy_sha256` from the exact policy read-back. The executor re-reads the policy and inventory, rejects stale digests and overlapping policies, and requires the new body to preserve the existing name, enforcement, conditions, and every existing rule. Only additive rule changes are allowed. Caller-controlled query parameters are rejected so inherited policies cannot be hidden with `has_parents=false`.
 
 After create/update, independently read the policy back and verify the exact requested name, enforcement, conditions, and rules. A successful HTTP response alone is not acceptance. For the narrow remediation described in the linked issue, allow only the explicitly reviewed PR event and actor ID, and scope the policy to the exact required workflow files; do not broaden to all workflows or events.
+
+
+## Repository merge-method settings (GH-027)
+
+Use `rest.repository.merge_settings.update` only for the repository's merge-method booleans: `allow_merge_commit`, `allow_rebase_merge`, `allow_squash_merge`, and `delete_branch_on_merge`. This operation is separate from GH-024; it must never accept or modify `allow_auto_merge`.
+
+Require explicit administrator authorization for the exact target and requested fields, a current GH-022 qualification for that repository with `administration:write`, and a consumer Skill pin that documents GH-027. Supply at least one allowlisted field and strict JSON booleans only. Unknown keys, empty requests, and non-boolean values are rejected. The executor reads the exact target repository, records prior values, patches only supplied fields that differ, preserves all omitted fields, and independently reads back every requested value. `allow_update_branch` is intentionally unsupported until its repository PATCH contract is confirmed.
+
+A successful result must be terminal `gateway-result:v1` for the exact request ID and target, with `status=ok`, operation `rest.repository.merge_settings.update`, and `data.verified=true`. Independently verify the exact target's requested settings before recording live acceptance. Code and unit tests alone do not constitute App-backed live acceptance.
