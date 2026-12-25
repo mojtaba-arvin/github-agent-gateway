@@ -97,7 +97,7 @@ class DuplicateValidationMetricsTests(unittest.TestCase):
             self.assertIn("comments(last:50)", step)
 
 
-    def test_workflow_dispatch_idempotency_search_uses_exact_key(self):
+    def test_workflow_dispatch_idempotency_search_scans_bounded_gateway_request_inventory(self):
         root=Path(__file__).resolve().parents[1]
         for path, start_marker, end_marker in (
             (".github/workflows/gateway-inbox-apply.yml", "Reject duplicate request IDs and completed replays", "Mint a Gateway-repository App token"),
@@ -108,9 +108,8 @@ class DuplicateValidationMetricsTests(unittest.TestCase):
             end=workflow.index(end_marker,start)
             step=workflow[start:end]
             self.assertIn('"workflow.dispatch"', step)
-            self.assertIn(r'IDEMPOTENCY_QUERY="repo:${GITHUB_REPOSITORY} is:issue in:body \"${IDEMPOTENCY_KEY}\""', step)
-            self.assertNotIn("gateway-request:v1", step)
-
+            self.assertIn('elif [[ "$OPERATION" == "workflow.dispatch" ]]; then', step)
+            self.assertIn(r'IDEMPOTENCY_QUERY="repo:${GITHUB_REPOSITORY} is:issue in:body \"gateway-request:v1\"', step)
 
     def test_preview_and_queue_admission_have_bounded_concurrency(self):
         root=Path(__file__).resolve().parents[1]
