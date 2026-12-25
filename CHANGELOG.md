@@ -1,15 +1,28 @@
 # Changelog
 
-
 All notable user-facing changes to GitHub Agent Gateway are documented here. Entries describe product impact and compatibility, not merely commit history.
 
 The format follows the categories in the [Gateway product release policy](docs/product/release-policy.md).
 
 ## [Unreleased]
-### Fixed
-- Correlate GH-008 workflow dispatches by the unique Gateway request ID while verifying the tag independently from the exact run branch and source SHA.
-- Promote GH-021 initial-adoption and existing-adopter Template Update to the verified Bootstrap v1.0.12 release commit `052716a23467266e4e081dc3482a72f58100dde3`; retain Bootstrap v1.0.8 and older immutable sources only for exact compatibility-bound work.
 
+## [0.6.0] - 2026-12-25
+
+### Added
+- Add the bounded OpenStrategist Gate 1 target-repository execution consumer with a versioned execution plan, least-privilege target tokens, a durable execution ledger, and strict evidence-path confinement.
+
+### Changed
+- Scope workflow-dispatch duplicate validation to the exact derived idempotency marker in both Preview and Apply, while preserving request identity and safe replay protection.
+- Recover eligible Inbox requests that missed Preview admission markers through a bounded, idempotent reconciliation path; never bypass normal Preview validation.
+- Treat queued-run inventory as an explicit available/unavailable state and fail closed on incomplete or permission-denied inventory instead of treating it as an empty queue.
+
+### Fixed
+- Align GH-021 initial adoption, Template Update, and self-adoption with the verified Bootstrap v1.0.13 source while keeping the immutable self-adoption engine pin separate and preserving historical Apply compatibility.
+- Preserve safe Template Update Preview error codes and aggregate validated conflict reason counts without exposing repository identities, paths, or raw conflict payloads.
+- Verify workflow dispatch and release outcomes against stable, complete run inventories and exact tag, workflow, request, branch, and source-SHA evidence.
+- Recover closed unconfirmed request receipts and publish their verified results without replaying potentially completed target mutations.
+- Require stable bounded workflow-run inventory snapshots before dispatch reconciliation can conclude success or authorize recovery.
+- Preserve explicit no-write Preview failures as nonterminal diagnostics and keep them out of Apply verification.
 
 ## [0.5.0] - 2026-12-25
 
