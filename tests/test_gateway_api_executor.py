@@ -6112,3 +6112,59 @@ class ActionsExecutionPolicyExecutorTests(unittest.TestCase):
         }
         with self.assertRaisesRegex(TaskError, "already exists"):
             _actions_policy_preflight([existing], self.policy_body())
+
+
+    def test_policy_list_includes_inherited_policies_and_returns_all_pages(self):
+        client = self.PolicyClient()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("rest.request", {
+                "method": "GET", "path": "/actions/policies",
+            }), "app-token")
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual([call[0] for call in client.calls], ["GET", "PAGINATE"])
+        self.assertEqual(client.calls[1][1], "/repos/" + REPO + "/actions/policies?has_parents=true")
+        self.assertEqual(client.calls[1][2], "2026-03-10")
+
+    def test_policy_list_rejects_caller_query_overrides(self):
+        client = self.PolicyClient()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            with self.assertRaisesRegex(TaskError, "caller-controlled query"):
+                execute(request("rest.request", {
+                    "method": "GET", "path": "/actions/policies", "query": {"has_parents": False},
+                }), "app-token")
+        self.assertEqual([call[0] for call in client.calls], ["GET"])
+
+    def test_policy_update_rejects_caller_query_parameters(self):
+        client = self.PolicyClient()
+        current_digest = hashlib.sha256(json.dumps(client.policy, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            with self.assertRaisesRegex(TaskError, "caller-controlled query"):
+                execute(request("rest.request", {
+                    "method": "PUT", "path": "/actions/policies/44",
+                    "body": self.policy_body(), "expected_policy_sha256": current_digest,
+                    "query": {"per_page": 100},
+                }), "app-token")
+        self.assertEqual([call[0] for call in client.calls], ["GET", "GET"])
+
+    def test_policy_update_allows_adding_actor_without_removing_existing(self):
+        current = self.PolicyClient().policy
+        current["rules"] = [{"type": "restrict_actions_actors", "parameters": {
+            "allowed_actors": [{"id": 6056661, "type": "User"}],
+        }}]
+        desired = self.policy_body()
+        desired["rules"] = [{"type": "restrict_actions_actors", "parameters": {
+            "allowed_actors": [{"id": 6056661, "type": "User"}, {"id": 41898282, "type": "Bot"}],
+        }}]
+        _actions_policy_preserves_existing(current, desired)
+
+    def test_policy_update_rejects_removing_existing_actor(self):
+        current = self.PolicyClient().policy
+        current["rules"] = [{"type": "restrict_actions_actors", "parameters": {
+            "allowed_actors": [{"id": 6056661, "type": "User"}, {"id": 41898282, "type": "Bot"}],
+        }}]
+        desired = self.policy_body()
+        desired["rules"] = [{"type": "restrict_actions_actors", "parameters": {
+            "allowed_actors": [{"id": 6056661, "type": "User"}],
+        }}]
+        with self.assertRaisesRegex(TaskError, "cannot remove existing actors"):
+            _actions_policy_preserves_existing(current, desired)
