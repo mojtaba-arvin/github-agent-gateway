@@ -1611,7 +1611,7 @@ def diagnose_read_only(
             }
         return _unresolved(ReasonCode.UNKNOWN_MUTATION_OUTCOME.value, "The branch ref is present at a different SHA or its exact state could not be verified.")
 
-    if operation == "bootstrap.adoption" and params.get("operation") == "template_update_apply":
+    if operation == "bootstrap.adoption" and params.get("operation") != "template_update_preview":
         default_branch = metadata.get("default_branch")
         if not isinstance(default_branch, str) or not default_branch:
             return _unresolved(ReasonCode.READBACK_UNAVAILABLE.value, "Default branch metadata is unavailable for blob-only reconciliation.")
