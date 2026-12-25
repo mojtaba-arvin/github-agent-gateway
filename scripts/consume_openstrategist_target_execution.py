@@ -546,7 +546,7 @@ def delete_merged_branch(full_name: str, branch: str, token: str, cwd: Path) -> 
     raise ConsumerError("target_branch_delete_readback_failed")
 
 
-def execute_pull_request(plan: dict[str, Any], token: str, cwd: Path) -> dict[str, Any]:
+def execute_pull_request(plan: dict[str, Any], token: str, cwd: Path, write_state: dict[str, bool]) -> dict[str, Any]:
     target = plan["target_repository"]
     full_name = target["full_name"]
     required = verify_branch_protection(full_name, target["default_branch"], token, cwd)
@@ -559,6 +559,7 @@ def execute_pull_request(plan: dict[str, Any], token: str, cwd: Path) -> dict[st
     matches = [item for item in existing if marker in (item.get("body") or "")]
     need(len(matches) <= 1, "duplicate_target_execution_pull_request")
     if matches:
+        write_state["performed"] = True
         pr = gh_api(f"repos/{full_name}/pulls/{matches[0]['number']}", token, cwd)
         need(pr.get("state") == "open" or pr.get("merged") is True,
              "target_execution_pr_closed_unmerged")
@@ -584,6 +585,7 @@ def execute_pull_request(plan: dict[str, Any], token: str, cwd: Path) -> dict[st
                               "tree": tree["sha"], "parents": [plan["base_sha"]]})
         gh_api(f"repos/{full_name}/git/refs", token, cwd, method="POST",
                body={"ref": f"refs/heads/{branch}", "sha": commit["sha"]})
+        write_state["performed"] = True
         body = (plan["target_action"]["body"] + "\n\n"
                 f"Project: {plan['project_id']}\nDecision: {plan['decision_record_ref']}\n"
                 f"Measurement contract: {plan['measurement_contract_ref']}\n"
@@ -638,7 +640,7 @@ def execute_pull_request(plan: dict[str, Any], token: str, cwd: Path) -> dict[st
             "target_repo_write_performed": True, "event_type": "none",
             "stop_or_rollback_status": "auto_merge_enabled_pending"}
 
-def execute_issue_close(plan: dict[str, Any], token: str, cwd: Path) -> dict[str, Any]:
+def execute_issue_close(plan: dict[str, Any], token: str, cwd: Path, write_state: dict[str, bool]) -> dict[str, Any]:
     target = plan["target_repository"]
     payload = plan["target_action"]
     endpoint = f"repos/{target['full_name']}/issues/{payload['issue_number']}"
@@ -657,6 +659,7 @@ def execute_issue_close(plan: dict[str, Any], token: str, cwd: Path) -> dict[str
     if issue.get("state") == "closed":
         need(existing and issue.get("state_reason") == payload["state_reason"],
              "target_issue_closed_without_matching_execution")
+        write_state["performed"] = True
         return {"action": "issue.update", "status": "completed", "issue_number": payload["issue_number"],
                 "issue_url": issue.get("html_url"), "head_sha": None, "merge_sha": None,
                 "changed_paths": [], "checks": [
@@ -670,8 +673,10 @@ def execute_issue_close(plan: dict[str, Any], token: str, cwd: Path) -> dict[str
         gh_api(f"{endpoint}/comments", token, cwd, method="POST",
                body={"body": f"Owner-delegated Gate 1 action executed under {plan['decision_record_ref']}. "
                              f"Evidence ledger digest: {plan['evidence_ledger_digest']}.\n\n{marker}"})
+        write_state["performed"] = True
     gh_api(endpoint, token, cwd, method="PATCH",
            body={"state": "closed", "state_reason": payload["state_reason"]})
+    write_state["performed"] = True
     readback = gh_api(endpoint, token, cwd)
     need(readback.get("state") == "closed" and readback.get("state_reason") == payload["state_reason"],
          "target_issue_close_readback_failed")
@@ -878,10 +883,11 @@ def main() -> int:
 
         target_token = os.environ["TARGET_GH_TOKEN"]
         verify_target_repository(plan, target_token, open_dir)
-        target_result = (execute_pull_request(plan, target_token, open_dir)
+        write_state = {"performed": False}
+        target_result = (execute_pull_request(plan, target_token, open_dir, write_state)
                          if plan["action"] == "pull_request.create"
-                         else execute_issue_close(plan, target_token, open_dir))
-        target_write_performed = target_result.get("target_repo_write_performed") is True
+                         else execute_issue_close(plan, target_token, open_dir, write_state))
+        target_write_performed = write_state["performed"] or target_result.get("target_repo_write_performed") is True
         actor = gh_api("user", target_token, open_dir)
         record = build_execution_record(plan, context, target_result,
                                         {"id": actor.get("id"), "login": actor.get("login")})
