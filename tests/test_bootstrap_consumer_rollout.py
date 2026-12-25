@@ -77,6 +77,72 @@ class BootstrapConsumerRolloutTests(unittest.TestCase):
         self.assertNotIn(repository, diagnostic)
         self.assertNotIn("api.github.com", diagnostic)
 
+    def test_gateway_actor_context_requires_exact_request_issue_and_trusted_author(self):
+        request_id = "bootstrap-rollout-apply-test-01"
+        payload = {
+            "schema_version": 1,
+            "request_id": request_id,
+            "operation": "workflow.dispatch",
+            "target": {"repository": "mojtaba-arvin/github-agent-gateway"},
+            "params": {
+                "workflow": "bootstrap-consumer-rollout.yml",
+                "ref": "main",
+                "inputs": {
+                    "scope_expanded": True,
+                    "mode": "apply",
+                    "apply_scope_confirmed": True,
+                },
+                "source_issue_number_input": "source_issue_number",
+                "actor_id_input": "actor_id",
+                "actor_login_input": "actor_login",
+            },
+        }
+        issue = {
+            "number": 123,
+            "user": {"id": 6056661, "login": "mojtaba-arvin"},
+            "body": "gateway-request:v1\n" + json.dumps(payload),
+        }
+        with patch.object(rollout, "_api_request", return_value=issue) as api:
+            with patch.object(
+                rollout.bootstrap_adoption,
+                "_actor_commit_identity",
+                return_value={"name": "Mojtaba Arvin", "email": "m.arvin@live.com", "login": "mojtaba-arvin"},
+            ):
+                actor = rollout._verified_gateway_actor_context(
+                    "gateway-token", "123", request_id, "6056661", "mojtaba-arvin"
+                )
+        self.assertEqual(actor, ("6056661", "mojtaba-arvin"))
+        api.assert_called_once_with(
+            "gateway-token", "GET",
+            "/repos/mojtaba-arvin/github-agent-gateway/issues/123",
+        )
+
+    def test_gateway_actor_context_rejects_mismatched_issue_author_and_manual_inputs(self):
+        request_id = "bootstrap-rollout-apply-test-02"
+        payload = {
+            "request_id": request_id,
+            "operation": "workflow.dispatch",
+            "target": {"repository": "mojtaba-arvin/github-agent-gateway"},
+            "params": {
+                "workflow": "bootstrap-consumer-rollout.yml",
+                "ref": "main",
+                "inputs": {"scope_expanded": True, "mode": "apply", "apply_scope_confirmed": True},
+                "source_issue_number_input": "source_issue_number",
+                "actor_id_input": "actor_id",
+                "actor_login_input": "actor_login",
+            },
+        }
+        issue = {
+            "number": 123,
+            "user": {"id": 1234, "login": "untrusted-user"},
+            "body": "gateway-request:v1\n" + json.dumps(payload),
+        }
+        with patch.object(rollout, "_api_request", return_value=issue):
+            with self.assertRaisesRegex(rollout.RolloutError, "GATEWAY_REQUESTER_AUTHOR_MISMATCH"):
+                rollout._verified_gateway_actor_context(
+                    "gateway-token", "123", request_id, "6056661", "mojtaba-arvin"
+                )
+
     def test_template_source_pin_accepts_exact_primary_commit(self):
         status = rollout._template_source_pin_status(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT)
         self.assertEqual(status, {
@@ -339,7 +405,7 @@ class BootstrapConsumerRolloutTests(unittest.TestCase):
         self.assertIn("workflow_dispatch:", workflow)
         self.assertIn("if: github.event_name == 'schedule' || inputs.scope_expanded == true", workflow)
         self.assertIn("BOOTSTRAP_ROLLOUT_MODE:", workflow)
-        self.assertIn("github.event_name == 'schedule' && 'apply'", workflow)
+        self.assertIn("github.event_name == 'schedule' && 'preview'", workflow)
         self.assertIn("BOOTSTRAP_ROLLOUT_APPLY_SCOPE_CONFIRMED", workflow)
         self.assertIn("cancel-in-progress: false", workflow)
         self.assertIn("scripts/run_bootstrap_consumer_rollout.py", workflow)
@@ -350,10 +416,10 @@ class BootstrapConsumerRolloutTests(unittest.TestCase):
         self.assertIn('update_policy=consumer.get("update_policy") or LEGACY_DEFAULT_UPDATE_POLICY', runner)
         self.assertIn("Never log repository names", runner)
 
-    def test_scheduled_rollout_applies_and_manual_apply_remains_confirmed(self):
+    def test_scheduled_rollout_is_preview_and_manual_apply_remains_confirmed(self):
         self.assertEqual(rollout._rollout_execution_mode({
             "GITHUB_EVENT_NAME": "schedule",
-        }), "apply")
+        }), "preview")
         with self.assertRaisesRegex(rollout.RolloutError, "CONSUMER_ROLLOUT_SCOPE_NOT_EXPANDED"):
             rollout._rollout_execution_mode({
                 "GITHUB_EVENT_NAME": "workflow_dispatch",
