@@ -384,7 +384,7 @@ def _validate_actions_policy_body(body: Any) -> None:
     if not isinstance(workflow_path, dict) or set(workflow_path) != {"include", "exclude"}:
         raise TaskError("workflow_path must contain include and exclude arrays")
     include, exclude = workflow_path.get("include"), workflow_path.get("exclude")
-    exact_path = re.compile(r"^\\.github/workflows/[A-Za-z0-9._-]+\\.ya?ml$")
+    exact_path = re.compile(r"^\.github/workflows/[A-Za-z0-9._-]+\.ya?ml$")
     if (not isinstance(include, list) or not include or len(include) > 20
             or any(not isinstance(path, str) or not exact_path.fullmatch(path) for path in include)
             or len(set(include)) != len(include)):
@@ -519,8 +519,11 @@ def _resolve_generic_rest(params: dict[str, Any]) -> Operation:
                 raise TaskError("generic REST body exceeds 48 KB")
     elif body is not None:
         raise TaskError("generic REST body is not allowed for this method")
+    optional = {"query", "body"}
+    if method == "PUT" and re.fullmatch(r"/actions/policies/[1-9][0-9]*", path):
+        optional.add("expected_policy_sha256")
     return Operation("GH-003", permissions, frozenset({"method", "path"}),
-                     frozenset({"query", "body"}), high_risk=method != "GET", collection=collection)
+                     frozenset(optional), high_risk=method != "GET", collection=collection)
 
 
 GRAPHQL_MUTATION_PERMISSION_CATALOG = {
