@@ -4979,35 +4979,54 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
             "verified_fields":[key for key in ("description","homepage","topics","is_template") if key in p]})
 
     if op == "rest.repository.auto_merge.update":
-        desired = p["allow_auto_merge"]
-        if type(desired) is not bool:
+        desired = {"allow_auto_merge": p["allow_auto_merge"]}
+        if type(desired["allow_auto_merge"]) is not bool:
             raise TaskError("allow_auto_merge must be a boolean")
+        if "delete_branch_on_merge" in p:
+            if type(p["delete_branch_on_merge"]) is not bool:
+                raise TaskError("delete_branch_on_merge must be a boolean")
+            desired["delete_branch_on_merge"] = p["delete_branch_on_merge"]
+
         before = client.get(repo)
         if not isinstance(before, dict) or before.get("full_name", "").casefold() != request.repository.casefold():
-            raise TaskError("repository auto-merge preflight did not return the exact target repository")
-        current = before.get("allow_auto_merge")
-        if type(current) is not bool:
-            raise TaskError("repository auto-merge setting is missing or not boolean")
-        if current is not desired:
-            client.request("PATCH", repo, {"allow_auto_merge": desired})
+            raise TaskError("repository merge-settings preflight did not return the exact target repository")
+        current = {}
+        for key in desired:
+            value = before.get(key)
+            if type(value) is not bool:
+                raise TaskError(f"repository {key} setting is missing or not boolean")
+            current[key] = value
+
+        payload = {key: value for key, value in desired.items() if current[key] is not value}
+        if payload:
+            client.request("PATCH", repo, payload)
+
         readback = None
         for attempt in range(4):
             observed = client.get(repo)
             if not isinstance(observed, dict) or observed.get("full_name", "").casefold() != request.repository.casefold():
-                raise TaskError("repository auto-merge read-back did not return the exact target repository")
-            if type(observed.get("allow_auto_merge")) is bool and observed["allow_auto_merge"] is desired:
+                raise TaskError("repository merge-settings read-back did not return the exact target repository")
+            if all(type(observed.get(key)) is bool and observed[key] is value for key, value in desired.items()):
                 readback = observed
                 break
             if attempt < 3:
                 time.sleep(0.25)
         if readback is None:
-            raise TaskError("repository allow_auto_merge did not match the requested value after bounded read-back")
-        return _result(op, "ok", {
-            "allow_auto_merge": desired,
-            "previous_allow_auto_merge": current,
-            "changed": current is not desired,
+            raise TaskError("repository merge settings did not match the requested values after bounded read-back")
+
+        result = {
+            "allow_auto_merge": desired["allow_auto_merge"],
+            "previous_allow_auto_merge": current["allow_auto_merge"],
+            "changed": bool(payload),
             "verified": True,
-        })
+        }
+        if "delete_branch_on_merge" in desired:
+            result.update({
+                "delete_branch_on_merge": desired["delete_branch_on_merge"],
+                "previous_delete_branch_on_merge": current["delete_branch_on_merge"],
+                "changed_fields": sorted(payload),
+            })
+        return _result(op, "ok", result)
 
     if op.startswith("rest.rulesets.") or op == "rest.branch_protection.get":
         if op.endswith(".list"):
