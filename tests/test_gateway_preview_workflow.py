@@ -15,8 +15,9 @@ class GatewayPreviewWorkflowTests(unittest.TestCase):
         self.assertIn("Correct the request body", content)
 
     def test_preview_and_apply_duplicate_validation_timing_uses_monotonic_clock(self):
+        root = Path(__file__).resolve().parents[1]
         for workflow_name in ("gateway-inbox-preview.yml", "gateway-inbox-apply.yml"):
-            source = (ROOT / ".github" / "workflows" / workflow_name).read_text(encoding="utf-8")
+            source = (root / ".github" / "workflows" / workflow_name).read_text(encoding="utf-8")
             self.assertIn("monotonic_ms() {", source)
             self.assertIn("time.monotonic_ns() // 1_000_000", source)
             self.assertIn('DUPLICATE_VALIDATION_STARTED_MS="$(monotonic_ms)"', source)
