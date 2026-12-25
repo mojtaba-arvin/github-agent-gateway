@@ -7,11 +7,14 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-25
+
 ### Fixed
 - Permit only the registered `update-policy-v1` migration identifier as a narrow additive extension to the existing manifest-schema migration enum; unrelated enum changes and all existing schema constraints remain fail-closed.
 - Treat a newly declared optional property under `additionalProperties: false` as additive without opening the object to undeclared keys; continue rejecting schema-valued/true additional-property guards and other property guards.
 
 ### Added
+- Extend GH-024 with optional `delete_branch_on_merge`; update only requested repository merge settings and independently verify each value while preserving existing `allow_auto_merge` requests.
 - Restore unattended 15-minute Bootstrap consumer reconciliation for installation-enrolled manifests, with policy-qualified exact Preview/Apply binding, redacted diagnostics, and independently verified PR/Issue/branch lifecycle handling.
 - Add receipt-bound release recovery that distinguishes an already-published release from a narrowly safe retry, validates artifact expiry and release state, reuses the predecessor's semantic idempotency tombstone, and dispatches at most one correlated workflow run.
 
