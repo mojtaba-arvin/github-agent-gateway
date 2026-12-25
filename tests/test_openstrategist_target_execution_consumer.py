@@ -77,7 +77,7 @@ def make_plan(action: str = "pull_request.create") -> dict:
         "case_record_sha256": "f" * 64,
         "evidence_ledger_ref": "data/evidence-ledger/ledger.json",
         "evidence_ledger_digest": "1" * 64,
-        "execution_ledger_ref": "data/execution-ledger/executions.json",
+        "execution_ledger_ref": "data/executions/ledger.json",
         "execution_ledger_digest": "4" * 64,
         "input_evidence_ids": ["evidence-1"],
         "hypothesis_ids": ["hypothesis-1"],
