@@ -40,7 +40,7 @@ BOOTSTRAP_REPOSITORY_ADMIN_SOURCE_COMMIT = "087fc8e3bea86e2cd3605fe4f1205b13b335
 BOOTSTRAP_SELF_ADOPTION_ENGINE_COMMIT = "222f4cfe13f1a578d95fa112c4ba5ab5efca501a"
 # Prior immutable Bootstrap v1.0.5 release used as the source for the next self-adoption candidate.
 BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT = "7851d6633de8749b8567cd02bcc12e2fa36025fd"
-# Immutable Bootstrap v1.0.12 release commit; its manifest pins functional source 1163a460bc52bfd97d8ee9ee6656fd1745c529f1 and Gateway child v0.3.3 at 8b0b156156411db9cc4ba964e71cbe420a0dc75a. Bootstrap v1.0.8 remains compatibility-only.
+# Immutable Bootstrap v1.0.12 release commit; its manifest pins functional source 1163a460bc52bfd97d8ee9ee6656fd1745c529f1 and Gateway child v0.4.0 at 1adf15e1a814099b07c9430b4a83ce0162de8e26. Bootstrap v1.0.8 remains compatibility-only.
 BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT = "052716a23467266e4e081dc3482a72f58100dde3"
 BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS = frozenset({
     BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
