@@ -145,8 +145,7 @@ def run(token: str, repository: str, now: int | None = None) -> dict[str, Any]:
             skipped["recovery_attempt_limit"] = skipped.get("recovery_attempt_limit", 0) + 1
             continue
         active_run = any(
-            item.get("event") == "workflow_dispatch"
-            and item.get("status") in {"queued", "in_progress"}
+            item.get("status") in {"queued", "in_progress"}
             and str(item.get("name") or "").endswith(f"issue-{number}")
             for item in runs
         )
