@@ -77,6 +77,16 @@ class BootstrapConsumerRolloutTests(unittest.TestCase):
         self.assertNotIn(repository, diagnostic)
         self.assertNotIn("api.github.com", diagnostic)
 
+    def test_template_source_pin_is_the_verified_bootstrap_v1_0_12_release(self):
+        self.assertEqual(
+            BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
+            "052716a23467266e4e081dc3482a72f58100dde3",
+        )
+        self.assertIn(
+            "052716a23467266e4e081dc3482a72f58100dde3",
+            BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS,
+        )
+
     def test_template_source_pin_accepts_exact_primary_commit(self):
         status = rollout._template_source_pin_status(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT)
         self.assertEqual(status, {
