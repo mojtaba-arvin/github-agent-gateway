@@ -7,6 +7,9 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ## [Unreleased]
 
+### Fixed
+- Permit only the registered `update-policy-v1` migration identifier as a narrow additive extension to the existing manifest-schema migration enum; unrelated enum changes and all existing schema constraints remain fail-closed.
+
 ### Added
 - Restore unattended 15-minute Bootstrap consumer reconciliation for installation-enrolled manifests, with policy-qualified exact Preview/Apply binding, redacted diagnostics, and independently verified PR/Issue/branch lifecycle handling.
 
