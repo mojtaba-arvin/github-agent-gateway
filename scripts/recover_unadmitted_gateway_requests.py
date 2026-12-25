@@ -131,6 +131,8 @@ def run(token: str, repository: str, now: int | None = None) -> dict[str, Any]:
     dispatched: list[int] = []
     skipped: dict[str, int] = {}
     for issue in items:
+        if scanned >= MAX_ISSUES_TO_INSPECT:
+            break
         number = issue.get("number")
         if type(number) is not int or number <= 0:
             raise ValueError("Gateway request search returned an invalid Issue number")
