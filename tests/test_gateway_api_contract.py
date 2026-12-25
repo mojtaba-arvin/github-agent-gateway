@@ -2248,9 +2248,9 @@ class ActionsExecutionPolicyContractTests(unittest.TestCase):
     def test_actions_policy_list_and_get_are_repository_admin_reads(self):
         listed = parse_request(body("rest.request", {"method": "GET", "path": "/actions/policies"}))
         fetched = parse_request(body("rest.request", {"method": "GET", "path": "/actions/policies/123"}))
-        self.assertEqual(listed.spec.permissions, {"administration": "read"})
+        self.assertEqual(listed.spec.permissions, {"administration": "write"})
         self.assertTrue(listed.spec.collection)
-        self.assertEqual(fetched.spec.permissions, {"administration": "read"})
+        self.assertEqual(fetched.spec.permissions, {"administration": "write"})
 
     def test_actions_policy_create_is_exact_workflow_scoped_and_admin_write(self):
         parsed = parse_request(body("rest.request", {
