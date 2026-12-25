@@ -713,7 +713,7 @@ def _diagnose_release_workflow_retry(
     return {
         "status": "resolved",
         "reason_code": ReasonCode.RELEASE_WORKFLOW_SAFE_TO_RETRY.value,
-        "reason": "The immutable annotated tag matches the requested commit and tag message; exactly one failed tag-push run is verified; no artifact, draft, or published release exists. One workflow_dispatch retry may reuse this tag and the existing semantic idempotency claim.",
+        "reason": "The immutable annotated tag matches the requested commit and tag message; exactly one terminal failed-or-cancelled tag-push run is verified; no usable artifact, draft, or published release exists. One workflow_dispatch retry may reuse this tag and the existing semantic idempotency claim.",
         "resolution": "safe_to_retry",
         "close_reason": "not_planned",
         "retry_authorized": True,
