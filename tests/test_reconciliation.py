@@ -1049,6 +1049,84 @@ class ExactTerminalReconciliationTests(unittest.TestCase):
         self.assertEqual(decision["close_reason"], "not_planned")
         self.assertIs(decision["retry_authorized"], False)
 
+    def _dispatch_without_run_id_case(self, runs, total_count=None, run_status=200, terminal_at="2000-01-01T00:00:00Z"):
+        repository = "mojtaba-arvin/wardrobecommerceforge"
+        request_id = "bootstrap-init-dispatch-wardrobecommerceforge-20261225-02"
+        params = {
+            "workflow": "initialize-template.yml",
+            "ref": "main",
+            "inputs": {"preview_only": "false"},
+            "request_id_input": "gateway_request_id",
+        }
+        request = SimpleNamespace(repository=repository, operation="workflow.dispatch", params=params)
+        record = {
+            "request_id": request_id, "request_digest": "e" * 64,
+            "repository": repository, "operation": "workflow.dispatch",
+            "terminal_at": terminal_at,
+        }
+        result = {"status": "RESULT_UNCONFIRMED", "payload": {
+            "operation": "workflow.dispatch", "repository": repository, "request_id": request_id,
+            "data": {"request_id": request_id}, "mutation_evidence": [],
+        }}
+        workflow_path = "/repos/mojtaba-arvin/wardrobecommerceforge/actions/workflows/initialize-template.yml"
+        runs_path = "/repos/mojtaba-arvin/wardrobecommerceforge/actions/workflows/456/runs?event=workflow_dispatch&per_page=100&page=1"
+        def read_public(repo, path):
+            if path == f"/repos/{repository}":
+                return 200, {"private": False, "default_branch": "main"}
+            if path == workflow_path:
+                return 200, {"id": 456, "path": ".github/workflows/initialize-template.yml", "state": "active"}
+            if path == runs_path:
+                if run_status != 200:
+                    return run_status, {"message": "forbidden"}
+                return 200, {"total_count": len(runs) if total_count is None else total_count, "workflow_runs": runs}
+            raise AssertionError(path)
+        return diagnose_read_only(request, record, result, read_public)
+
+    def test_dispatch_without_run_id_resolves_only_after_complete_inventory_has_no_match(self):
+        decision = self._dispatch_without_run_id_case([], total_count=0)
+        self.assertEqual(decision["status"], "resolved")
+        self.assertEqual(decision["reason_code"], ReasonCode.NO_REACHABLE_CHANGE.value)
+        self.assertEqual(decision["resolution"], "no_target_mutation")
+        self.assertEqual(decision["close_reason"], "not_planned")
+        self.assertIn("request_id_matches=0", decision["evidence"]["read_only_observation"])
+        self.assertIs(decision["retry_authorized"], False)
+
+    def test_dispatch_without_run_id_confirms_one_exact_correlated_run(self):
+        request_id = "bootstrap-init-dispatch-wardrobecommerceforge-20261225-02"
+        run = {
+            "id": 987, "workflow_id": 456, "path": ".github/workflows/initialize-template.yml",
+            "event": "workflow_dispatch", "head_branch": "main",
+            "name": f"Template initialization / {request_id}", "status": "completed", "conclusion": "success",
+        }
+        decision = self._dispatch_without_run_id_case([run])
+        self.assertEqual(decision["status"], "resolved")
+        self.assertEqual(decision["reason_code"], ReasonCode.DISPATCH_CONFIRMED.value)
+        self.assertEqual(decision["resolution"], "dispatch_confirmed")
+        self.assertEqual(decision["evidence"]["run_id"], 987)
+
+    def test_dispatch_without_run_id_rejects_wrong_ref_and_duplicate_matches(self):
+        request_id = "bootstrap-init-dispatch-wardrobecommerceforge-20261225-02"
+        wrong_ref = {
+            "id": 987, "workflow_id": 456, "path": ".github/workflows/initialize-template.yml",
+            "event": "workflow_dispatch", "head_branch": "release",
+            "name": f"Template initialization / {request_id}",
+        }
+        wrong = self._dispatch_without_run_id_case([wrong_ref])
+        self.assertEqual(wrong["status"], "unresolved")
+        self.assertEqual(wrong["reason_code"], ReasonCode.UNMATCHED_WORKFLOW_DISPATCH.value)
+        exact = dict(wrong_ref, head_branch="main")
+        duplicate = self._dispatch_without_run_id_case([exact, dict(exact, id=988)], total_count=2)
+        self.assertEqual(duplicate["status"], "unresolved")
+        self.assertEqual(duplicate["reason_code"], ReasonCode.UNMATCHED_WORKFLOW_DISPATCH.value)
+
+    def test_dispatch_without_run_id_fails_closed_for_incomplete_inventory_or_permission_error(self):
+        incomplete = self._dispatch_without_run_id_case([], total_count=1001)
+        self.assertEqual(incomplete["status"], "unresolved")
+        self.assertIn("bounded 1,000-run", incomplete["reason"])
+        forbidden = self._dispatch_without_run_id_case([], total_count=0, run_status=403)
+        self.assertEqual(forbidden["status"], "unresolved")
+        self.assertEqual(forbidden["reason_code"], ReasonCode.UNMATCHED_WORKFLOW_DISPATCH.value)
+
     def test_exact_workflow_dispatch_run_success_resolves_completed(self):
         repository = "mojtaba-arvin/ghif"
         request_id = "gateway-20261224-ghif-issue433-linux-baseline-rerun-02"
