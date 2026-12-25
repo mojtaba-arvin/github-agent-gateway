@@ -326,14 +326,15 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
     def test_template_update_contract_count_accounts_for_shared_initial_adoption_source(self):
         content = (ROOT / "tests/test_bootstrap_adoption_contract.py").read_text(encoding="utf-8")
         release = {
-            "release_commit": "ff348abf385b83321c51c683806499839613e701",
-            "version": "1.0.8",
+            "release_commit": "052716a23467266e4e081dc3482a72f58100dde3",
+            "version": "1.0.12",
         }
         updated = reconciler.update_test_contract(
             content,
             release,
-            "ff348abf385b83321c51c683806499839613e701",
+            "052716a23467266e4e081dc3482a72f58100dde3",
             [
+                "052716a23467266e4e081dc3482a72f58100dde3",
                 "ff348abf385b83321c51c683806499839613e701",
                 "73cb813f298f8d1a7a72ec80e6c1bf401ac341ff",
             ],
