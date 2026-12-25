@@ -28,6 +28,20 @@ def need(ok: bool, code: str) -> None:
     if not ok:
         raise ConsumerError(code)
 
+
+def execution_record_timestamp(target_run: dict[str, Any] | None, fallback: str) -> str:
+    """Use the downstream dispatch's creation time so its run-start evidence is post-action."""
+    if target_run is None:
+        return fallback
+    value = target_run.get("created_at")
+    need(isinstance(value, str) and bool(value), "downstream_created_at_missing")
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        raise ConsumerError("downstream_created_at_invalid") from None
+    need(parsed.tzinfo is not None, "downstream_created_at_invalid")
+    return value
+
 def gh(args: list[str], cwd: Path | None = None, payload: dict[str, Any] | None = None) -> Any:
     command = ["gh", "api", *args]
     stdin = None
@@ -292,7 +306,7 @@ def main() -> int:
         now = datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00","Z")
         record_result = {**result, "execution_record_id":plan["execution_id"]}
         record = build_execution_record(
-            plan,timestamp=now,disposition=record_disposition,result=record_result,
+            plan,timestamp=execution_record_timestamp(target_run, now),disposition=record_disposition,result=record_result,
             stop_or_rollback_status="policy_denied" if disposition=="denied" else (
                 "completed" if record_disposition=="executed" else "execution_failed"),
             head_sha=target_run.get("head_sha") if target_run else plan.get("head_sha"),checks=checks,
