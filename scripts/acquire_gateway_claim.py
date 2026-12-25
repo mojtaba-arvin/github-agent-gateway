@@ -333,7 +333,7 @@ def claim_failure_outputs(error_code: str) -> dict[str, str]:
     if error_code == "DUPLICATE_IDEMPOTENCY_KEY":
         return {
             "error_category": "DUPLICATE_IDEMPOTENCY_KEY",
-            "error_summary": "An identical workflow.dispatch semantic claim already exists; no second target dispatch was attempted.",
+            "error_summary": "An identical semantic claim already exists; no second target operation was attempted.",
         }
     if error_code == "CLAIM_ALREADY_HELD":
         return {
@@ -372,7 +372,7 @@ def write_outputs(result: dict) -> None:
             lines.append(f"- Idempotency claim: {claim_state} ({result['idempotency_claim']['ref']})")
         else:
             lines.append("- Idempotency claim: not applicable")
-        lines.append("- Claims are durable tombstones; no automatic release or retry is performed.")
+        lines.append("- Claims are durable tombstones; an authorized same-key release retry reuses the predecessor tombstone without replacing or releasing it.")
         with open(summary_path, "a", encoding="utf-8") as summary:
             summary.write("\n".join(lines) + "\n")
 
