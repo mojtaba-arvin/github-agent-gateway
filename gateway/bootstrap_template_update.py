@@ -1,6 +1,8 @@
 """Gateway-owned execution adapter for the Bootstrap schema-v2 Template Update API."""
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import re
 import sys
@@ -390,6 +392,67 @@ def _call_with_template_update_source_compat(
         adoption.load_gateway_source_contract = loader
 
 
+def _reconcile_prewrite_apply_failure(
+    repository: str,
+    default_branch: str,
+    destination_base_sha: str,
+    client: Any,
+) -> dict[str, Any] | None:
+    """Prove an Apply exception occurred before any target mutation was attempted."""
+    evidence = getattr(client, "mutation_evidence", None)
+    if (
+        not isinstance(evidence, list)
+        or evidence
+        or not isinstance(default_branch, str)
+        or not default_branch
+        or not isinstance(destination_base_sha, str)
+        or not SHA_RE.fullmatch(destination_base_sha)
+    ):
+        return None
+    try:
+        import template_update as bootstrap_template_update
+        observed_ref = bootstrap_template_update.graphql_ref(
+            repository, f"refs/heads/{default_branch}"
+        )
+        observed_sha = ((observed_ref or {}).get("target") or {}).get("oid")
+    except Exception:
+        return None
+    if observed_sha != destination_base_sha:
+        return None
+    evidence_document = {
+        "repository": repository,
+        "default_branch": default_branch,
+        "expected_default_branch_sha": destination_base_sha,
+        "observed_default_branch_sha": observed_sha,
+        "target_mutation_evidence": [],
+        "readback_count": 1,
+    }
+    evidence_sha256 = hashlib.sha256(
+        json.dumps(evidence_document, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+    return {
+        "verified": True,
+        "verifier_id": "gh021-no-target-mutation-v1",
+        "reason": "NO_TARGET_MUTATION_ATTEMPTED",
+        "read_only": True,
+        "no_reachable_change": True,
+        "automatic_replay_allowed": False,
+        "retry_authorized": True,
+        "reachable_mutations": 0,
+        "readback_count": 1,
+        "evidence_sha256": evidence_sha256,
+        "target_state_sha256": hashlib.sha256(
+            f"{repository}:{default_branch}:{observed_sha}".encode("utf-8")
+        ).hexdigest(),
+        "repository": repository,
+        "default_branch": default_branch,
+        "expected_default_branch_sha": destination_base_sha,
+        "observed_default_branch_sha": observed_sha,
+        "default_branch_unchanged": True,
+        "target_mutation_evidence": [],
+    }
+
+
 def _reconcile_blob_only_apply_failure(
     repository: str,
     default_branch: str,
@@ -748,6 +811,32 @@ def execute(
                             },
                         })
                 if existing_pr_context is None:
+                    reconciliation = _reconcile_prewrite_apply_failure(
+                        request.repository, default_branch, destination_base_sha, client,
+                    )
+                    if reconciliation and reconciliation.get("verified") is True:
+                        return _result("bootstrap.adoption", "error", {
+                            "adoption_status": "FAILED_NO_TARGET_MUTATION",
+                            "error_category": failure.category,
+                            "error_code": "BOOTSTRAP_APPLY_NO_TARGET_MUTATION",
+                            "root_error_code": failure.error_code,
+                            "stage": failure.stage,
+                            "summary": (
+                                "Bootstrap Apply failed before any target mutation was attempted; "
+                                "the empty target mutation journal and exact default-branch read-back "
+                                "prove that no target change occurred. One explicit predecessor-bound retry is authorized."
+                            ),
+                            "repository": request.repository,
+                            "source_commit": source_commit,
+                            "destination_base_sha": destination_base_sha,
+                            "plan_digest": plan_digest,
+                            "idempotency_key": idempotency_key,
+                            "reconciliation_required": False,
+                            "reconciliation": reconciliation,
+                            "no_writes": True,
+                            "writes_performed": False,
+                            "retry_authorized": True,
+                        })
                     reconciliation = _reconcile_blob_only_apply_failure(
                         request.repository, default_branch, destination_base_sha, client,
                     )
