@@ -30,6 +30,10 @@ on:
         required: true
         default: "1"
         type: string
+      tracking_issue_number:
+        description: Open OpenStrategist feat issue that owns this persistence batch
+        required: true
+        type: string
 
 permissions:
   actions: read
@@ -141,6 +145,43 @@ jobs:
           print(f"Validated source run {expected_id} and exact artifact {expected_name}.")
           PY
 
+      - name: Mint exact-destination Gateway issue-read token
+        id: destination-issue-read-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.GATEWAY_APP_ID }}
+          private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
+          owner: mojtaba-arvin
+          repositories: openstrategist
+          permission-issues: read
+
+      - name: Validate OpenStrategist persistence tracking issue
+        env:
+          GH_TOKEN: ${{ steps.destination-issue-read-token.outputs.token }}
+          TRACKING_ISSUE_NUMBER: ${{ inputs.tracking_issue_number }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$TRACKING_ISSUE_NUMBER" =~ ^[1-9][0-9]{0,8}$ ]]; then
+            echo "tracking_issue_number must be a positive issue number." >&2
+            exit 1
+          fi
+          gh api "repos/mojtaba-arvin/openstrategist/issues/$TRACKING_ISSUE_NUMBER" > "$RUNNER_TEMP/tracking-issue.json"
+          python - <<'PY'
+          import json
+          import os
+          import re
+          from pathlib import Path
+
+          issue = json.loads((Path(os.environ["RUNNER_TEMP"]) / "tracking-issue.json").read_text(encoding="utf-8"))
+          if issue.get("state") != "open" or "pull_request" in issue:
+              raise SystemExit("tracking issue must be open and must not be a pull request")
+          if not re.match(r"^feat\([a-z0-9-]+\):\s+\S", issue.get("title", "")):
+              raise SystemExit("tracking issue title must use the feat(scope): conventional type")
+          if "gateway-evidence-persistence:v1" not in issue.get("body", ""):
+              raise SystemExit("tracking issue is missing the Gateway persistence authorization marker")
+          print(f"Validated open evidence-persistence issue #{issue['number']}: {issue['title']}")
+          PY
+
       - name: Download exact prior Gateway evidence artifact
         uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16
         with:
@@ -227,9 +268,10 @@ jobs:
           GH_TOKEN: ${{ steps.destination-write-token.outputs.token }}
           SOURCE_ARTIFACT_RUN_ID: ${{ inputs.source_artifact_run_id }}
           SOURCE_ARTIFACT_ATTEMPT: ${{ inputs.source_artifact_attempt }}
+          TRACKING_ISSUE_NUMBER: ${{ inputs.tracking_issue_number }}
         run: |
           set -euo pipefail
-          branch="feat/issue-312-recovery-${GITHUB_RUN_ID}"
+          branch="feat/issue-${TRACKING_ISSUE_NUMBER}-recovery-${GITHUB_RUN_ID}"
           git config user.name "mojtaba-repository-automation[bot]"
           git config user.email "6056661+mojtaba-repository-automation[bot]@users.noreply.github.com"
           git checkout -b "$branch"
@@ -246,7 +288,7 @@ jobs:
           - Only new canonical files are added; identical existing bytes are idempotent.
           - No source repository is written and no raw issue/PR text is persisted.
 
-          Refs #312.
+          Refs #${TRACKING_ISSUE_NUMBER}.
           EOF
           gh pr create \
             --repo mojtaba-arvin/openstrategist \
