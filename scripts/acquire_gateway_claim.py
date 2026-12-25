@@ -414,7 +414,7 @@ def parse_request_body(body: str) -> dict:
 
 
 def claim_failure_outputs(error_code: str) -> dict[str, str]:
-    if error_code == "RELEASE_RETRY_PREDECESSOR_NOT_AUTHORIZED":
+    if error_code in {"RELEASE_RETRY_PREDECESSOR_NOT_AUTHORIZED", "BOOTSTRAP_RETRY_PREDECESSOR_NOT_AUTHORIZED"}:
         return {
             "error_category": "EXECUTOR_REJECTED",
             "error_summary": "The closed predecessor has no trusted safe-to-retry release receipt; no target mutation was attempted.",
@@ -423,6 +423,11 @@ def claim_failure_outputs(error_code: str) -> dict[str, str]:
         return {
             "error_category": "DUPLICATE_IDEMPOTENCY_KEY",
             "error_summary": "The predecessor's existing semantic idempotency tombstone could not be verified; no target mutation was attempted.",
+        }
+    if error_code == "BOOTSTRAP_RETRY_ALREADY_USED":
+        return {
+            "error_category": "DUPLICATE_IDEMPOTENCY_KEY",
+            "error_summary": "The predecessor single authorized Bootstrap Apply retry was already claimed; no target mutation was attempted.",
         }
     if error_code == "DUPLICATE_IDEMPOTENCY_KEY":
         return {
@@ -526,13 +531,23 @@ def main() -> int:
         api = lambda method, path, payload=None: api_request(token, gateway_repository, method, path, payload)
 
         retry_predecessor = None
+        retry_kind = None
         retry_issue_number = params.get("retry_of_issue_number")
         if retry_issue_number is not None:
-            if operation != "rest.releases.publish_from_workflow" or type(retry_issue_number) is not int or retry_issue_number == int(issue_number):
-                raise ClaimError("RELEASE_RETRY_PREDECESSOR_NOT_AUTHORIZED")
-            retry_predecessor = load_release_retry_predecessor(
-                api, retry_issue_number, target_repository, idempotency_key
-            )
+            if type(retry_issue_number) is not int or retry_issue_number == int(issue_number):
+                raise ClaimError("BOOTSTRAP_RETRY_PREDECESSOR_NOT_AUTHORIZED" if operation == "bootstrap.adoption" else "RELEASE_RETRY_PREDECESSOR_NOT_AUTHORIZED")
+            if operation == "rest.releases.publish_from_workflow":
+                retry_predecessor = load_release_retry_predecessor(
+                    api, retry_issue_number, target_repository, idempotency_key
+                )
+                retry_kind = "release"
+            elif operation == "bootstrap.adoption" and params.get("operation") == "template_update_apply":
+                retry_predecessor = load_bootstrap_apply_retry_predecessor(
+                    api, retry_issue_number, target_repository, request
+                )
+                retry_kind = "bootstrap"
+            else:
+                raise ClaimError("BOOTSTRAP_RETRY_PREDECESSOR_NOT_AUTHORIZED")
 
         _, repository_data = api("GET", "")
         default_branch = repository_data.get("default_branch")
@@ -558,7 +573,25 @@ def main() -> int:
             if operation == "workflow.dispatch":
                 claim_key = workflow_dispatch_idempotency_key(request)
             try:
-                if retry_predecessor is not None:
+                if retry_predecessor is not None and retry_kind == "bootstrap":
+                    try:
+                        result["bootstrap_retry_claim"] = acquire_claim(
+                            api,
+                            kind="bootstrap-retry",
+                            key="bootstrap-template-update-retry-v1:" + str(retry_predecessor["issue_number"]),
+                            metadata=metadata,
+                            main_sha=main_sha,
+                            tree_sha=tree_sha,
+                        )
+                    except ClaimError as error:
+                        if str(error) == "CLAIM_ALREADY_HELD":
+                            raise ClaimError("BOOTSTRAP_RETRY_ALREADY_USED") from error
+                        raise
+                    result["idempotency_claim"] = reuse_idempotency_claim(
+                        api, key=claim_key, target_repository=target_repository,
+                        operation=operation, predecessor=retry_predecessor,
+                    )
+                elif retry_predecessor is not None:
                     result["idempotency_claim"] = reuse_idempotency_claim(
                         api, key=claim_key, target_repository=target_repository,
                         operation=operation, predecessor=retry_predecessor,
