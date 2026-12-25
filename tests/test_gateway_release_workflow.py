@@ -160,6 +160,85 @@ class ArtifactInventoryClient:
         raise AssertionError("release inventory must not manually dispatch a replacement workflow")
 
 
+class RetryArtifactInventoryClient:
+    def __init__(self, *, dispatch_already_exists=False, extra_tag_push=False,
+                 unrelated_dispatch=False, predecessor_artifacts=False, ambiguous_dispatch=False):
+        self.dispatched = dispatch_already_exists
+        self.extra_tag_push = extra_tag_push
+        self.unrelated_dispatch = unrelated_dispatch
+        self.predecessor_artifacts = predecessor_artifacts
+        self.ambiguous_dispatch = ambiguous_dispatch
+        self.dispatch_calls = []
+
+    def paginate(self, path):
+        if path.endswith("/actions/workflows"):
+            return [{"id": 55, "path": ".github/workflows/release-distribution.yml", "state": "active"}]
+        if "/actions/workflows/55/runs?" in path:
+            runs = [{
+                "id": 517, "workflow_id": 55, "event": "push", "status": "completed",
+                "conclusion": "failure", "head_branch": "v1.2.3", "head_sha": SHA,
+                "path": ".github/workflows/release-distribution.yml",
+            }]
+            if self.extra_tag_push:
+                runs.append({
+                    "id": 518, "workflow_id": 55, "event": "push", "status": "completed",
+                    "conclusion": "failure", "head_branch": "v1.2.3", "head_sha": SHA,
+                    "path": ".github/workflows/release-distribution.yml",
+                })
+            if self.dispatched:
+                runs.append({
+                    "id": 123, "workflow_id": 55, "event": "workflow_dispatch",
+                    "status": "completed", "conclusion": "success",
+                    "head_branch": "v1.2.3", "head_sha": SHA,
+                    "path": ".github/workflows/release-distribution.yml",
+                    "display_title": "Release workflow / release-workflow-test-0001 / v1.2.3",
+                })
+            if self.unrelated_dispatch:
+                runs.append({
+                    "id": 124, "workflow_id": 55, "event": "workflow_dispatch",
+                    "status": "completed", "conclusion": "success",
+                    "head_branch": "v1.2.3", "head_sha": SHA,
+                    "path": ".github/workflows/release-distribution.yml",
+                    "display_title": "Manual release / other-request / v1.2.3",
+                })
+            return {"total_count": len(runs), "workflow_runs": runs}
+        if path.endswith("/actions/runs/517/artifacts"):
+            artifacts = [{"id": 90, "name": "unexpected"}] if self.predecessor_artifacts else []
+            return {"total_count": len(artifacts), "artifacts": artifacts}
+        if path.endswith("/actions/runs/123/artifacts"):
+            return {"total_count": 1, "artifacts": [
+                {"id": 88, "name": "release-distribution", "expired": False, "size_in_bytes": 100}
+            ]}
+        raise AssertionError("unexpected PAGINATE " + path)
+
+    def get(self, path):
+        if path.endswith("/actions/runs/517"):
+            return {
+                "id": 517, "workflow_id": 55, "event": "push", "status": "completed",
+                "conclusion": "failure", "head_branch": "v1.2.3", "head_sha": SHA,
+                "ref": "refs/tags/v1.2.3", "run_attempt": 1,
+                "path": ".github/workflows/release-distribution.yml",
+            }
+        if path.endswith("/actions/runs/123"):
+            return {
+                "id": 123, "workflow_id": 55, "event": "workflow_dispatch",
+                "status": "completed", "conclusion": "success",
+                "head_branch": "v1.2.3", "head_sha": SHA,
+                "path": ".github/workflows/release-distribution.yml",
+                "display_title": "Release workflow / release-workflow-test-0001 / v1.2.3",
+            }
+        raise AssertionError("unexpected GET " + path)
+
+    def request(self, method, path, payload=None, **kwargs):
+        self.dispatch_calls.append((method, path, payload))
+        if self.ambiguous_dispatch:
+            raise GitHubAPIError(503, "upstream unavailable")
+        self.dispatched = True
+        return {}, {}
+
+
+
+
 class MismatchedWorkflowPathClient(ArtifactInventoryClient):
     def paginate(self, path):
         if "/actions/workflows/55/runs?" in path:
@@ -172,6 +251,88 @@ class MismatchedWorkflowPathClient(ArtifactInventoryClient):
 
 
 class ArtifactInventoryTests(unittest.TestCase):
+
+    def test_retry_ignores_only_the_predecessor_failed_tag_push_and_dispatches_once(self):
+        from gateway.api_executor import _release_workflow_artifact_inventory
+        request = make_request(retry_of_issue_number=15167)
+        predecessor = {"issue_number": 15167, "failed_run_id": 517, "workflow_id": 55,
+                       "tag_name": "v1.2.3", "target_sha": SHA, "workflow_path": request.params["workflow_path"]}
+        client = RetryArtifactInventoryClient()
+        def download(command, **kwargs):
+            root = __import__("pathlib").Path(command[command.index("--dir") + 1])
+            (root / "distribution.zip").write_bytes(b"archive")
+        with patch("gateway.api_executor.subprocess.run", side_effect=download):
+            run_id, _, _, source = _release_workflow_artifact_inventory(
+                client, request, "token", 55, "v1.2.3", SHA, "release-distribution", 60,
+                retry_predecessor=predecessor,
+            )
+        self.assertEqual(run_id, 123)
+        self.assertEqual(len(client.dispatch_calls), 1)
+        self.assertTrue(source["dispatch_requested"])
+        self.assertEqual(source["ignored_failed_tag_push_run_id"], 517)
+        self.assertTrue(source["idempotency_claim_reused"])
+
+    def test_retry_reuses_an_existing_exact_successful_dispatch(self):
+        from gateway.api_executor import _release_workflow_artifact_inventory
+        request = make_request(retry_of_issue_number=15167)
+        predecessor = {"issue_number": 15167, "failed_run_id": 517, "workflow_id": 55,
+                       "tag_name": "v1.2.3", "target_sha": SHA, "workflow_path": request.params["workflow_path"]}
+        client = RetryArtifactInventoryClient(dispatch_already_exists=True)
+        def download(command, **kwargs):
+            root = __import__("pathlib").Path(command[command.index("--dir") + 1])
+            (root / "distribution.zip").write_bytes(b"archive")
+        with patch("gateway.api_executor.subprocess.run", side_effect=download):
+            run_id, _, _, source = _release_workflow_artifact_inventory(
+                client, request, "token", 55, "v1.2.3", SHA, "release-distribution", 60,
+                retry_predecessor=predecessor,
+            )
+        self.assertEqual(run_id, 123)
+        self.assertEqual(client.dispatch_calls, [])
+        self.assertFalse(source["dispatch_requested"])
+
+    def test_retry_fails_closed_on_multiple_tag_push_runs_or_unrelated_dispatch(self):
+        from gateway.api_executor import _release_workflow_artifact_inventory
+        request = make_request(retry_of_issue_number=15167)
+        predecessor = {"issue_number": 15167, "failed_run_id": 517, "workflow_id": 55,
+                       "tag_name": "v1.2.3", "target_sha": SHA, "workflow_path": request.params["workflow_path"]}
+        for client in (
+            RetryArtifactInventoryClient(extra_tag_push=True),
+            RetryArtifactInventoryClient(unrelated_dispatch=True),
+        ):
+            with self.assertRaises(TaskError):
+                _release_workflow_artifact_inventory(
+                    client, request, "token", 55, "v1.2.3", SHA, "release-distribution", 60,
+                    retry_predecessor=predecessor,
+                )
+            self.assertEqual(client.dispatch_calls, [])
+
+    def test_retry_fails_closed_if_predecessor_artifact_appears(self):
+        from gateway.api_executor import _release_workflow_artifact_inventory
+        request = make_request(retry_of_issue_number=15167)
+        predecessor = {"issue_number": 15167, "failed_run_id": 517, "workflow_id": 55,
+                       "tag_name": "v1.2.3", "target_sha": SHA, "workflow_path": request.params["workflow_path"]}
+        client = RetryArtifactInventoryClient(predecessor_artifacts=True)
+        with self.assertRaisesRegex(TaskError, "now has artifacts"):
+            _release_workflow_artifact_inventory(
+                client, request, "token", 55, "v1.2.3", SHA, "release-distribution", 60,
+                retry_predecessor=predecessor,
+            )
+        self.assertEqual(client.dispatch_calls, [])
+
+    def test_ambiguous_dispatch_is_read_back_without_a_second_dispatch(self):
+        from gateway.api_executor import _release_workflow_artifact_inventory
+        request = make_request(retry_of_issue_number=15167)
+        predecessor = {"issue_number": 15167, "failed_run_id": 517, "workflow_id": 55,
+                       "tag_name": "v1.2.3", "target_sha": SHA, "workflow_path": request.params["workflow_path"]}
+        client = RetryArtifactInventoryClient(ambiguous_dispatch=True)
+        with patch("gateway.api_executor.time.sleep"):
+            with self.assertRaisesRegex(TaskError, "no second dispatch"):
+                _release_workflow_artifact_inventory(
+                    client, request, "token", 55, "v1.2.3", SHA, "release-distribution", 60,
+                    retry_predecessor=predecessor,
+                )
+        self.assertEqual(len(client.dispatch_calls), 1)
+
     def test_inventory_rejects_mismatched_workflow_path(self):
         from gateway.api_executor import _release_workflow_artifact_inventory
         with patch("gateway.api_executor.time.monotonic", side_effect=[0, 1]):
