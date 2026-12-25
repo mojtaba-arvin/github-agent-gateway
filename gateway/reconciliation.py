@@ -475,6 +475,7 @@ def _diagnose_release_workflow_retry(
     target_sha = params.get("target_sha")
     tag_message = params.get("tag_message")
     workflow_path = params.get("workflow_path")
+    artifact_name = params.get("artifact_name")
     if (
         not isinstance(tag_name, str) or not tag_name
         or not isinstance(target_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", target_sha)
@@ -482,7 +483,7 @@ def _diagnose_release_workflow_retry(
         or not isinstance(workflow_path, str) or not workflow_path.startswith(".github/workflows/")
         or not isinstance(artifact_name, str) or not artifact_name
     ):
-        return _unresolved(ReasonCode.SEMANTIC_READBACK_UNVERIFIED.value, "Release request lacks exact tag, target, tag message, or workflow identity.")
+        return _unresolved(ReasonCode.SEMANTIC_READBACK_UNVERIFIED.value, "Release request lacks exact tag, target, tag message, workflow, or artifact identity.")
     try:
         idempotency_key = release_workflow_idempotency_key(repository, params)
     except Exception:
