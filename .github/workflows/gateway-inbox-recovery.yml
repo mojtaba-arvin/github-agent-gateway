@@ -70,6 +70,7 @@ jobs:
 
       - name: Recover valid Gateway request Issues missed by Preview event delivery
         id: unadmitted
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
