@@ -26,7 +26,6 @@ on:
         required: true
         type: string
 permissions:
-  actions: read
   contents: read
 
 concurrency:
@@ -38,12 +37,21 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions:
-      actions: read
       contents: read
     steps:
+      - name: Mint exact Gateway actions-read token for hourly budget guard
+        id: actions-read-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.GATEWAY_APP_ID }}
+          private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
+          owner: mojtaba-arvin
+          repositories: github-agent-gateway
+          permission-actions: read
+
       - name: Enforce the owner-portfolio hourly API budget
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.actions-read-token.outputs.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           CURRENT_RUN_ID: ${{ github.run_id }}
         run: |
