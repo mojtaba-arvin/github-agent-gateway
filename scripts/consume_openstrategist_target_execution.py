@@ -376,6 +376,11 @@ def validate_openstrategist_state(plan: dict[str, Any], open_dir: Path,
     need(evidence_ledger.get("ledger_digest") == plan["evidence_ledger_digest"],
          "evidence_ledger_digest_mismatch")
     evidence_by_id = ec._validate_evidence_ledger(evidence_ledger)
+    need(plan["execution_ledger_ref"] == "data/executions/ledger.json",
+         "execution_ledger_reference_invalid")
+    execution_ledger = ec.load_execution_ledger(open_dir / "data/executions/ledger.json")
+    need(execution_ledger.get("ledger_digest") == plan["execution_ledger_digest"],
+         "execution_ledger_digest_mismatch")
     required_evidence = set(plan["input_evidence_ids"])
     baseline = set(contract.get("baseline_evidence_ids", [])) | set(contract.get("baseline", {}).get("evidence_ids", []))
     target_evidence = set(contract.get("target_evidence_ids", [])) | set(contract.get("target", {}).get("evidence_ids", []))
@@ -466,6 +471,7 @@ def validate_openstrategist_state(plan: dict[str, Any], open_dir: Path,
     source_digests = {
         "data/projects/gate1-cohort-v1.json": sha256_bytes((open_dir / "data/projects/gate1-cohort-v1.json").read_bytes()),
         "data/projects/registry.json": sha256_bytes((open_dir / "data/projects/registry.json").read_bytes()),
+        "data/executions/ledger.json": sha256_bytes((open_dir / "data/executions/ledger.json").read_bytes()),
         "data/evidence-ledger/ledger.json": sha256_bytes(evidence_path.read_bytes()),
         "data/evidence-ledger/ledger.json.gz": sha256_bytes((open_dir / "data/evidence-ledger/ledger.json.gz").read_bytes()),
         plan["decision_record_ref"]: sha256_bytes(decision_bytes),
@@ -486,8 +492,51 @@ def validate_openstrategist_state(plan: dict[str, Any], open_dir: Path,
     }
     return {"cohort": cohort, "delegation": delegation, "project": project,
             "decision": decision, "proposal": proposal, "contract": contract,
-            "evidence_ledger": evidence_ledger, "case": case, "case_path": case_path,
+            "evidence_ledger": evidence_ledger, "execution_ledger": execution_ledger,
+            "case": case, "case_path": case_path,
             "evidence_by_id": evidence_by_id, "source_digests": source_digests}
+
+
+def validate_cycle_capacity(plan: dict[str, Any], context: dict[str, Any],
+                            open_token: str, open_dir: Path) -> None:
+    cohort = context["cohort"]
+    try:
+        cycle_start = datetime.fromisoformat(cohort["effective_from"].replace("Z", "+00:00"))
+    except (KeyError, ValueError, TypeError) as exc:
+        raise ConsumerError("gate1_cycle_start_invalid") from exc
+    records = context["execution_ledger"].get("records", [])
+    cycle_writes = []
+    for record in records:
+        if record.get("execution_id") == plan["execution_id"] or record.get("target_repo_write_performed") is not True:
+            continue
+        try:
+            recorded_at = datetime.fromisoformat(record["timestamp"].replace("Z", "+00:00"))
+        except (KeyError, ValueError, TypeError) as exc:
+            raise ConsumerError("execution_ledger_record_timestamp_invalid") from exc
+        if recorded_at >= cycle_start:
+            cycle_writes.append(record)
+    existing_current = any(item.get("execution_id") == plan["execution_id"] for item in records)
+    write_increment = 0 if existing_current else 1
+    need(len(cycle_writes) + write_increment <= plan["execution_bounds"]["max_changes_per_cycle"],
+         "gate1_max_changes_per_cycle_exceeded")
+
+    cycle_prs = [item for item in cycle_writes
+                 if item.get("action") in {"pull_request.create", "pull_request.merge"}
+                 or item.get("pull_request_number") is not None]
+    is_pr_action = plan["action"] == "pull_request.create"
+    pr_increment = 1 if is_pr_action and not existing_current else 0
+    need(len(cycle_prs) + pr_increment <= plan["execution_bounds"]["max_prs_per_cycle"],
+         "gate1_max_prs_per_cycle_exceeded")
+    project_prs = [item for item in cycle_prs if item.get("project_id") == plan["project_id"]]
+    need(len(project_prs) + pr_increment <= plan["execution_bounds"]["max_prs_per_project"],
+         "gate1_max_prs_per_project_exceeded")
+
+    open_prs = gh_api(f"repos/{OPENSTRATEGIST_REPO}/pulls?state=open&per_page=100", open_token, open_dir)
+    marker = "<!-- openstrategist-gate1-execution-record:v1 -->"
+    pending = [item for item in open_prs if marker in (item.get("body") or "")]
+    other_pending = [item for item in pending if plan["execution_id"] not in (item.get("body") or "")]
+    need(not other_pending, "previous_gate1_execution_record_pr_pending")
+    need(len(pending) <= 1, "duplicate_pending_gate1_execution_record_pr")
 
 
 def verify_target_repository(plan: dict[str, Any], token: str, cwd: Path) -> None:
@@ -923,7 +972,7 @@ def persist_openstrategist_update(open_dir: Path, open_token: str, ec: Any,
     else:
         run_command(["git", "checkout", "-B", branch, "origin/main"], open_dir)
         ledger_path = open_dir / "data/executions/ledger.json"
-        ledger = load_json(ledger_path)
+        ledger = ec.load_execution_ledger(ledger_path)
         existing = [item for item in ledger.get("records", [])
                     if item.get("execution_id") == record["execution_id"]]
         need(len(existing) <= 1, "duplicate_execution_record")
@@ -948,8 +997,11 @@ def persist_openstrategist_update(open_dir: Path, open_token: str, ec: Any,
                           "head": branch, "base": "main",
                           "body": f"Record owner-delegated Gate 1 execution {record['execution_id']}.\n\n"
                                   f"Target: {record['repository_full_name']}\nAction: {record['action']}\n"
+                                  f"Target PR: {record.get('pull_request_url') or ''}\n"
+                                  f"Target issue: {(record.get('result') or {}).get('issue_url') or ''}\n"
                                   f"Decision: {record['decision_record_ref']}\n"
                                   f"Evidence digest: {plan['evidence_ledger_digest']}\n\n"
+                                  "<!-- openstrategist-gate1-execution-record:v1 -->\n"
                                   "Submitted through the protected PR lifecycle; no direct main write."})
     run_command(["gh", "pr", "merge", str(pr["number"]), "--repo", OPENSTRATEGIST_REPO,
                  "--auto", "--squash"], open_dir, token=open_token)
@@ -995,6 +1047,7 @@ def main() -> int:
                 current_digest = run_command(["bash", "-lc",
                     f"set -o pipefail; git show origin/main:{relative} | sha256sum | cut -d ' ' -f1"], open_dir)
             need(current_digest == expected_digest, "openstrategist_authorization_source_changed")
+        validate_cycle_capacity(plan, context, open_token, open_dir)
         if args.phase == "inspect":
             output = Path(os.environ["GITHUB_OUTPUT"])
             with output.open("a", encoding="utf-8") as handle:
