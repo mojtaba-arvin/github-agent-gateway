@@ -3931,6 +3931,64 @@ class RepositoryAutoMergeExecutionTests(unittest.TestCase):
         self.assertEqual(client.writes, [("PATCH", "/repos/" + REPO, {"allow_auto_merge": True})])
         self.assertEqual(client.get_calls, ["/repos/" + REPO, "/repos/" + REPO, "/repos/" + REPO])
 
+    def test_auto_merge_update_can_set_delete_branch_on_merge_and_verify_both(self):
+        client = self.Client()
+        client.metadata["delete_branch_on_merge"] = False
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("rest.repository.auto_merge.update", {
+                "allow_auto_merge": True,
+                "delete_branch_on_merge": True,
+            }), "app-token")
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(result["data"], {
+            "allow_auto_merge": True,
+            "previous_allow_auto_merge": False,
+            "changed": True,
+            "verified": True,
+            "delete_branch_on_merge": True,
+            "previous_delete_branch_on_merge": False,
+            "changed_fields": ["allow_auto_merge", "delete_branch_on_merge"],
+        })
+        self.assertEqual(client.writes, [(
+            "PATCH", "/repos/" + REPO,
+            {"allow_auto_merge": True, "delete_branch_on_merge": True},
+        )])
+
+    def test_auto_merge_update_with_delete_branch_on_merge_is_idempotent(self):
+        client = self.Client()
+        client.metadata["allow_auto_merge"] = True
+        client.metadata["delete_branch_on_merge"] = True
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("rest.repository.auto_merge.update", {
+                "allow_auto_merge": True,
+                "delete_branch_on_merge": True,
+            }), "app-token")
+        self.assertEqual(result["status"], "ok")
+        self.assertFalse(result["data"]["changed"])
+        self.assertEqual(result["data"]["changed_fields"], [])
+        self.assertEqual(client.writes, [])
+
+    def test_auto_merge_update_fails_when_delete_branch_readback_does_not_match(self):
+        client = self.Client()
+        client.metadata["delete_branch_on_merge"] = False
+        client.apply = False
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            with self.assertRaisesRegex(TaskError, "repository merge settings did not match"):
+                execute(request("rest.repository.auto_merge.update", {
+                    "allow_auto_merge": True,
+                    "delete_branch_on_merge": True,
+                }), "app-token")
+
+    def test_auto_merge_update_rejects_non_boolean_delete_branch_on_merge(self):
+        client = self.Client()
+        client.metadata["delete_branch_on_merge"] = False
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            with self.assertRaisesRegex(TaskError, "delete_branch_on_merge must be a boolean"):
+                execute(request("rest.repository.auto_merge.update", {
+                    "allow_auto_merge": True,
+                    "delete_branch_on_merge": "true",
+                }), "app-token")
+
     def test_auto_merge_update_is_idempotent_when_already_enabled(self):
         client = self.Client()
         client.metadata["allow_auto_merge"] = True
