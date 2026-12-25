@@ -1212,6 +1212,7 @@ class P0WorkflowExecutionTests(unittest.TestCase):
         self.assertEqual(result["status"], "dispatched")
         self.assertEqual(result["data"]["run_id"], 123)
         self.assertEqual(client.run_id_reads, 5)
+        self.assertEqual(result["data"]["readback_attempts"], 5)
         self.assertEqual(sleep.call_count, 4)
 
     def test_workflow_dispatch_keeps_permanent_run_readback_404_unconfirmed(self):
