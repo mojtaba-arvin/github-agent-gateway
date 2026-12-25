@@ -332,8 +332,13 @@ def markdown_summary(summary: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def owner_portfolio_repository_ids(destination_root: Path) -> set[int]:
-    """Derive provisional-source scope from the current owner manifest and autonomy policy."""
+def owner_portfolio_repository_ids(
+    destination_root: Path,
+    *,
+    expected_owner_id: int | None = None,
+    expected_owner_login: str | None = None,
+) -> set[int]:
+    """Derive provisional-source scope and bind it to the authenticated Gateway requester."""
     manifest_path = destination_root / "data" / "portfolio" / "manifest.json"
     policy_path = destination_root / "policies" / "autonomy" / "v1" / "self-owned-pilot.json"
     try:
@@ -362,6 +367,17 @@ def owner_portfolio_repository_ids(destination_root: Path) -> set[int]:
         raise ValueError("the owner portfolio identity or autonomy scope is invalid")
     if owner["github_user_id"] != policy_owner["github_user_id"] or owner["login"].casefold() != policy_owner["login"].casefold():
         raise ValueError("the portfolio owner does not match the autonomy policy owner")
+    if expected_owner_id is not None or expected_owner_login is not None:
+        if (
+            type(expected_owner_id) is not int or expected_owner_id <= 0
+            or not isinstance(expected_owner_login, str) or not expected_owner_login.strip()
+        ):
+            raise ValueError("the trusted Gateway requester identity is invalid")
+        if (
+            owner["github_user_id"] != expected_owner_id
+            or owner["login"].casefold() != expected_owner_login.casefold()
+        ):
+            raise ValueError("the owner portfolio identity does not match the trusted Gateway requester")
     if scope.get("repository_selection") != "owner_owned" or scope.get("include_private") is not False or scope.get("include_archived") is not False or scope.get("require_verified_owner") is not True:
         raise ValueError("the autonomy policy does not authorize verified public owner-owned collection")
     if policy.get("status") != "enabled" or not isinstance(operations, dict) or "evidence.collect" not in operations.get("allowed", []):
@@ -418,8 +434,14 @@ def owner_portfolio_repository_ids(destination_root: Path) -> set[int]:
     return result
 
 
-def allowlisted_repository_ids(collector_root: Path, destination_root: Path | None = None) -> set[int]:
-    """Union explicit project mappings with policy-authorized provisional owner sources."""
+def allowlisted_repository_ids(
+    collector_root: Path,
+    destination_root: Path | None = None,
+    *,
+    expected_owner_id: int | None = None,
+    expected_owner_login: str | None = None,
+) -> set[int]:
+    """Union explicit project mappings with requester-bound provisional owner sources."""
     mapping_root = destination_root if destination_root is not None else collector_root
     mapping_path = mapping_root / "data" / "projects" / "collector-map.json"
     try:
@@ -444,7 +466,11 @@ def allowlisted_repository_ids(collector_root: Path, destination_root: Path | No
                 raise ValueError("the reviewed collector map contains duplicate or invalid repository IDs")
             result.add(repository_id)
     if destination_root is not None:
-        result.update(owner_portfolio_repository_ids(destination_root))
+        result.update(owner_portfolio_repository_ids(
+            destination_root,
+            expected_owner_id=expected_owner_id,
+            expected_owner_login=expected_owner_login,
+        ))
     if not result:
         raise ValueError("the reviewed collector map and owner policy have no allowlisted repository IDs")
     return result
@@ -454,6 +480,8 @@ def _main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--collector-root", required=True, type=Path)
     parser.add_argument("--destination-root", type=Path, help="Current OpenStrategist checkout containing the owner manifest and autonomy policy")
+    parser.add_argument("--expected-owner-id", type=int, help="Authenticated Gateway requester GitHub user ID")
+    parser.add_argument("--expected-owner-login", help="Authenticated Gateway requester login")
     parser.add_argument("--output-dir", required=True, type=Path)
     parser.add_argument("--summary-json", required=True, type=Path)
     parser.add_argument("--summary-markdown", required=True, type=Path)
@@ -483,7 +511,14 @@ def _main() -> int:
         exact_workflow_run_ids = parse_exact_ids(
             args.exact_workflow_run_ids, field="--exact-workflow-run-ids"
         )
-        allowed_repository_ids = allowlisted_repository_ids(args.collector_root, args.destination_root)
+        if args.destination_root is not None and (args.expected_owner_id is None or not args.expected_owner_login):
+            raise ValueError("the authenticated Gateway requester identity is required with the destination owner policy")
+        allowed_repository_ids = allowlisted_repository_ids(
+            args.collector_root,
+            args.destination_root,
+            expected_owner_id=args.expected_owner_id,
+            expected_owner_login=args.expected_owner_login,
+        )
         if not exact_repository_ids:
             raise ValueError("exact source repository IDs are required; batch discovery is disabled")
         if not set(exact_repository_ids).issubset(allowed_repository_ids):
