@@ -109,9 +109,7 @@ def _readback_items(document: object, key: str) -> list[dict[str, Any]] | None:
     elif isinstance(document, dict):
         items = document.get(key)
         total = document.get("total_count")
-        if type(total) is int and (total < len(items) if isinstance(items, list) else True):
-            return None
-        if type(total) is int and total > len(items):
+        if type(total) is int and (not isinstance(items, list) or total != len(items)):
             return None
     else:
         return None
@@ -189,7 +187,8 @@ def _diagnose_release_workflow(
     runs = _readback_items(runs_document, "workflow_runs")
     if runs_status != 200 or runs is None or len(runs) >= 100:
         return _unresolved(ReasonCode.READBACK_UNAVAILABLE.value, "The exact release workflow run inventory is incomplete or unavailable.")
-    exact_runs = []
+    tag_push_runs = []
+    exact_dispatch_runs = []
     for item in runs:
         if (
             item.get("workflow_id") != workflow_id or item.get("path") != workflow_path
@@ -198,11 +197,15 @@ def _diagnose_release_workflow(
             continue
         event = item.get("event")
         if event == "push":
-            exact_runs.append(item)
+            tag_push_runs.append(item)
         elif event == "workflow_dispatch":
             correlation = item.get("display_title") or item.get("name") or ""
             if isinstance(correlation, str) and request_id in correlation and tag_name in correlation:
-                exact_runs.append(item)
+                exact_dispatch_runs.append(item)
+    if params.get("retry_of_issue_number") is not None:
+        exact_runs = exact_dispatch_runs if exact_dispatch_runs else tag_push_runs
+    else:
+        exact_runs = tag_push_runs
     if len(exact_runs) != 1:
         return _unresolved(
             ReasonCode.READBACK_UNAVAILABLE.value,
@@ -292,7 +295,7 @@ def _diagnose_release_workflow(
             },
             "retry_authorized": False,
         }
-    if run_state == "completed" and conclusion == "success" and len(named_artifacts) == 1 and not artifacts:
+    if run_state == "completed" and conclusion == "success" and len(named_artifacts) == 1 and len(artifacts) == 1:
         return {
             "status": "resolved",
             "reason_code": ReasonCode.RELEASE_RETRY_SAFE.value,
