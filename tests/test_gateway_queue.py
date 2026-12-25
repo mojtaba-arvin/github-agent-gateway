@@ -27,7 +27,7 @@ class RepositoryQueuedRunInventoryCredentialTests(unittest.TestCase):
         self.assertEqual(result["credential_kind"], "workflow_job_token")
         api_call.assert_called_once_with(
             "workflow-job-token", "GET",
-            "/repos/owner/repo/actions/runs?status=queued&per_page=100",
+            "/repos/owner/repo/actions/runs?status=queued&per_page=100", None,
         )
 
     def test_repository_inventory_classifies_permission_denial_without_exposing_raw_body(self):
