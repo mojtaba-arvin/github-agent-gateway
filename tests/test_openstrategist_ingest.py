@@ -73,18 +73,20 @@ class ExactRepositoryTokenTests(unittest.TestCase):
 class BatchSelectionTests(unittest.TestCase):
     def test_batches_rotate_without_starving_later_repositories(self):
         repositories = [{"repository_id": number} for number in range(1, 61)]
-        first = select_batch(repositories, run_number=1, batch_size=25)
-        second = select_batch(repositories, run_number=2, batch_size=25)
-        third = select_batch(repositories, run_number=3, batch_size=25)
-        self.assertEqual(len(first), 25)
-        self.assertEqual(len(second), 25)
-        self.assertEqual(len(third), 10)
-        self.assertEqual(len({item["repository_id"] for item in first + second + third}), 60)
-        self.assertEqual(select_batch(repositories, run_number=4, batch_size=25)[0]["repository_id"], 1)
+        first = select_batch(repositories, run_number=1, batch_size=5)
+        second = select_batch(repositories, run_number=2, batch_size=5)
+        third = select_batch(repositories, run_number=3, batch_size=5)
+        last = select_batch(repositories, run_number=12, batch_size=5)
+        self.assertEqual(len(first), 5)
+        self.assertEqual(len(second), 5)
+        self.assertEqual(len(third), 5)
+        self.assertEqual(len(last), 5)
+        self.assertEqual(len({item["repository_id"] for item in first + second + third + last}), 20)
+        self.assertEqual(select_batch(repositories, run_number=13, batch_size=5)[0]["repository_id"], 1)
 
     def test_batch_size_is_bounded(self):
         with self.assertRaises(ValueError):
-            select_batch([{"repository_id": 1}], run_number=1, batch_size=26)
+            select_batch([{"repository_id": 1}], run_number=1, batch_size=6)
 
 
 class CandidateAndCheckpointTests(unittest.TestCase):
