@@ -373,7 +373,7 @@ class ReleaseWorkflowSafeRetryDiagnosisTests(unittest.TestCase):
             "target": {"repository": self.repository},
             "params": params,
         }
-        self.body = "gateway-request:v1\\n" + json.dumps(payload)
+        self.body = "gateway-request:v1\n" + json.dumps(payload)
         self.request = parse_request(self.body)
         self.request_digest = request_digest(self.body)
         self.idempotency_key = release_workflow_idempotency_key(self.repository, params)
