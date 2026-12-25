@@ -916,9 +916,12 @@ def _diagnose_workflow_dispatch_without_run_id(
         and isinstance(target_ref, str) and target_ref
         and isinstance(request_id_input, str) and request_id_input
         and isinstance(inputs, dict)
-        and payload.get("request_id") == request_id
-        and payload.get("repository") == repository
-        and payload.get("operation") == "workflow.dispatch"
+        and record.get("request_id") == request_id
+        and record.get("repository") == repository
+        and record.get("operation") == "workflow.dispatch"
+        and payload.get("request_id", request_id) == request_id
+        and payload.get("repository", repository) == repository
+        and payload.get("operation", "workflow.dispatch") == "workflow.dispatch"
         and data.get("request_id", request_id) == request_id
     ):
         return _unresolved(
@@ -1324,11 +1327,14 @@ def diagnose_read_only(
         run_url = data.get("run_url")
         if run_id is None:
             if (
-                payload.get("request_id") != request_id
-                or payload.get("repository") != repository
-                or payload.get("operation") != "workflow.dispatch"
+                record.get("request_id") != request_id
+                or record.get("repository") != repository
+                or record.get("operation") != "workflow.dispatch"
+                or payload.get("request_id", request_id) != request_id
+                or payload.get("repository", repository) != repository
+                or payload.get("operation", "workflow.dispatch") != "workflow.dispatch"
             ):
-                return _unresolved(reason_code, "Dispatch result does not match the immutable request identity.")
+                return _unresolved(reason_code, "Dispatch admission record or any present terminal-result identity field conflicts with the immutable request.")
             return _diagnose_workflow_dispatch_without_run_id(
                 request, record, payload, data, read_public, repository, owner, name, request_id, params,
             )
