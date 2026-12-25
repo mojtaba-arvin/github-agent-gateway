@@ -578,9 +578,11 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn("id: publish-result", self.apply)
         success = self.apply.split("Publish the sanitized result to the source Issue", 1)[1].split("Publish structured request-validation rejection", 1)[0]
         failure = self.apply.split("Publish a sanitized failure result", 1)[1].split("  privacy-cleanup:", 1)[0]
-        expected_token = "GH_TOKEN: ${{ steps.gateway-app-token.outputs.token || github.token }}"
+        expected_token = "GH_TOKEN: ${{ github.token }}"
         self.assertIn(expected_token, success)
         self.assertIn(expected_token, failure)
+        self.assertNotIn("steps.gateway-app-token.outputs.token", success)
+        self.assertNotIn("steps.gateway-app-token.outputs.token", failure)
         self.assertIn("GATEWAY_APP_SLUG: ${{ steps.gateway-app-token.outputs.app-slug || steps.release-app-token.outputs.app-slug || steps.installation-token.outputs.app-slug || steps.app-token.outputs.app-slug }}", success)
         self.assertIn("id: publish-failure", self.apply)
         self.assertNotIn("Close a terminal result", self.apply)
