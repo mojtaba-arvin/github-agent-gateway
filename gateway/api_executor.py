@@ -3006,8 +3006,35 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
         workflow_path = wf.get("path")
         if type(workflow_id) is not int or workflow_id <= 0 or not isinstance(workflow_path, str) or not workflow_path.startswith(".github/workflows/"):
             raise TaskError("workflow identity is incomplete; refusing target correlation")
-        resolved = client.get(repo + "/commits/" + _segment(ref, "workflow ref"))
-        if not isinstance(resolved,dict) or not re.fullmatch(r"[0-9a-f]{40}",str(resolved.get("sha",""))):
+        # Resolve refs through the small Git References API response. The
+        # /commits/{ref} endpoint includes commit details, stats, and potentially
+        # a very large file list; it can exceed Gateway's bounded 1 MB response
+        # limit for repositories with large commits. A full SHA needs no lookup.
+        resolved_sha = ref if re.fullmatch(r"[0-9a-f]{40}", ref) else ""
+        if not resolved_sha:
+            for namespace in ("heads", "tags"):
+                try:
+                    reference = client.get(_git_reference_path(repo, namespace, ref))
+                except GitHubAPIError as exc:
+                    if exc.status == 404:
+                        continue
+                    raise
+                git_object = reference.get("object") if isinstance(reference, dict) else None
+                for _ in range(5):
+                    if not isinstance(git_object, dict):
+                        break
+                    object_type = git_object.get("type")
+                    object_sha = git_object.get("sha")
+                    if object_type == "commit" and isinstance(object_sha, str) and re.fullmatch(r"[0-9a-f]{40}", object_sha):
+                        resolved_sha = object_sha
+                        break
+                    if object_type != "tag" or not isinstance(object_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", object_sha):
+                        break
+                    annotated_tag = client.get(repo + "/git/tags/" + object_sha)
+                    git_object = annotated_tag.get("object") if isinstance(annotated_tag, dict) else None
+                if resolved_sha:
+                    break
+        if not resolved_sha:
             raise TaskError("workflow ref did not resolve to a commit")
         # GitHub requires workflow_dispatch definitions to exist on the default branch.
         # The requested ref selects the execution context (GITHUB_REF/GITHUB_SHA), not
@@ -3045,7 +3072,7 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
                 if run.get("workflow_id") == workflow_id
                 and run.get("path", "").split("@", 1)[0] == workflow_path
                 and str(((run.get("repository") or {}).get("full_name")) or "").casefold() == request.repository.casefold()
-                and run.get("head_sha") == resolved.get("sha")
+                and run.get("head_sha") == resolved_sha
                 and (re.fullmatch(r"[0-9a-f]{40}", ref) or run.get("head_branch") == ref)
             ]
             if len(exact_matches) != 1:
@@ -3174,7 +3201,7 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
                 and run_path == workflow_path
                 and run_repository.casefold() == request.repository.casefold()
                 and run.get("event") == "workflow_dispatch"
-                and run.get("head_sha") == resolved.get("sha")
+                and run.get("head_sha") == resolved_sha
                 and isinstance(run_branch, str)
                 and bool(run_branch)
                 and (re.fullmatch(r"[0-9a-f]{40}", ref) or run_branch == ref)
@@ -3215,7 +3242,7 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
             time.sleep(2)
             runs = _workflow_runs_page(client, runs_path)
             candidates = [r for r in runs if str(r.get("id", "")) != current_run_id and
-                          r.get("head_sha") == resolved.get("sha") and
+                          r.get("head_sha") == resolved_sha and
                           r.get("workflow_id") == workflow_id and
                           str(((r.get("repository") or {}).get("full_name")) or "").casefold() == request.repository.casefold() and
                           r.get("path", "").split("@", 1)[0] == workflow_path and
@@ -3227,7 +3254,7 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
                 expected_url = f"https://github.com/{request.repository}/actions/runs/{run_id}"
                 if (type(run_id) is int and run_id > 0 and run_url == expected_url
                         and isinstance(run.get("head_branch"), str) and bool(run.get("head_branch"))
-                        and run.get("head_sha") == resolved.get("sha")
+                        and run.get("head_sha") == resolved_sha
                         and (re.fullmatch(r"[0-9a-f]{40}", ref) or run.get("head_branch") == ref)):
                     return _result(op, "dispatched", {
                         "repository": request.repository, "workflow_id": workflow_id,
@@ -3240,7 +3267,7 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
                 break
         return _result(op, "result_unconfirmed", {
             "repository": request.repository, "workflow_id": workflow_id,
-            "workflow_path": workflow_path, "ref": ref, "head_sha": resolved.get("sha"),
+            "workflow_path": workflow_path, "ref": ref, "head_sha": resolved_sha,
             "outcome": "dispatch_accepted_unmatched", "retry_authorized": False},
             warning="Dispatch was accepted, but no unique exact target workflow run could be correlated. Do not redispatch; reconcile the exact target run read-only.")
 
