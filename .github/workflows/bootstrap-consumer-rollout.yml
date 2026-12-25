@@ -3,16 +3,19 @@ name: Bootstrap consumer automatic rollout
 run-name: Bootstrap consumer rollout / ${{ inputs.gateway_request_id || github.run_id }}
 
 on:
-  schedule:
-    - cron: "*/15 * * * *"
   workflow_dispatch:
     inputs:
       gateway_request_id:
         description: Opaque Gateway request correlation ID
         required: false
         type: string
+      scope_expanded:
+        description: Confirm this run is authorized to inspect enrolled consumer repositories
+        required: true
+        type: boolean
+        default: false
       mode:
-        description: Scheduled runs are preview-only; Apply requires explicit confirmation
+        description: Preview is read-only; Apply also requires explicit mutation confirmation
         required: true
         type: choice
         options:
@@ -34,6 +37,7 @@ concurrency:
 
 jobs:
   rollout:
+    if: inputs.scope_expanded == true
     name: Reconcile enrolled Bootstrap consumers without exposing target identities
     runs-on: ubuntu-latest
     timeout-minutes: 360
@@ -145,7 +149,9 @@ jobs:
           BOOTSTRAP_SOURCE_COMMIT: ${{ steps.classify.outputs.source_commit }}
           BOOTSTRAP_TEMPLATE_SOURCE_READY: ${{ steps.source-pin.outputs.ready || 'false' }}
           BOOTSTRAP_LEGACY_SOURCE_ROOT: bootstrap-legacy-source
-          BOOTSTRAP_ROLLOUT_MODE: ${{ github.event_name == 'schedule' && 'preview' || inputs.mode || 'preview' }}
+          BOOTSTRAP_ROLLOUT_SCOPE_EXPANDED: ${{ inputs.scope_expanded || 'false' }}
+          BOOTSTRAP_ROLLOUT_MODE: ${{ inputs.mode || 'preview' }}
+          BOOTSTRAP_ROLLOUT_APPLY_SCOPE_CONFIRMED: ${{ inputs.apply_scope_confirmed || 'false' }}
           BOOTSTRAP_ROLLOUT_APPLY_SCOPE_CONFIRMED: ${{ inputs.apply_scope_confirmed || 'false' }}
         run: python scripts/run_bootstrap_consumer_rollout.py
 
