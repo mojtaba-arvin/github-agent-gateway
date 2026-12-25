@@ -1866,7 +1866,7 @@ class ReleaseWorkflowPublishedResultDiagnosisTests(unittest.TestCase):
         self.assertTrue(published)
         self.assertEqual(record["mutation_count"], 3)
         self.assertEqual(record["mutation_evidence_sha256"], diagnosis["evidence"]["mutation_evidence_sha256"])
-        self.assertEqual(record["terminal_status"], "SUCCESS")
+        self.assertEqual(record["terminal_status"], "ok")
         self.assertEqual(record["original_terminal_status"], "RESULT_UNCONFIRMED")
         self.assertTrue(any(
             call[1] == "DELETE" and call[2].endswith("/issues/16428/labels/gateway-result-unconfirmed")
