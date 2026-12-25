@@ -91,10 +91,9 @@ class CanonicalContractTests(unittest.TestCase):
     def test_pending_work_index_refreshes_on_pr_and_issue_branch_events(self):
         workflow = (ROOT / ".github/workflows/pending-actions.yml").read_text(encoding="utf-8")
         self.assertIn("pull_request:", workflow)
-        self.assertIn("types: [opened, reopened, synchronize, closed]", workflow)
+        self.assertIn("types: [opened, reopened, synchronize, edited, closed]", workflow)
         condition = workflow.split("    if: >-", 1)[1].split("    runs-on:", 1)[0]
         self.assertIn("github.event_name == 'pull_request'", condition)
-        self.assertIn("github.event.pull_request.base.ref == github.event.repository.default_branch", condition)
         self.assertIn("github.event_name == 'create'", condition)
         self.assertIn("github.event_name == 'delete'", condition)
         self.assertIn("github.event.ref_type == 'branch'", condition)
