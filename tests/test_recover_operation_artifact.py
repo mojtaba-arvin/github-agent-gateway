@@ -52,7 +52,7 @@ class MutationArtifactDownloadTests(unittest.TestCase):
         repository = "mojtaba-arvin/github-agent-gateway"
         artifact_name = "gateway-mutation-journal-15167-51736091401"
         record = {"schema_version": 1, "event": "mutation_started", "mutation": {"sequence": 1}}
-        raw = (json.dumps(record, sort_keys=True) + "\\n").encode("utf-8")
+        raw = (json.dumps(record, sort_keys=True) + "\n").encode("utf-8")
 
         def fake_run(command, **kwargs):
             root = Path(command[command.index("--dir") + 1])
