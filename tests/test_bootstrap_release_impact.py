@@ -334,6 +334,7 @@ class BootstrapReleaseImpactTests(unittest.TestCase):
         self.assertIn("update-policy-v1", result["migration_ids"])
         self.assertEqual(result["diagnostics"], [])
 
+    # Exact schema snapshots from Bootstrap commits 4aef0587 and ff348abf.
     def test_exact_bootstrap_v1_0_8_update_policy_schema_transition_is_compatible(self):
         fixture_root = ROOT / "tests" / "fixtures"
         old_schema = (fixture_root / "bootstrap-manifest-v1.0.0.schema.json").read_bytes()
