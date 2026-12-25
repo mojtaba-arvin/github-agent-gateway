@@ -420,6 +420,7 @@ def validate_openstrategist_state(plan: dict[str, Any], open_dir: Path,
         "data/projects/gate1-cohort-v1.json": sha256_bytes((open_dir / "data/projects/gate1-cohort-v1.json").read_bytes()),
         "data/projects/registry.json": sha256_bytes((open_dir / "data/projects/registry.json").read_bytes()),
         "data/evidence-ledger/ledger.json": sha256_bytes(evidence_path.read_bytes()),
+        "data/evidence-ledger/ledger.json.gz": sha256_bytes((open_dir / "data/evidence-ledger/ledger.json.gz").read_bytes()),
         plan["decision_record_ref"]: sha256_bytes(decision_bytes),
         plan["proposal_ref"]: sha256_bytes(proposal_bytes),
         plan["case_record_ref"]: sha256_bytes(case_bytes),
@@ -427,6 +428,8 @@ def validate_openstrategist_state(plan: dict[str, Any], open_dir: Path,
         "schemas/execution-record-v1.2.schema.json": sha256_bytes((open_dir / "schemas/execution-record-v1.2.schema.json").read_bytes()),
         "schemas/strategic-pilot-case-v1.2.schema.json": sha256_bytes((open_dir / "schemas/strategic-pilot-case-v1.2.schema.json").read_bytes()),
         "scripts/execution_controller.py": sha256_bytes((open_dir / "scripts/execution_controller.py").read_bytes()),
+        "scripts/project_registry.py": sha256_bytes((open_dir / "scripts/project_registry.py").read_bytes()),
+        "schemas/project-registry-v1.schema.json": sha256_bytes((open_dir / "schemas/project-registry-v1.schema.json").read_bytes()),
     }
     return {"cohort": cohort, "delegation": delegation, "project": project,
             "decision": decision, "proposal": proposal, "contract": contract,
@@ -851,6 +854,7 @@ def main() -> int:
     run_id = int(os.environ["PREFLIGHT_RUN_ID"])
     expected_preflight_request_id = os.environ["EXPECTED_PREFLIGHT_REQUEST_ID"]
     gateway_request_id = os.environ["GATEWAY_REQUEST_ID"]
+    target_write_performed = False
     try:
         plan, _, run = download_preflight(run_id, open_token, open_dir,
                                           expected_preflight_request_id, gateway_request_id)
@@ -877,6 +881,7 @@ def main() -> int:
         target_result = (execute_pull_request(plan, target_token, open_dir)
                          if plan["action"] == "pull_request.create"
                          else execute_issue_close(plan, target_token, open_dir))
+        target_write_performed = target_result.get("target_repo_write_performed") is True
         actor = gh_api("user", target_token, open_dir)
         record = build_execution_record(plan, context, target_result,
                                         {"id": actor.get("id"), "login": actor.get("login")})
@@ -896,7 +901,7 @@ def main() -> int:
     except Exception as exc:
         code = str(exc) if isinstance(exc, ConsumerError) else f"consumer_error:{type(exc).__name__}"
         write_result({"status": "blocked" if args.phase == "inspect" else "failed",
-                      "reason": code, "target_repo_write_performed": False})
+                      "reason": code, "target_repo_write_performed": target_write_performed})
         return 1
 
 
