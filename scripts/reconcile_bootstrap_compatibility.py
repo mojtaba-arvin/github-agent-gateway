@@ -1067,11 +1067,15 @@ def update_product_catalog(content: str, newest: dict[str, Any], old_sha: str, o
 
 def update_test_contract(content: str, newest: dict[str, Any], old_sha: str,
                          compatibility_sources: list[str]) -> str:
-    updated = content.replace(
-        f'assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "{old_sha}")',
-        f'assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "{newest["release_commit"]}")',
+    source_assertion = re.compile(
+        r'(self\.assertEqual\(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,\s*")[0-9a-f]{40}(")'
     )
-    if updated == content and f'assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "{newest["release_commit"]}")' not in content:
+    updated, source_count = source_assertion.subn(
+        rf'\g<1>{newest["release_commit"]}\g<2>',
+        content,
+        count=1,
+    )
+    if source_count != 1 and f'self.assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "{newest["release_commit"]}")' not in content:
         raise ReconcileError("Cannot update or verify the Template Update source assertion in contract tests")
     updated, independence_count = re.subn(
         r"assertEqual\(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT\)",
