@@ -76,6 +76,11 @@ def _rollout_exception_diagnostic(error: Exception, repository: str, stage: str)
     if repository:
         detail = re.sub(re.escape(repository), "[consumer]", detail, flags=re.IGNORECASE)
     detail = re.sub(r"https?://[^\s)\]}]+", "[url]", detail)
+    detail = re.sub(
+        r"(?<![A-Za-z0-9])(?:\.\.?/)?[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)+",
+        "[path]",
+        detail,
+    )
     detail = re.sub(r"(?i)\bbearer\s+\S+", "Bearer [redacted]", detail)
     detail = re.sub(r"\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\b", "[redacted]", detail)
     detail = re.sub(r"(?i)\b(?:token|private[_ -]?key)\s*[=:]\s*\S+", "[redacted]", detail)
