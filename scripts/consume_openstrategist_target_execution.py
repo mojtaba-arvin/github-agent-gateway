@@ -1,0 +1,757 @@
+#!/usr/bin/env python3
+"""Fail-closed consumer for OpenStrategist v1.2 owner-delegated target actions."""
+
+from __future__ import annotations
+
+import argparse
+import fnmatch
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+from urllib.parse import quote
+
+from jsonschema import Draft202012Validator, FormatChecker
+
+GATEWAY_REPO = "mojtaba-arvin/github-agent-gateway"
+OPENSTRATEGIST_REPO = "mojtaba-arvin/openstrategist"
+PREFLIGHT_WORKFLOW = ".github/workflows/execution-controller.yml"
+CONSUMER_WORKFLOW = ".github/workflows/openstrategist-target-execution-consumer.yml"
+PLAN_SCHEMA = Path(__file__).resolve().parents[1] / "schemas/openstrategist-target-execution-plan-v1.2.schema.json"
+MAX_ARTIFACT_BYTES = 2_000_000
+OWNER_ID = 6056661
+DELEGATION_REF = "data/projects/gate1-cohort-v1.json#delegation"
+REQUIRED_PROHIBITIONS = {
+    "direct_main_write", "workflow_changes", "secret_changes", "policy_changes",
+    "repository_settings_changes", "branch_protection_changes", "security_policy_changes",
+}
+DENIED_PATHS = (
+    ".github/workflows/**", ".github/actions/**", ".github/agent-capabilities.md",
+    "AGENTS.md", "CODEOWNERS", "**/CODEOWNERS", ".env*", "**/.env*",
+    "secrets/**", "**/secrets/**", "*.pem", "**/*.pem", "*.key", "**/*.key",
+    "policies/**", "**/policies/**", "SECURITY.md",
+)
+
+
+class ConsumerError(RuntimeError):
+    pass
+
+
+def need(condition: bool, code: str) -> None:
+    if not condition:
+        raise ConsumerError(code)
+
+
+def utc_now() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+def sha256_bytes(value: bytes) -> str:
+    return hashlib.sha256(value).hexdigest()
+
+
+def canonical_sha256(value: Any) -> str:
+    encoded = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+    return sha256_bytes(encoded)
+
+
+def load_json(path: Path) -> Any:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ConsumerError(f"json_read_failed:{path.name}") from exc
+
+
+def write_json(path: Path, value: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(value, indent=2, sort_keys=True, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+def safe_data_path(root: Path, relative: str) -> Path:
+    need(isinstance(relative, str) and relative.startswith("data/") and "\\" not in relative,
+         "unsafe_openstrategist_path")
+    path = (root / relative).resolve()
+    need(path.is_relative_to(root.resolve()), "openstrategist_path_escape")
+    return path
+
+
+def run_command(args: list[str], cwd: Path, token: str | None = None,
+                input_text: str | None = None, timeout: int = 120) -> str:
+    env = os.environ.copy()
+    if token:
+        env["GH_TOKEN"] = token
+    result = subprocess.run(args, cwd=cwd, env=env, input=input_text, text=True,
+                            capture_output=True, timeout=timeout, check=False)
+    if result.returncode:
+        raise ConsumerError(f"command_failed:{Path(args[0]).name}:{result.returncode}")
+    return result.stdout.strip()
+
+
+def gh_api(endpoint: str, token: str, cwd: Path, method: str = "GET",
+           body: dict[str, Any] | None = None) -> Any:
+    args = ["gh", "api", endpoint]
+    if method != "GET":
+        args += ["--method", method]
+    input_text = None
+    if body is not None:
+        args += ["--input", "-"]
+        input_text = json.dumps(body)
+    output = run_command(args, cwd, token=token, input_text=input_text)
+    if not output:
+        return {}
+    try:
+        return json.loads(output)
+    except json.JSONDecodeError as exc:
+        raise ConsumerError("github_api_json_invalid") from exc
+
+
+def download_preflight(run_id: int, open_token: str, open_dir: Path,
+                       expected_preflight_request_id: str,
+                       gateway_request_id: str) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+    run = gh_api(f"repos/{OPENSTRATEGIST_REPO}/actions/runs/{run_id}", open_token, open_dir)
+    need(run.get("id") == run_id and run.get("path", "").split("@", 1)[0] == PREFLIGHT_WORKFLOW,
+         "preflight_run_identity_mismatch")
+    need(run.get("event") == "workflow_dispatch" and run.get("head_branch") == "main",
+         "preflight_not_dispatched_on_main")
+    need(run.get("status") == "completed" and run.get("conclusion") == "success",
+         "preflight_run_not_successful")
+    head_sha = run.get("head_sha")
+    need(re.fullmatch(r"[0-9a-f]{40}", str(head_sha or "")) is not None, "preflight_head_sha_invalid")
+
+    artifact_name = f"execution-preflight-{run_id}"
+    listing = gh_api(f"repos/{OPENSTRATEGIST_REPO}/actions/runs/{run_id}/artifacts?per_page=100",
+                     open_token, open_dir)
+    artifacts = [item for item in listing.get("artifacts", []) if item.get("name") == artifact_name]
+    need(len(artifacts) == 1, "exact_preflight_artifact_missing_or_ambiguous")
+    artifact = artifacts[0]
+    need(artifact.get("expired") is False and type(artifact.get("size_in_bytes")) is int
+         and 0 < artifact["size_in_bytes"] <= MAX_ARTIFACT_BYTES, "preflight_artifact_invalid")
+
+    with tempfile.TemporaryDirectory(prefix="gate1-preflight-") as temp:
+        run_command(["gh", "run", "download", str(run_id), "--repo", OPENSTRATEGIST_REPO,
+                     "--name", artifact_name, "--dir", temp], open_dir, token=open_token)
+        files = {path.name: path for path in Path(temp).rglob("*") if path.is_file()}
+        need(set(files).issubset({"execution-plan.json", "gateway-request.json"})
+             and {"execution-plan.json", "gateway-request.json"} <= set(files),
+             "preflight_artifact_file_set_invalid")
+        plan_bytes = files["execution-plan.json"].read_bytes()
+        plan = json.loads(plan_bytes)
+        request_file = load_json(files["gateway-request.json"])
+    schema = load_json(PLAN_SCHEMA)
+    errors = list(Draft202012Validator(schema, format_checker=FormatChecker()).iter_errors(plan))
+    need(not errors, "target_execution_plan_schema_invalid")
+    plan["_plan_sha256"] = sha256_bytes(plan_bytes)
+    need(plan["source_sha"] == head_sha, "preflight_source_sha_mismatch")
+    need(plan["preflight_request_id"] == expected_preflight_request_id,
+         "preflight_request_id_mismatch")
+    need(plan["gateway_request_id"] == gateway_request_id, "gateway_request_id_mismatch")
+    need(request_file.get("execution_id") == plan["execution_id"], "artifact_execution_id_mismatch")
+    need(request_file.get("plan_sha256") == plan["_plan_sha256"], "artifact_plan_digest_mismatch")
+    need(request_file.get("request") == plan["gateway_request"], "artifact_gateway_request_mismatch")
+    request = plan["gateway_request"]
+    need(request.get("request_id") == gateway_request_id, "gateway_request_payload_id_mismatch")
+    need(request.get("operation") == "workflow.dispatch", "gateway_request_operation_invalid")
+    need(request.get("target", {}).get("repository") == GATEWAY_REPO, "gateway_request_target_invalid")
+    params = request.get("params", {})
+    need(params.get("workflow") == CONSUMER_WORKFLOW and params.get("ref") == "main",
+         "gateway_consumer_workflow_binding_invalid")
+    inputs = params.get("inputs", {})
+    need(str(inputs.get("preflight_run_id")) == str(run_id)
+         and inputs.get("expected_preflight_request_id") == expected_preflight_request_id,
+         "gateway_preflight_inputs_mismatch")
+    return plan, request_file, run
+
+
+def import_execution_controller(open_dir: Path):
+    scripts = str(open_dir / "scripts")
+    root = str(open_dir)
+    if scripts not in sys.path:
+        sys.path.insert(0, scripts)
+    if root not in sys.path:
+        sys.path.insert(0, root)
+    try:
+        import execution_controller
+        return execution_controller
+    except Exception as exc:
+        raise ConsumerError("openstrategist_execution_contract_unavailable") from exc
+
+
+def validate_project_mapping(plan: dict[str, Any], open_dir: Path,
+                             ec: Any) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+    cohort = load_json(open_dir / "data/projects/gate1-cohort-v1.json")
+    registry = load_json(open_dir / "data/projects/registry.json")
+    ec.validate_registry(registry)
+    delegation = cohort.get("delegation", {})
+    need(delegation.get("owner_id") == OWNER_ID and delegation.get("policy_id") == plan["policy_id"]
+         and str(delegation.get("policy_version")) == plan["policy_version"],
+         "gate1_delegation_binding_invalid")
+    need(plan["policy_id"] == "openstrategist-owner-portfolio-gate1"
+         and plan["policy_version"] == "1.2", "gate1_policy_version_invalid")
+
+    projects = [item for item in cohort.get("projects", []) if item.get("project_id") == plan["project_id"]]
+    need(len(projects) == 1, "project_not_in_gate1_cohort")
+    cohort_project = projects[0]
+    resources = [item for item in registry.get("source_resources", [])
+                 if item.get("source_resource_id") == cohort_project.get("source_resource_id")]
+    need(len(resources) == 1, "project_repository_mapping_missing_or_ambiguous")
+    resource = resources[0]
+    target = plan["target_repository"]
+    expected_id = resource.get("immutable_id")
+    need(type(expected_id) is int and target["id"] == expected_id, "target_repository_id_mismatch")
+    need(resource.get("owner", {}).get("provider_id") == OWNER_ID == target["owner_id"],
+         "target_repository_owner_mismatch")
+    need(resource.get("locator") == target["full_name"] == cohort_project.get("source_repository"),
+         "target_repository_full_name_mismatch")
+    need(resource.get("visibility") == target["visibility"] == "public",
+         "target_repository_visibility_mismatch")
+    need(resource.get("default_branch") == target["default_branch"],
+         "target_repository_default_branch_mismatch")
+    need(target["default_branch_sha"] == plan["base_sha"], "target_repository_base_sha_mismatch")
+    project_entries = [item for item in registry.get("projects", [])
+                       if item.get("project_id") == plan["project_id"]]
+    need(len(project_entries) == 1, "project_registry_entry_missing_or_ambiguous")
+    return cohort, delegation, project_entries[0]
+
+
+def validate_action_payload(plan: dict[str, Any], decision: dict[str, Any],
+                            delegation: dict[str, Any]) -> None:
+    action = plan["action"]
+    payload = plan["target_action"]
+    need(payload.get("type") == action, "target_action_type_mismatch")
+    action_for_decision = "issue.update" if action == "issue.close" else "pull_request.create"
+    allowed = {
+        "prioritize": {"issue.create", "issue.update", "pull_request.create", "pull_request.merge"},
+        "scope": {"issue.create", "issue.update", "pull_request.create", "pull_request.merge"},
+        "maintenance": {"branch.create", "branch.update", "pull_request.create", "pull_request.merge"},
+        "release": {"release.publish", "pull_request.create", "pull_request.merge"},
+        "stop_continue": {"issue.update", "pull_request.create", "pull_request.merge"},
+    }
+    action_class = plan["action_class"]
+    need(action_class in delegation.get("allowed_action_classes", []), "action_class_not_delegated")
+    need(action_for_decision in allowed.get(action_class, set()), "action_not_allowed_for_decision_class")
+    need(decision.get("allowed_action_class") == action_class, "decision_action_class_mismatch")
+
+    bounds = decision.get("execution_bounds", {})
+    need(plan["execution_bounds"] == bounds, "execution_bounds_plan_decision_mismatch")
+    for key in ("max_files_per_pr", "max_lines_per_pr", "max_changes_per_cycle",
+                "max_prs_per_cycle", "max_prs_per_project", "max_concurrent_projects"):
+        need(type(bounds.get(key)) is int and bounds[key] <= delegation.get(key, 0),
+             f"execution_bound_exceeds_delegation:{key}")
+    for key in ("auto_merge_after_checks", "require_all_checks_success",
+                "require_review_threads_resolved"):
+        need(bounds.get(key) is True and delegation.get(key) is True,
+             f"execution_bound_disabled:{key}")
+    prohibited = set(bounds.get("prohibited_operations", []))
+    need(REQUIRED_PROHIBITIONS <= prohibited, "execution_prohibitions_incomplete")
+    need(bounds.get("allowed_paths"), "execution_allowed_paths_missing")
+
+    if action == "pull_request.create":
+        files = payload.get("files", [])
+        need(0 < len(files) <= min(bounds["max_files_per_pr"], delegation["max_files_per_pr"]),
+             "pull_request_file_count_exceeded")
+        seen: set[str] = set()
+        total_lines = 0
+        total_bytes = 0
+        for item in files:
+            path = item["path"]
+            need(not path.startswith("/") and ".." not in Path(path).parts
+                 and "\\" not in path and path not in seen, "pull_request_path_invalid")
+            seen.add(path)
+            need(not any(fnmatch.fnmatchcase(path, pattern) for pattern in DENIED_PATHS),
+                 "pull_request_prohibited_path")
+            need(any(fnmatch.fnmatchcase(path, pattern) for pattern in bounds["allowed_paths"]),
+                 "pull_request_path_outside_decision_allowlist")
+            content = item["content"]
+            need("\x00" not in content, "pull_request_binary_content_rejected")
+            total_lines += len(content.splitlines())
+            total_bytes += len(content.encode("utf-8"))
+        need(total_lines <= min(bounds["max_lines_per_pr"], delegation["max_lines_per_pr"]),
+             "pull_request_line_limit_exceeded")
+        need(total_bytes <= 200_000, "pull_request_payload_too_large")
+    else:
+        need(payload["project_marker"] == plan["project_id"], "issue_close_project_marker_mismatch")
+        need(payload["state_reason"] in {"completed", "not_planned"}, "issue_close_reason_invalid")
+
+
+def validate_openstrategist_state(plan: dict[str, Any], open_dir: Path,
+                                  ec: Any) -> dict[str, Any]:
+    cohort, delegation, project = validate_project_mapping(plan, open_dir, ec)
+    decision_path = safe_data_path(open_dir, plan["decision_record_ref"])
+    decision_bytes = decision_path.read_bytes()
+    need(sha256_bytes(decision_bytes) == plan["decision_record_sha256"],
+         "decision_record_digest_mismatch")
+    decision = json.loads(decision_bytes)
+    ec.validate_decision_record(decision)
+    need(decision.get("schema_version") == "1.2" and decision.get("decision_id") == plan["decision_id"],
+         "owner_decision_record_v1_2_required")
+    need(decision.get("project_id") == plan["project_id"]
+         and decision.get("proposal_id") == plan["proposal_id"]
+         and decision.get("selected_option_id") == plan["selected_option_id"],
+         "decision_record_project_proposal_binding_mismatch")
+    need(decision.get("owner_status") == "assigned"
+         and decision.get("disposition") in {"accepted", "modified"}
+         and str(decision.get("decision_owner", {}).get("actor_id")) == str(OWNER_ID),
+         "owner_decision_not_authorized")
+    need(decision.get("delegation_ref") == DELEGATION_REF
+         and str(decision.get("delegation_version")) == str(delegation.get("contract_version")),
+         "decision_delegation_binding_mismatch")
+    need(decision.get("policy_id") == plan["policy_id"]
+         and str(decision.get("policy_version")) == plan["policy_version"],
+         "decision_policy_binding_mismatch")
+    scope = decision.get("repository_scope", {})
+    target = plan["target_repository"]
+    need(scope.get("repository_id") == target["id"]
+         and scope.get("full_name") == target["full_name"]
+         and scope.get("default_branch") == target["default_branch"]
+         and scope.get("visibility") == target["visibility"]
+         and scope.get("project_id") == plan["project_id"],
+         "decision_repository_scope_mismatch")
+    need(decision.get("measurement_contract_ref") == plan["measurement_contract_ref"]
+         and decision.get("measurement_contract_sha256") == plan["measurement_contract_sha256"],
+         "decision_measurement_contract_binding_mismatch")
+
+    proposal_path = safe_data_path(open_dir, plan["proposal_ref"])
+    proposal_bytes = proposal_path.read_bytes()
+    need(sha256_bytes(proposal_bytes) == plan["proposal_sha256"], "proposal_digest_mismatch")
+    proposal = json.loads(proposal_bytes)
+    need(proposal.get("proposal_id") == plan["proposal_id"]
+         and proposal.get("version") == plan["proposal_version"]
+         and proposal.get("project_id") == plan["project_id"]
+         and proposal.get("selected_option_id") == plan["selected_option_id"],
+         "current_proposal_binding_mismatch")
+
+    contracts = []
+    for objective in project.get("objectives", []):
+        if objective.get("status") not in {"active", "in_progress"}:
+            continue
+        for contract in objective.get("measurement_contracts", []):
+            contract_id = contract.get("contract_id") or contract.get("indicator_id") or contract.get("id")
+            if contract_id and (plan["measurement_contract_ref"].endswith(str(contract_id))
+                                or plan["measurement_contract_ref"] == contract.get("ref")):
+                contracts.append(contract)
+    need(len(contracts) == 1, "measurement_contract_not_registered_or_ambiguous")
+    contract = contracts[0]
+    need(contract.get("status", "active") == "active", "measurement_contract_not_active")
+    need(canonical_sha256(contract) == plan["measurement_contract_sha256"],
+         "measurement_contract_digest_mismatch")
+
+    evidence_path = safe_data_path(open_dir, plan["evidence_ledger_ref"])
+    evidence_ledger = load_json(evidence_path)
+    need(evidence_ledger.get("ledger_digest") == plan["evidence_ledger_digest"],
+         "evidence_ledger_digest_mismatch")
+    evidence_by_id = ec._validate_evidence_ledger(evidence_ledger)
+    required_evidence = set(plan["input_evidence_ids"])
+    contract_evidence = set(contract.get("baseline_evidence_ids", [])) | set(contract.get("target_evidence_ids", []))
+    need(contract_evidence and contract_evidence <= required_evidence,
+         "measurement_contract_evidence_missing")
+    need(required_evidence <= set(evidence_by_id), "input_evidence_not_in_ledger")
+    cohort_source = next(item["source_resource_id"] for item in cohort["projects"]
+                         if item["project_id"] == plan["project_id"])
+    for evidence_id in required_evidence:
+        evidence = evidence_by_id[evidence_id]
+        need(evidence.get("project_id") == plan["project_id"]
+             or plan["project_id"] in evidence.get("project_ids", []),
+             "cross_project_evidence_rejected")
+        need(evidence.get("source_resource_id") == cohort_source, "evidence_source_project_mismatch")
+    need(set(proposal.get("input_evidence_ids", [])) <= required_evidence,
+         "proposal_evidence_binding_mismatch")
+    need(set(proposal.get("hypothesis_ids", [])) == set(plan["hypothesis_ids"]),
+         "proposal_hypothesis_binding_mismatch")
+    need(proposal.get("measurement_contract_ref") == plan["measurement_contract_ref"],
+         "proposal_measurement_contract_binding_mismatch")
+
+    case_path = safe_data_path(open_dir, plan["case_record_ref"])
+    case_bytes = case_path.read_bytes()
+    need(sha256_bytes(case_bytes) == plan["case_record_sha256"], "case_record_digest_mismatch")
+    case = json.loads(case_bytes)
+    case_schema = load_json(open_dir / "schemas/strategic-pilot-case-v1.2.schema.json")
+    errors = list(Draft202012Validator(case_schema, format_checker=FormatChecker()).iter_errors(case))
+    need(not errors, "strategic_pilot_case_schema_invalid")
+    need(case.get("project", {}).get("project_id") == plan["project_id"],
+         "case_project_binding_mismatch")
+    authorization = case.get("authorization", {})
+    need(authorization.get("target_repo_write_allowed") is True
+         and authorization.get("manual_owner_input_required") is False
+         and authorization.get("consent_form_required") is False
+         and authorization.get("owner_id") == OWNER_ID,
+         "case_owner_delegation_not_authorized")
+    need(plan["action_class"] in authorization.get("allowed_action_classes", [])
+         and authorization.get("delegation_ref") == DELEGATION_REF
+         and authorization.get("policy_id") == plan["policy_id"]
+         and str(authorization.get("policy_version")) == plan["policy_version"],
+         "case_delegation_binding_mismatch")
+    case_scope = authorization.get("project_scope", {})
+    need(case_scope.get("project_id") == plan["project_id"]
+         and case_scope.get("repository_id") == target["id"]
+         and case_scope.get("repository_full_name") == target["full_name"]
+         and case_scope.get("default_branch") == target["default_branch"],
+         "case_repository_scope_mismatch")
+    p3 = case.get("p3", {})
+    need(p3.get("status") == "complete"
+         and p3.get("decision_record_ref") == plan["decision_record_ref"]
+         and p3.get("proposal_id") == plan["proposal_id"]
+         and p3.get("selected_option_id") == plan["selected_option_id"],
+         "case_p3_decision_binding_mismatch")
+    need(case.get("owner_delegated_execution", {}).get("status") in {"pending", "not_executed"},
+         "case_execution_already_finalized")
+
+    validate_action_payload(plan, decision, delegation)
+    return {"cohort": cohort, "delegation": delegation, "project": project,
+            "decision": decision, "proposal": proposal, "contract": contract,
+            "evidence_ledger": evidence_ledger, "case": case, "case_path": case_path,
+            "evidence_by_id": evidence_by_id}
+
+
+def verify_target_repository(plan: dict[str, Any], token: str, cwd: Path) -> None:
+    target = plan["target_repository"]
+    repo = gh_api(f"repos/{target['full_name']}", token, cwd)
+    need(repo.get("id") == target["id"] and repo.get("owner", {}).get("id") == target["owner_id"]
+         and repo.get("full_name") == target["full_name"]
+         and repo.get("visibility") == target["visibility"]
+         and repo.get("default_branch") == target["default_branch"],
+         "live_target_repository_identity_mismatch")
+    branch_ref = gh_api(f"repos/{target['full_name']}/git/ref/heads/{quote(target['default_branch'], safe='')}",
+                        token, cwd)
+    live_sha = branch_ref.get("object", {}).get("sha")
+    need(live_sha == target["default_branch_sha"] == plan["base_sha"],
+         "stale_target_default_branch_sha")
+
+
+def verify_branch_protection(full_name: str, branch: str, token: str,
+                             cwd: Path) -> list[dict[str, Any]]:
+    protection = gh_api(f"repos/{full_name}/branches/{quote(branch, safe='')}/protection", token, cwd)
+    checks = protection.get("required_status_checks") or {}
+    required = checks.get("contexts") or [item.get("context") for item in checks.get("checks", [])]
+    required = [item for item in required if item]
+    need(required, "target_branch_has_no_required_checks")
+    need((protection.get("enforce_admins") or {}).get("enabled") is True,
+         "target_branch_admin_enforcement_missing")
+    need((protection.get("allow_force_pushes") or {}).get("enabled") is False,
+         "target_branch_force_push_protection_missing")
+    need((protection.get("allow_deletions") or {}).get("enabled") is False,
+         "target_branch_deletion_protection_missing")
+    reviews = protection.get("required_pull_request_reviews") or {}
+    bypass = reviews.get("bypass_pull_request_allowances") or {}
+    need(not any(bypass.get(key) for key in ("users", "teams", "apps")),
+         "target_branch_review_bypass_configured")
+    return [{"context": name} for name in sorted(set(required))]
+
+
+def gh_graphql(query: str, token: str, cwd: Path, variables: dict[str, Any]) -> Any:
+    return gh_api("graphql", token, cwd, method="POST",
+                  body={"query": query, "variables": variables})
+
+
+def check_runs_ready(full_name: str, head_sha: str, required: list[dict[str, Any]],
+                     token: str, cwd: Path) -> tuple[bool, list[dict[str, Any]]]:
+    data = gh_api(f"repos/{full_name}/commits/{head_sha}/check-runs?per_page=100", token, cwd)
+    runs = data.get("check_runs", [])
+    summaries = []
+    ready = True
+    for item in required:
+        matches = [run for run in runs if run.get("name") == item["context"]]
+        success = bool(matches) and all(run.get("status") == "completed" and run.get("conclusion") == "success"
+                                        for run in matches)
+        summaries.append({"name": item["context"], "status": "completed" if success else "pending",
+                          "conclusion": "success" if success else "pending"})
+        ready = ready and success
+    return ready, summaries
+
+
+def execute_pull_request(plan: dict[str, Any], token: str, cwd: Path) -> dict[str, Any]:
+    target = plan["target_repository"]
+    full_name = target["full_name"]
+    required = verify_branch_protection(full_name, target["default_branch"], token, cwd)
+    suffix = plan["execution_id"].split(":")[-1][:12]
+    branch = f"gate1/{plan['project_id']}-{suffix}"
+    marker = f"<!-- openstrategist-execution-id: {plan['execution_id']} -->"
+    owner = full_name.split("/", 1)[0]
+    existing = gh_api(f"repos/{full_name}/pulls?state=all&head={owner}:{quote(branch, safe='')}&per_page=20",
+                      token, cwd)
+    matches = [item for item in existing if marker in (item.get("body") or "")]
+    need(len(matches) <= 1, "duplicate_target_execution_pull_request")
+    if matches:
+        pr = matches[0]
+        head_sha = pr.get("head", {}).get("sha")
+    else:
+        base_commit = gh_api(f"repos/{full_name}/git/commits/{plan['base_sha']}", token, cwd)
+        entries = []
+        for item in plan["target_action"]["files"]:
+            blob = gh_api(f"repos/{full_name}/git/blobs", token, cwd, method="POST",
+                          body={"content": item["content"], "encoding": "utf-8"})
+            entries.append({"path": item["path"], "mode": "100644", "type": "blob", "sha": blob["sha"]})
+        tree = gh_api(f"repos/{full_name}/git/trees", token, cwd, method="POST",
+                      body={"base_tree": base_commit["tree"]["sha"], "tree": entries})
+        commit = gh_api(f"repos/{full_name}/git/commits", token, cwd, method="POST",
+                        body={"message": f"feat(gate1): {plan['target_action']['title'][:60]}",
+                              "tree": tree["sha"], "parents": [plan["base_sha"]]})
+        gh_api(f"repos/{full_name}/git/refs", token, cwd, method="POST",
+               body={"ref": f"refs/heads/{branch}", "sha": commit["sha"]})
+        body = (plan["target_action"]["body"] + "\n\n"
+                f"Project: {plan['project_id']}\nDecision: {plan['decision_record_ref']}\n"
+                f"Measurement contract: {plan['measurement_contract_ref']}\n"
+                f"Evidence ledger digest: {plan['evidence_ledger_digest']}\n"
+                f"Gateway request: {plan['gateway_request_id']}\n\n{marker}")
+        pr = gh_api(f"repos/{full_name}/pulls", token, cwd, method="POST",
+                    body={"title": plan["target_action"]["title"], "body": body,
+                          "head": branch, "base": target["default_branch"]})
+        head_sha = commit["sha"]
+    need(isinstance(head_sha, str) and re.fullmatch(r"[0-9a-f]{40}", head_sha),
+         "target_pull_request_head_sha_invalid")
+    ready, summaries = check_runs_ready(full_name, head_sha, required, token, cwd)
+    need(ready, "target_required_checks_not_successful")
+    query = """query($owner:String!,$name:String!,$number:Int!){
+      repository(owner:$owner,name:$name){pullRequest(number:$number){
+        reviewThreads(first:100){nodes{isResolved}}
+      }}
+    }"""
+    owner, name = full_name.split("/", 1)
+    review_data = gh_graphql(query, token, cwd, {"owner": owner, "name": name, "number": pr["number"]})
+    threads = review_data.get("data", {}).get("repository", {}).get("pullRequest", {}).get("reviewThreads", {}).get("nodes", [])
+    need(all(item.get("isResolved") is True for item in threads),
+         "target_pull_request_review_threads_unresolved")
+    mutation = """mutation($id:ID!){enablePullRequestAutoMerge(input:{pullRequestId:$id,mergeMethod:SQUASH}){
+      pullRequest{autoMergeRequest{enabledAt}}
+    }}"""
+    gh_graphql(mutation, token, cwd, {"id": pr["node_id"]})
+    pr_readback = gh_api(f"repos/{full_name}/pulls/{pr['number']}", token, cwd)
+    need(pr_readback.get("auto_merge") is not None, "target_auto_merge_not_enabled")
+    return {"action": "pull_request.create", "status": "pending", "pull_request_number": pr["number"],
+            "pull_request_url": pr["html_url"], "head_sha": head_sha, "merge_sha": None,
+            "changed_paths": [item["path"] for item in plan["target_action"]["files"]],
+            "checks": summaries, "checks_passed": True, "branch": branch,
+            "target_repo_write_performed": True, "event_type": "none",
+            "stop_or_rollback_status": "auto_merge_enabled_pending"}
+
+
+def execute_issue_close(plan: dict[str, Any], token: str, cwd: Path) -> dict[str, Any]:
+    target = plan["target_repository"]
+    payload = plan["target_action"]
+    endpoint = f"repos/{target['full_name']}/issues/{payload['issue_number']}"
+    issue = gh_api(endpoint, token, cwd)
+    need(issue.get("id") == payload["issue_id"] and issue.get("title") == payload["expected_title"],
+         "target_issue_identity_mismatch")
+    need(issue.get("state") == "open" and not issue.get("pull_request"), "target_issue_not_open_issue")
+    labels = {item.get("name") for item in issue.get("labels", [])}
+    need(set(payload["expected_labels"]) <= labels, "target_issue_labels_mismatch")
+    need(plan["project_id"] in (issue.get("body") or "")
+         and payload["project_marker"] in (issue.get("body") or ""),
+         "target_issue_project_binding_missing")
+    marker = f"<!-- openstrategist-execution-id: {plan['execution_id']} -->"
+    comments = gh_api(f"{endpoint}/comments?per_page=100", token, cwd)
+    existing = [item for item in comments if marker in (item.get("body") or "")]
+    if not existing:
+        gh_api(f"{endpoint}/comments", token, cwd, method="POST",
+               body={"body": f"Owner-delegated Gate 1 action executed under {plan['decision_record_ref']}. "
+                             f"Evidence ledger digest: {plan['evidence_ledger_digest']}.\n\n{marker}"})
+    gh_api(endpoint, token, cwd, method="PATCH",
+           body={"state": "closed", "state_reason": payload["state_reason"]})
+    readback = gh_api(endpoint, token, cwd)
+    need(readback.get("state") == "closed" and readback.get("state_reason") == payload["state_reason"],
+         "target_issue_close_readback_failed")
+    return {"action": "issue.update", "status": "completed", "issue_number": payload["issue_number"],
+            "issue_url": readback.get("html_url"), "head_sha": None, "merge_sha": None,
+            "changed_paths": [], "checks": [
+                {"name": "issue-identity", "status": "completed", "conclusion": "success"},
+                {"name": "issue-close-readback", "status": "completed", "conclusion": "success"}
+            ], "checks_passed": True, "target_repo_write_performed": True,
+            "event_type": "issue_state_change", "event_at": utc_now(),
+            "stop_or_rollback_status": "completed"}
+
+
+def build_execution_record(plan: dict[str, Any], context: dict[str, Any],
+                           target_result: dict[str, Any], actor: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "schema_version": "1.2",
+        "execution_id": plan["execution_id"],
+        "project_id": plan["project_id"],
+        "measurement_contracts": [context["contract"]],
+        "hypothesis_ids": plan["hypothesis_ids"],
+        "repository_id": plan["target_repository"]["id"],
+        "repository_full_name": plan["target_repository"]["full_name"],
+        "decision_record_ref": plan["decision_record_ref"],
+        "delegation_ref": DELEGATION_REF,
+        "action_class": plan["action_class"],
+        "action": target_result["action"],
+        "request_id": plan["preflight_request_id"],
+        "gateway_request_id": plan["gateway_request_id"],
+        "idempotency_key": plan["idempotency_key"],
+        "source_sha": plan["source_sha"],
+        "base_sha": plan["base_sha"],
+        "head_sha": target_result.get("head_sha"),
+        "merge_sha": target_result.get("merge_sha"),
+        "changed_paths": target_result.get("changed_paths", []),
+        "checks": target_result.get("checks", []),
+        "checks_passed": target_result.get("checks_passed") is True,
+        "disposition": "executed",
+        "stop_or_rollback_status": target_result["stop_or_rollback_status"],
+        "target_repo_write_performed": target_result["target_repo_write_performed"],
+        "event_type": target_result["event_type"],
+        "event_at": target_result.get("event_at"),
+        "pull_request_number": target_result.get("pull_request_number"),
+        "pull_request_url": target_result.get("pull_request_url"),
+        "actor": actor,
+        "timestamp": utc_now(),
+        "result": target_result,
+    }
+
+
+def update_case_record(case: dict[str, Any], plan: dict[str, Any],
+                       record: dict[str, Any], target_result: dict[str, Any]) -> dict[str, Any]:
+    pending = target_result["status"] == "pending"
+    record_ref = f"data/executions/ledger.json#{record['execution_id']}"
+    case["p3"].update({
+        "execution_record_ref": record_ref,
+        "decision_record_ref": plan["decision_record_ref"],
+        "action_class": plan["action_class"],
+        "repository_id": plan["target_repository"]["id"],
+        "repository_full_name": plan["target_repository"]["full_name"],
+        "measurement_contract_ref": plan["measurement_contract_ref"],
+        "measurement_contract_sha256": plan["measurement_contract_sha256"],
+        "proposal_id": plan["proposal_id"],
+        "selected_option_id": plan["selected_option_id"],
+    })
+    case["owner_delegated_execution"] = {
+        "status": "pending" if pending else "executed",
+        "delegation_ref": DELEGATION_REF,
+        "decision_record_ref": plan["decision_record_ref"],
+        "execution_record_ref": record_ref,
+        "project_id": plan["project_id"],
+        "repository_id": plan["target_repository"]["id"],
+        "repository_full_name": plan["target_repository"]["full_name"],
+        "allowed_action_class": plan["action_class"],
+        "action": target_result["action"],
+        "target_repo_write_performed": True,
+        "event_type": target_result["event_type"],
+        "event_at": target_result.get("event_at"),
+        "pull_request_number": target_result.get("pull_request_number"),
+        "pull_request_url": target_result.get("pull_request_url"),
+        "head_sha": target_result.get("head_sha"),
+        "merge_sha": target_result.get("merge_sha"),
+        "checks_passed": target_result["checks_passed"],
+        "evidence_refs": plan["input_evidence_ids"],
+        "stop_or_rollback_status": target_result["stop_or_rollback_status"],
+        "limitation": "Auto-merge is enabled; target branch protection still controls final merge." if pending else None,
+    }
+    case["maintainer_approved_change"] = {
+        "status": "not_observed" if pending else "observed",
+        "event_type": target_result["event_type"],
+        "event_at": target_result.get("event_at"),
+        "repository_ref": plan["target_repository"]["full_name"],
+        "object_ref": target_result.get("pull_request_url") or target_result.get("issue_url"),
+        "actor_ref_pseudonymous": "github-app-installation",
+        "github_actor_role": "unknown",
+        "actor_role_evidence_ref": DELEGATION_REF,
+        "proposal_link_ref": plan["proposal_ref"],
+        "action_change_category": plan["action_class"],
+        "evidence_refs": plan["input_evidence_ids"],
+        "manual_confirmation_used": False,
+        "target_repo_write_performed": True,
+    }
+    return case
+
+
+def persist_openstrategist_update(open_dir: Path, open_token: str, ec: Any,
+                                  plan: dict[str, Any], record: dict[str, Any],
+                                  case: dict[str, Any], case_path: Path) -> dict[str, Any]:
+    main = gh_api(f"repos/{OPENSTRATEGIST_REPO}/commits/main", open_token, open_dir)
+    need(main.get("sha") == plan["source_sha"], "openstrategist_main_advanced_since_preflight")
+    ledger_path = open_dir / "data/executions/ledger.json"
+    ledger = load_json(ledger_path)
+    existing = [item for item in ledger.get("records", []) if item.get("execution_id") == record["execution_id"]]
+    need(len(existing) <= 1, "duplicate_execution_record")
+    if existing:
+        need(existing[0].get("idempotency_key") == record["idempotency_key"],
+             "execution_record_idempotency_conflict")
+        return {"status": "already_recorded", "pull_request_number": None, "pull_request_url": None}
+    ec.validate_execution_record(record)
+    updated_ledger = ec.append_execution_record(ledger, record)
+    write_json(ledger_path, updated_ledger)
+    write_json(case_path, case)
+    branch = f"feat/gate1-execution-{record['execution_id'].split(':')[-1][:12]}"
+    run_command(["git", "checkout", "-b", branch], open_dir)
+    run_command(["git", "config", "user.name", "github-actions[bot]"], open_dir)
+    run_command(["git", "config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com"], open_dir)
+    run_command(["gh", "auth", "setup-git"], open_dir, token=open_token)
+    run_command(["git", "add", str(ledger_path.relative_to(open_dir)), str(case_path.relative_to(open_dir))], open_dir)
+    run_command(["git", "commit", "-m", "feat(execution): record owner-delegated target action"], open_dir)
+    run_command(["git", "push", "origin", branch], open_dir, token=open_token)
+    pr = gh_api(f"repos/{OPENSTRATEGIST_REPO}/pulls", open_token, open_dir, method="POST",
+                body={"title": "feat(execution): record Gate 1 target action",
+                      "head": branch, "base": "main",
+                      "body": f"Record owner-delegated Gate 1 execution {record['execution_id']}.\n\n"
+                              f"Target: {record['repository_full_name']}\nAction: {record['action']}\n"
+                              f"Decision: {record['decision_record_ref']}\n"
+                              f"Evidence digest: {plan['evidence_ledger_digest']}\n\n"
+                              "Submitted through the protected PR lifecycle; no direct main write."})
+    run_command(["gh", "pr", "merge", str(pr["number"]), "--repo", OPENSTRATEGIST_REPO,
+                 "--auto", "--squash"], open_dir, token=open_token)
+    return {"status": "pending", "pull_request_number": pr["number"], "pull_request_url": pr["html_url"]}
+
+
+def write_result(result: dict[str, Any]) -> None:
+    path = Path(os.environ.get("RESULT_FILE", "target-execution-result.json"))
+    write_json(path, result)
+    print(json.dumps(result, sort_keys=True))
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--phase", choices=("inspect", "execute"), required=True)
+    args = parser.parse_args()
+    open_dir = Path(os.environ["OPENSTRATEGIST_DIR"]).resolve()
+    open_token = os.environ["OPENSTRATEGIST_GH_TOKEN"]
+    run_id = int(os.environ["PREFLIGHT_RUN_ID"])
+    expected_preflight_request_id = os.environ["EXPECTED_PREFLIGHT_REQUEST_ID"]
+    gateway_request_id = os.environ["GATEWAY_REQUEST_ID"]
+    try:
+        plan, _, run = download_preflight(run_id, open_token, open_dir,
+                                          expected_preflight_request_id, gateway_request_id)
+        ec = import_execution_controller(open_dir)
+        context = validate_openstrategist_state(plan, open_dir, ec)
+        if args.phase == "inspect":
+            output = Path(os.environ["GITHUB_OUTPUT"])
+            with output.open("a", encoding="utf-8") as handle:
+                handle.write("target_owner=mojtaba-arvin\n")
+                handle.write(f"target_repository={plan['target_repository']['full_name'].split('/', 1)[1]}\n")
+                handle.write(f"target_action={plan['action']}\n")
+            write_result({"status": "ready", "execution_id": plan["execution_id"],
+                          "target_repository": plan["target_repository"]["full_name"],
+                          "action": plan["action"], "preflight_head_sha": run["head_sha"]})
+            return 0
+
+        target_token = os.environ["TARGET_GH_TOKEN"]
+        verify_target_repository(plan, target_token, open_dir)
+        target_result = (execute_pull_request(plan, target_token, open_dir)
+                         if plan["action"] == "pull_request.create"
+                         else execute_issue_close(plan, target_token, open_dir))
+        actor = gh_api("user", target_token, open_dir)
+        record = build_execution_record(plan, context, target_result,
+                                        {"id": actor.get("id"), "login": actor.get("login")})
+        case = update_case_record(context["case"], plan, record, target_result)
+        case_schema = load_json(open_dir / "schemas/strategic-pilot-case-v1.2.schema.json")
+        errors = list(Draft202012Validator(case_schema, format_checker=FormatChecker()).iter_errors(case))
+        need(not errors, "updated_case_schema_invalid")
+        persistence = persist_openstrategist_update(open_dir, open_token, ec, plan, record,
+                                                    case, context["case_path"])
+        write_result({"status": "pending", "execution_id": plan["execution_id"],
+                      "target_repository": plan["target_repository"]["full_name"],
+                      "action": plan["action"], "target_result": target_result,
+                      "execution_record_pr": persistence,
+                      "target_repo_write_performed": True})
+        return 0
+    except Exception as exc:
+        code = str(exc) if isinstance(exc, ConsumerError) else f"consumer_error:{type(exc).__name__}"
+        write_result({"status": "blocked" if args.phase == "inspect" else "failed",
+                      "reason": code, "target_repo_write_performed": False})
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
