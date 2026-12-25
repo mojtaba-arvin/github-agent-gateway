@@ -121,6 +121,122 @@ class ReadOnlyReconciliationTests(unittest.TestCase):
         self.assertEqual(decision["close_reason"], "not_planned")
         self.assertIs(decision["retry_authorized"], False)
 
+    def test_failed_release_workflow_with_exact_tag_and_no_artifact_is_safe_to_retry(self):
+        repository = "mojtaba-arvin/github-repository-bootstrap"
+        target_sha = "4f3b7fad6e5a3d1ce0d53601d7e7d2ce0ef3b059"
+        tag_object_sha = "e" * 40
+        workflow_id = 455985559
+        run_id = 51736176345
+        params = {
+            "tag_name": "v1.0.9",
+            "target_sha": target_sha,
+            "tag_message": "Bootstrap v1.0.9 release",
+            "body": "## [1.0.9] - 2026-12-25",
+            "workflow_path": ".github/workflows/release-distribution.yml",
+            "artifact_name": "bootstrap-1.0.9-distribution",
+        }
+        request = SimpleNamespace(repository=repository, operation="rest.releases.publish_from_workflow", params=params)
+        record = {
+            "request_id": "bootstrap-release-20261225-055900",
+            "request_digest": "a" * 64,
+            "repository": repository,
+            "operation": "rest.releases.publish_from_workflow",
+            "terminal_status": "RESULT_UNCONFIRMED",
+            "mutation_count": 2,
+        }
+        run = {
+            "id": run_id, "workflow_id": workflow_id, "path": params["workflow_path"],
+            "head_branch": "v1.0.9", "head_sha": target_sha, "event": "push",
+            "status": "completed", "conclusion": "failure",
+        }
+
+        def read_public(repo, path):
+            if path == f"/repos/{repository}/git/ref/tags/v1.0.9":
+                return 200, {"object": {"type": "tag", "sha": tag_object_sha}}
+            if path == f"/repos/{repository}/git/tags/{tag_object_sha}":
+                return 200, {
+                    "tag": "v1.0.9", "message": params["tag_message"],
+                    "object": {"type": "commit", "sha": target_sha},
+                }
+            if path == f"/repos/{repository}/commits/{target_sha}":
+                return 200, {"sha": target_sha}
+            if path == f"/repos/{repository}/actions/workflows?per_page=100":
+                return 200, {"total_count": 1, "workflows": [{
+                    "id": workflow_id, "path": params["workflow_path"], "state": "active",
+                }]}
+            if path == f"/repos/{repository}/actions/workflows/{workflow_id}/runs?branch=v1.0.9&per_page=100":
+                return 200, {"total_count": 1, "workflow_runs": [run]}
+            if path == f"/repos/{repository}/actions/runs/{run_id}":
+                return 200, run
+            if path == f"/repos/{repository}/actions/runs/{run_id}/artifacts?per_page=100":
+                return 200, {"total_count": 0, "artifacts": []}
+            if path == f"/repos/{repository}/releases/tags/v1.0.9":
+                return 404, None
+            if path == f"/repos/{repository}/releases?per_page=100":
+                return 200, []
+            raise AssertionError(path)
+
+        decision = diagnose_read_only(request, record, None, read_public)
+        self.assertEqual(decision["status"], "resolved")
+        self.assertEqual(decision["reason_code"], ReasonCode.RELEASE_RETRY_SAFE.value)
+        self.assertEqual(decision["resolution"], "release_retry_safe")
+        self.assertEqual(decision["close_reason"], "not_planned")
+        self.assertIs(decision["retry_authorized"], False)
+        self.assertEqual(decision["evidence"]["workflow_run_id"], run_id)
+        self.assertEqual(decision["evidence"]["tag_object_sha"], tag_object_sha)
+        self.assertEqual(decision["evidence"]["artifact_count"], 0)
+        self.assertEqual(decision["evidence"]["release_count"], 0)
+
+    def test_release_retry_reconciliation_fails_closed_on_artifact_or_draft(self):
+        repository = "mojtaba-arvin/github-repository-bootstrap"
+        target_sha = "4f3b7fad6e5a3d1ce0d53601d7e7d2ce0ef3b059"
+        tag_object_sha = "e" * 40
+        workflow_id = 455985559
+        run_id = 51736176345
+        params = {
+            "tag_name": "v1.0.9", "target_sha": target_sha,
+            "tag_message": "Bootstrap v1.0.9 release", "body": "release body",
+            "workflow_path": ".github/workflows/release-distribution.yml",
+            "artifact_name": "bootstrap-1.0.9-distribution",
+        }
+        request = SimpleNamespace(repository=repository, operation="rest.releases.publish_from_workflow", params=params)
+        record = {"request_id": "release-retry", "request_digest": "b" * 64,
+                  "repository": repository, "operation": request.operation,
+                  "terminal_status": "RESULT_UNCONFIRMED", "mutation_count": 2}
+        run = {"id": run_id, "workflow_id": workflow_id, "path": params["workflow_path"],
+               "head_branch": "v1.0.9", "head_sha": target_sha, "event": "push",
+               "status": "completed", "conclusion": "failure"}
+
+        def decide(artifact_items, release_items):
+            def read_public(repo, path):
+                if path == f"/repos/{repository}/git/ref/tags/v1.0.9":
+                    return 200, {"object": {"type": "tag", "sha": tag_object_sha}}
+                if path == f"/repos/{repository}/git/tags/{tag_object_sha}":
+                    return 200, {"tag": "v1.0.9", "message": params["tag_message"],
+                                 "object": {"type": "commit", "sha": target_sha}}
+                if path == f"/repos/{repository}/commits/{target_sha}":
+                    return 200, {"sha": target_sha}
+                if path == f"/repos/{repository}/actions/workflows?per_page=100":
+                    return 200, {"total_count": 1, "workflows": [{"id": workflow_id,
+                        "path": params["workflow_path"], "state": "active"}]}
+                if path == f"/repos/{repository}/actions/workflows/{workflow_id}/runs?branch=v1.0.9&per_page=100":
+                    return 200, {"total_count": 1, "workflow_runs": [run]}
+                if path == f"/repos/{repository}/actions/runs/{run_id}":
+                    return 200, run
+                if path == f"/repos/{repository}/actions/runs/{run_id}/artifacts?per_page=100":
+                    return 200, {"total_count": len(artifact_items), "artifacts": artifact_items}
+                if path == f"/repos/{repository}/releases/tags/v1.0.9":
+                    return 404, None
+                if path == f"/repos/{repository}/releases?per_page=100":
+                    return 200, release_items
+                raise AssertionError(path)
+            return diagnose_read_only(request, record, None, read_public)
+
+        artifact = {"id": 7, "name": params["artifact_name"], "expired": False}
+        self.assertEqual(decide([artifact], [])["status"], "unresolved")
+        self.assertEqual(decide([], [{"tag_name": "v1.0.9", "draft": True}])["status"], "unresolved")
+
+
     def test_issue_13697_immutable_release_postcondition_is_verified_by_exact_get(self):
         request = SimpleNamespace(repository=self.repository, operation="rest.request",
             params={"method": "PUT", "path": "/immutable-releases", "body": None})
