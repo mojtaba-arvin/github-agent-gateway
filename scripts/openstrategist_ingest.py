@@ -195,6 +195,7 @@ def reconcile_unseen_candidates(
     active_installation_ids: set[int],
     suspended_installation_ids: set[int],
     unavailable_installation_ids: set[int] | None = None,
+    unavailable_installation_errors: dict[int, str] | None = None,
 ) -> list[dict[str, Any]]:
     if existing_dir is None or not existing_dir.is_dir():
         return []
@@ -211,7 +212,10 @@ def reconcile_unseen_candidates(
             reason = "source installation is suspended; repository access is unavailable"
         elif installation_id is not None and unavailable_installation_ids and installation_id in unavailable_installation_ids:
             state = "unavailable"
-            reason = "source installation repository inventory could not be read; exact cause is unknown"
+            failure_code = (unavailable_installation_errors or {}).get(
+                installation_id, "installation_inventory_unavailable"
+            )
+            reason = f"source installation repository inventory unavailable ({failure_code})"
         elif installation_id is not None and installation_id in active_installation_ids:
             state = "unavailable"
             reason = "repository is absent from the current eligible public inventory (recent activity, visibility, archive, fork, or selection may have changed); exact cause is unknown"
@@ -229,6 +233,7 @@ def reconcile_unseen_candidates(
             "evidence_count": 0,
             "coverage_gaps": 1,
             "failure_code": "source_scope_unavailable",
+            "failure_reason": reason,
         })
     return results
 
@@ -311,6 +316,10 @@ def markdown_summary(summary: dict[str, Any]) -> str:
         f"- Failed or unavailable: {summary['failed']}",
         f"- Skipped because not currently eligible: {summary.get('skipped', 0)}",
         f"- Evidence records: {summary['evidence_count']}",
+        f"- Active App installations: {summary.get('source_discovery', {}).get('active_installations', 'unknown')}",
+        f"- Eligible App installations: {summary.get('source_discovery', {}).get('eligible_installations', 'unknown')}",
+        f"- Unavailable installation inventories: {summary.get('source_discovery', {}).get('unavailable_installations', 'unknown')}",
+        f"- Installation inventory failure codes: {', '.join(summary.get('source_discovery', {}).get('unavailable_installation_failure_codes', [])) or 'none'}",
         "",
         "## Per-source result",
         "",
@@ -722,6 +731,13 @@ def _main() -> int:
         set(inventory.get("active_installation_ids", [])),
         set(inventory.get("suspended_installation_ids", [])),
         set(inventory.get("unavailable_installation_ids", [])),
+        {
+            int(item["installation_id"]): str(item["failure_code"])
+            for item in inventory.get("unavailable_installation_errors", [])
+            if isinstance(item, dict)
+            and type(item.get("installation_id")) is int
+            and isinstance(item.get("failure_code"), str)
+        },
     )
     results.extend(reconciled)
 
@@ -736,6 +752,16 @@ def _main() -> int:
         "failed": sum(item["status"] in ("failed", "unavailable") for item in results),
         "skipped": sum(item["status"] == "skipped" for item in results),
         "evidence_count": evidence_count,
+        "source_discovery": {
+            "active_installations": inventory.get("active_installation_count", len(inventory.get("active_installation_ids", []))),
+            "eligible_installations": inventory.get("eligible_installation_count", inventory.get("installation_count", 0)),
+            "unavailable_installations": inventory.get("unavailable_installation_count", len(inventory.get("unavailable_installation_ids", []))),
+            "unavailable_installation_failure_codes": sorted({
+                str(item.get("failure_code"))
+                for item in inventory.get("unavailable_installation_errors", [])
+                if isinstance(item, dict) and isinstance(item.get("failure_code"), str)
+            }),
+        },
         "results": results,
         "destination_repository": DESTINATION_REPOSITORY,
         "evidence_root": EVIDENCE_ROOT,
