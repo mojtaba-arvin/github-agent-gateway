@@ -143,6 +143,32 @@ class BootstrapConsumerRolloutTests(unittest.TestCase):
                     "gateway-token", "123", request_id, "6056661", "mojtaba-arvin"
                 )
 
+    def test_blocked_preview_diagnostic_extracts_nested_reason_codes_without_paths(self):
+        repository = "owner/private-consumer"
+        result = {
+            "status": "error",
+            "data": {
+                "adoption_status": "BLOCKED",
+                "plan": {
+                    "status": "BLOCKED",
+                    "conflicts": [
+                        {"path": "private/path/one", "reason": "SOURCE_OWNERSHIP_RETIRED"},
+                        {"path": "private/path/two", "reason": "SOURCE_OWNERSHIP_RETIRED"},
+                    ],
+                    "gateway_child_validation": {
+                        "errors": ["GATEWAY_CHILD_MANIFEST_MISMATCH"],
+                    },
+                },
+            },
+        }
+        diagnostic = rollout._rollout_result_diagnostic(result, repository, "preview")
+        self.assertIn("BLOCKED", diagnostic)
+        self.assertIn("SOURCE_OWNERSHIP_RETIRED=2", diagnostic)
+        self.assertIn("GATEWAY_CHILD_MANIFEST_MISMATCH=1", diagnostic)
+        self.assertNotIn(repository, diagnostic)
+        self.assertNotIn("private/path", diagnostic)
+
+
     def test_template_source_pin_accepts_exact_primary_commit(self):
         status = rollout._template_source_pin_status(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT)
         self.assertEqual(status, {
