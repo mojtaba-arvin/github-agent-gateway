@@ -5990,3 +5990,80 @@ class MutationLifecycleEvidenceTests(unittest.TestCase):
         self.assertTrue(result["data"]["deleted"])
         self.assertTrue(result["data"]["verified"])
 
+
+
+class ActionsExecutionPolicyExecutorTests(unittest.TestCase):
+    class PolicyClient:
+        def __init__(self, *, apply=True):
+            self.policy = {
+                "id": 44,
+                "name": "Allow repository policy checks",
+                "enforcement": "active",
+                "conditions": {"workflow_path": {"include": [".github/workflows/policy.yml"], "exclude": []}},
+                "rules": [{"type": "restrict_action_events", "parameters": {"allowed_events": ["pull_request", "workflow_dispatch"]}}],
+            }
+            self.apply = apply
+            self.calls = []
+            self.verifications = []
+
+        def get(self, path):
+            self.calls.append(("GET", path, None))
+            if path == "/repos/" + REPO:
+                return {"id": 1, "full_name": REPO, "private": False}
+            if path == "/repos/" + REPO + "/actions/policies/44":
+                return dict(self.policy)
+            raise AssertionError("unexpected GET " + path)
+
+        def paginate(self, path):
+            self.calls.append(("PAGINATE", path, None))
+            return [dict(self.policy)]
+
+        def request(self, method, path, payload=None, **kwargs):
+            self.calls.append((method, path, payload))
+            if self.apply:
+                self.policy.update(payload or {})
+            return dict(self.policy), {}
+
+        def record_semantic_verification(self, *args):
+            self.verifications.append(args)
+
+    def policy_body(self):
+        return {
+            "name": "Allow repository policy checks",
+            "enforcement": "active",
+            "conditions": {"workflow_path": {"include": [".github/workflows/policy.yml"], "exclude": []}},
+            "rules": [{"type": "restrict_action_events", "parameters": {"allowed_events": ["pull_request", "workflow_dispatch"]}}],
+        }
+
+    def test_policy_update_checks_exact_current_digest_and_reads_back(self):
+        client = self.PolicyClient()
+        current_digest = hashlib.sha256(json.dumps(client.policy, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("rest.request", {
+                "method": "PUT", "path": "/actions/policies/44",
+                "body": self.policy_body(), "expected_policy_sha256": current_digest,
+            }), "app-token")
+        self.assertEqual(result["status"], "ok")
+        self.assertTrue(result["data"]["verified"])
+        self.assertEqual([call[0] for call in client.calls], ["GET", "GET", "PUT", "GET"])
+        self.assertEqual(len(client.verifications), 1)
+
+    def test_policy_update_rejects_stale_digest_before_write(self):
+        client = self.PolicyClient()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            with self.assertRaisesRegex(TaskError, "changed since inspection"):
+                execute(request("rest.request", {
+                    "method": "PUT", "path": "/actions/policies/44",
+                    "body": self.policy_body(), "expected_policy_sha256": "b" * 64,
+                }), "app-token")
+        self.assertEqual([call[0] for call in client.calls], ["GET", "GET"])
+
+    def test_policy_create_reads_back_created_policy(self):
+        client = self.PolicyClient()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("rest.request", {
+                "method": "POST", "path": "/actions/policies", "body": self.policy_body(),
+            }), "app-token")
+        self.assertEqual(result["status"], "ok")
+        self.assertTrue(result["data"]["verified"])
+        self.assertEqual([call[0] for call in client.calls], ["GET", "POST", "GET"])
