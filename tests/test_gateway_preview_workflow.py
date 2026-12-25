@@ -17,9 +17,22 @@ class GatewayPreviewWorkflowTests(unittest.TestCase):
     def test_preview_admission_concurrency_is_scoped_per_issue(self):
         workflow = Path(__file__).resolve().parents[1] / ".github/workflows/gateway-inbox-preview.yml"
         content = workflow.read_text(encoding="utf-8")
-        self.assertIn("group: gateway-inbox-admission-${{ github.event.issue.number }}", content)
-        self.assertNotIn("group: gateway-inbox-admission-${{ github.event.issue.number }}-${{ github.event_name }}", content)
+        self.assertIn("group: gateway-inbox-admission-${{ inputs.issue_number || github.event.issue.number }}", content)
+        self.assertNotIn("group: gateway-inbox-admission-${{ inputs.issue_number || github.event.issue.number }}-${{ github.event_name }}", content)
         self.assertIn("cancel-in-progress: false", content)
+
+    def test_exact_issue_recovery_reuses_normal_preview_and_original_actor_identity(self):
+        root = Path(__file__).resolve().parents[1]
+        preview = (root / ".github/workflows/gateway-inbox-preview.yml").read_text(encoding="utf-8")
+        recovery = (root / ".github/workflows/gateway-inbox-recovery.yml").read_text(encoding="utf-8")
+        self.assertIn("workflow_dispatch:", preview)
+        self.assertIn("issue_number:", preview)
+        self.assertIn("inputs.issue_number != ''", preview)
+        self.assertIn("steps.extract-request.outputs.actor_id", preview)
+        self.assertIn("steps.extract-request.outputs.actor_login", preview)
+        self.assertIn("source Issue already has a Preview, admission, diagnosis, or terminal result marker", preview)
+        self.assertIn("python scripts/recover_unadmitted_gateway_requests.py", recovery)
+        self.assertIn("gateway-preview-recovery:v1", (root / "scripts/recover_unadmitted_gateway_requests.py").read_text(encoding="utf-8"))
 
     def test_durable_queue_wakeup_dispatches_from_the_admission_runner(self):
         root = Path(__file__).resolve().parents[1]
