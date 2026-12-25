@@ -657,7 +657,7 @@ class StaleTargetRunIndexTests(unittest.TestCase):
         }
         return {
             "id": 100,
-            "user": {"id": 123456, "login": "untrusted-actions[bot]", "type": "Bot"},
+            "user": {"id": observer.BOT_ID, "login": observer.BOT_LOGIN},
             "body": "gateway-queue:v1\n" + json.dumps(marker),
         }
 
