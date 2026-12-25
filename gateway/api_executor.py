@@ -2234,7 +2234,6 @@ def _release_workflow_artifact_inventory(
         "event": run.get("event"), "dispatch_requested": dispatched,
         "tag_input": request.params.get("tag_input", "tag"),
         "retry_of_issue_number": request.params.get("retry_of_issue_number"),
-        "tag_object_sha": tag_readback["tag_object_sha"],
         "asset_count": len(assets), "total_size": total_size,
     }
 
@@ -2302,6 +2301,7 @@ def _publish_release_from_workflow(client: GitHubClient, request: GatewayRequest
         client, request, token, workflow_id, p['tag_name'], p['target_sha'],
         p['artifact_name'], timeout_seconds,
     )
+    workflow_source["tag_object_sha"] = tag_readback["tag_object_sha"]
     bundle_params = {
         'tag_name': p['tag_name'], 'target_sha': p['target_sha'], 'body': p['body'],
         'artifact_run_id': run_id, 'artifact_name': p['artifact_name'], 'assets': assets,
