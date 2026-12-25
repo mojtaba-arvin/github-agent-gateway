@@ -406,6 +406,78 @@ class BootstrapPreviewNoWriteDiagnosisTests(unittest.TestCase):
         self.assertFalse(decision["retry_authorized"])
 
 
+class BootstrapLegacyApplyNoTargetMutationDiagnosisTests(unittest.TestCase):
+    def _case(self, observed_sha=None):
+        request_id = "bootstrap-v1-0-13-legacy-apply-01"
+        repository = "mojtaba-arvin/creatorsignalmesh"
+        base = "b" * 40
+        request = SimpleNamespace(
+            repository=repository,
+            operation="bootstrap.adoption",
+            params={
+                "contract_version": 1,
+                "operation": "template_update_apply",
+                "source_commit": "876d8c1164c120be2a3c0fba8c6c67045ab32bc2",
+                "destination_base_sha": base,
+                "plan_digest": "c" * 64,
+                "idempotency_key": "template-update-v1:" + "d" * 64,
+            },
+        )
+        result = {
+            "status": "partial",
+            "capability_id": "GH-021",
+            "operation": "bootstrap.adoption",
+            "repository": repository,
+            "request_id": request_id,
+            "request_digest": "a" * 64,
+            "data": {
+                "adoption_status": "PARTIAL",
+                "error_category": "INTERNAL_ERROR",
+                "error_code": "BOOTSTRAP_UNEXPECTED_EXCEPTION",
+                "stage": "template_update_apply",
+                "summary": "Bootstrap Preview failed unexpectedly (ValueError: not enough values to unpack (expected 3, got 2)). Inspect the correlated workflow run.",
+                "repository": repository,
+                "source_commit": request.params["source_commit"],
+                "destination_base_sha": base,
+                "plan_digest": request.params["plan_digest"],
+                "idempotency_key": request.params["idempotency_key"],
+                "reconciliation_required": True,
+                "writes_may_have_occurred": True,
+            },
+        }
+        record = {
+            "request_id": request_id,
+            "request_digest": "a" * 64,
+            "repository": repository,
+            "operation": "bootstrap.adoption",
+            "terminal_result_comment_id": "8074295311",
+            "terminal_result_run": "https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/51834439055",
+        }
+        current_sha = observed_sha or base
+        def read_public(_repository, path):
+            if path == f"/repos/{repository}":
+                return 200, {"default_branch": "main"}
+            if path == f"/repos/{repository}/git/ref/heads/main":
+                return 200, {"object": {"sha": current_sha}}
+            raise AssertionError(f"unexpected read path: {path}")
+        return diagnose_read_only(request, record, result, read_public)
+
+    def test_exact_v1_0_13_prewrite_failure_with_unchanged_base_authorizes_one_retry(self):
+        decision = self._case()
+        self.assertEqual(decision["status"], "resolved")
+        self.assertEqual(decision["reason_code"], ReasonCode.NO_REACHABLE_CHANGE.value)
+        self.assertEqual(decision["resolution"], "no_target_mutation")
+        self.assertTrue(decision["retry_authorized"])
+        proof = decision["evidence"]["reconciliation_proof"]
+        self.assertEqual(proof["verifier_id"], "gh021-v1013-apply-prewrite-v1")
+        self.assertEqual(proof["reachable_mutations"], 0)
+
+    def test_legacy_prewrite_failure_with_moved_default_branch_stays_unresolved(self):
+        decision = self._case("f" * 40)
+        self.assertEqual(decision["status"], "unresolved")
+        self.assertFalse(decision["retry_authorized"])
+
+
 class BootstrapApplyNoTargetMutationDiagnosisTests(unittest.TestCase):
     def _case(self, proof_overrides=None):
         request_id = "bootstrap-apply-no-target-mutation-01"
