@@ -36,6 +36,21 @@ class BootstrapConsumerRolloutTests(unittest.TestCase):
         self.assertIn("SELF_ADOPTION_REQUIRES_GH021", runner)
         self.assertIn("self_adoption_deferred", runner)
 
+    def test_initial_rollout_counts_initialize_every_outcome_bucket(self):
+        counts = rollout._initial_rollout_counts(3, 2)
+        expected_zero_buckets = {
+            "policy_opt_out", "policy_restricted", "preview_ready", "updated",
+            "no_change", "merged", "auto_merge_enabled", "deferred", "failed",
+            "self_adoption_deferred", "branch_cleanup_requested",
+            "legacy_updated", "legacy_no_change", "legacy_deferred", "legacy_failed",
+            "legacy_preview_ready", "legacy_merged", "legacy_auto_merge_enabled",
+            "legacy_pr_ready", "legacy_branch_cleanup_requested", "preview_only",
+        }
+        self.assertEqual(counts["eligible"], 3)
+        self.assertEqual(counts["legacy"], 2)
+        self.assertEqual(set(counts) - {"eligible", "legacy"}, expected_zero_buckets)
+        self.assertTrue(all(counts[key] == 0 for key in expected_zero_buckets))
+
     def test_rollout_exception_diagnostics_redact_consumer_urls_and_credentials(self):
         repository = "owner/private-consumer"
         token = "ghs_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
