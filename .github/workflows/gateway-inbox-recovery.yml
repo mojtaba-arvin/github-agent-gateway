@@ -128,13 +128,13 @@ jobs:
           lines = body.splitlines()
           if not lines or lines[0] != "gateway-request:v1":
               raise SystemExit("source Issue is not a canonical Gateway request")
-          payload = json.loads("\\n".join(lines[1:]))
+          payload = json.loads("\n".join(lines[1:]))
           target = payload.get("target", {}).get("repository", "")
           if not isinstance(target, str) or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", target):
               raise SystemExit("immutable target repository is invalid")
           owner, name = target.split("/", 1)
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-              output.write(f"owner={owner}\\nrepository_name={name}\\nrepository={target}\\n")
+              output.write(f"owner={owner}\nrepository_name={name}\nrepository={target}\n")
           PY
       - name: Mint least-privilege target read token for reconciliation
         id: reconcile-target-token
