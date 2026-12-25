@@ -46,6 +46,10 @@ class ReleaseRetryPredecessorTests(unittest.TestCase):
             "tag_name": "v1.0.9",
             "target_sha": "4f3b7fad6e5a3d1ce0d53601d7e7d2ce0ef3b059",
             "workflow_path": ".github/workflows/release-distribution.yml",
+            "artifact_name": "bootstrap-1.0.9-distribution",
+            "artifact_inventory_complete": True,
+            "usable_artifact_count": 0,
+            "expired_artifact_count": 0,
             "tag_message_matches": True,
             "tag_target_sha": "4f3b7fad6e5a3d1ce0d53601d7e7d2ce0ef3b059",
             "tag_ref_sha": "96df3df032eddec077d467b4d20da6fdbce95c67",
@@ -121,6 +125,25 @@ class ReleaseRetryPredecessorTests(unittest.TestCase):
         }]
         with self.assertRaises(ReleaseRetryValidationError):
             self.verify(comments=comments)
+
+
+    def test_one_exact_expired_artifact_is_safe_but_usable_artifact_is_not(self):
+        self.evidence.update({
+            "artifact_count": 1,
+            "expired_artifact_count": 1,
+            "usable_artifact_count": 0,
+        })
+        result = self.verify()
+        self.assertEqual(result["artifact_count"], 1)
+        self.evidence["expired_artifact_count"] = 0
+        self.evidence["usable_artifact_count"] = 1
+        with self.assertRaises(ReleaseRetryValidationError):
+            self.verify()
+
+    def test_cancelled_tag_push_is_an_allowed_terminal_predecessor(self):
+        self.evidence["failed_run_conclusion"] = "cancelled"
+        result = self.verify()
+        self.assertEqual(result["failed_run_id"], 51736176345)
 
     def test_artifact_or_release_blocks_retry(self):
         self.evidence["artifact_count"] = 1
