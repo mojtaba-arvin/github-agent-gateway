@@ -2241,8 +2241,10 @@ class ActionsExecutionPolicyContractTests(unittest.TestCase):
                 "include": [".github/workflows/policy.yml"],
                 "exclude": [],
             }},
-            "rules": [{"type": "restrict_action_events",
-                       "parameters": {"allowed_events": ["pull_request", "workflow_dispatch"]}}],
+            "rules": [
+                {"type": "restrict_action_events", "parameters": {"allowed_events": ["pull_request"]}},
+                {"type": "restrict_actions_actors", "parameters": {"allowed_actors": [{"id": 41898282, "type": "Bot"}]}},
+            ],
         }
 
     def test_actions_policy_list_and_get_are_repository_admin_reads(self):
