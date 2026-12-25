@@ -264,6 +264,29 @@ def publish_reconciliation_resolution(token:str,owner:str,name:str,repository:st
     if type(number) is not int or number<=0: return False
     request_id=str(record.get("request_id") or f"issue-{number}")
     request_digest=str(record.get("request_digest") or "")
+    diagnosis_evidence=diagnosis.get("evidence") if isinstance(diagnosis.get("evidence"),dict) else {}
+    verified_published_release=(
+        record.get("operation")=="rest.releases.publish_from_workflow"
+        and diagnosis.get("reason_code")==ReasonCode.SEMANTIC_POSTCONDITION_VERIFIED.value
+        and diagnosis.get("resolution")=="published"
+    )
+    if verified_published_release:
+        verified_count=diagnosis_evidence.get("mutation_count")
+        verified_digest=diagnosis_evidence.get("mutation_evidence_sha256")
+        if (
+            type(verified_count) is not int or verified_count != 3
+            or not isinstance(verified_digest,str) or len(verified_digest)!=64
+            or any(char not in "0123456789abcdef" for char in verified_digest)
+            or (record.get("mutation_count") is not None and record.get("mutation_count") != verified_count)
+            or (record.get("mutation_evidence_sha256") and record.get("mutation_evidence_sha256") != verified_digest)
+        ):
+            return False
+        record["mutation_count"]=verified_count
+        record["mutation_evidence_sha256"]=verified_digest
+        previous_terminal_status=str(record.get("terminal_status") or "RESULT_UNCONFIRMED")
+        if previous_terminal_status!="SUCCESS":
+            record["original_terminal_status"]=record.get("original_terminal_status") or previous_terminal_status
+        record["terminal_status"]="ok"
     due=str(record.get("reconciliation_due_at") or "")
     if not due:
         due=(datetime.now(timezone.utc)+timedelta(minutes=60)).replace(microsecond=0).isoformat().replace("+00:00","Z")
@@ -309,7 +332,10 @@ def publish_reconciliation_resolution(token:str,owner:str,name:str,repository:st
         api(token,"PATCH",f"/repos/{owner}/{name}/issues/comments/{queue_comment['id']}",{"body":render(record)})
     api(token,"PATCH",f"/repos/{owner}/{name}/issues/{number}",{"state":"closed","state_reason":close_reason,"assignees":[]})
     labels={item.get("name") for item in (issue.get("labels") or []) if isinstance(item,dict)}
-    for stale in ("gateway-request",MANUAL_REVIEW_LABEL,LEGACY_MANUAL_REVIEW_LABEL,LEGACY_AWAITING_MERGE_LABEL):
+    stale_labels=["gateway-request",MANUAL_REVIEW_LABEL,LEGACY_MANUAL_REVIEW_LABEL,LEGACY_AWAITING_MERGE_LABEL]
+    if verified_published_release:
+        stale_labels.append(FINALIZED_UNCONFIRMED_LABEL)
+    for stale in stale_labels:
         if stale in labels:
             try: api(token,"DELETE",f"/repos/{owner}/{name}/issues/{number}/labels/{stale}")
             except QueueAPIError as exc:
