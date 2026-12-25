@@ -330,7 +330,79 @@ def markdown_summary(summary: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def allowlisted_repository_ids(collector_root: Path) -> set[int]:
+def owner_portfolio_repository_ids(destination_root: Path) -> set[int]:
+    """Derive provisional-source scope from the current owner manifest and autonomy policy."""
+    manifest_path = destination_root / "data" / "portfolio" / "manifest.json"
+    policy_path = destination_root / "policies" / "autonomy" / "v1" / "self-owned-pilot.json"
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        policy = json.loads(policy_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ValueError("the current owner portfolio manifest or autonomy policy is unavailable or invalid") from exc
+
+    owner = manifest.get("owner") if isinstance(manifest, dict) else None
+    policy_owner = policy.get("owner") if isinstance(policy, dict) else None
+    scope = policy.get("scope") if isinstance(policy, dict) else None
+    operations = policy.get("operations") if isinstance(policy, dict) else None
+    if manifest.get("inventory_state") != "complete" or not isinstance(manifest.get("repositories"), list):
+        raise ValueError("the owner portfolio manifest must be complete")
+    if not isinstance(owner, dict) or not isinstance(policy_owner, dict) or not isinstance(scope, dict):
+        raise ValueError("the owner portfolio identity or autonomy scope is invalid")
+    if owner.get("github_user_id") != policy_owner.get("github_user_id") or owner.get("login", "").casefold() != policy_owner.get("login", "").casefold():
+        raise ValueError("the portfolio owner does not match the autonomy policy owner")
+    if scope.get("repository_selection") != "owner_owned" or scope.get("include_private") is not False or scope.get("include_archived") is not False or scope.get("require_verified_owner") is not True:
+        raise ValueError("the autonomy policy does not authorize verified public owner-owned collection")
+    if policy.get("status") != "enabled" or not isinstance(operations, dict) or "evidence.collect" not in operations.get("allowed", []):
+        raise ValueError("the autonomy policy does not enable evidence collection")
+
+    allowlist = scope.get("allowlist", [])
+    denylist = scope.get("denylist", [])
+    if not isinstance(allowlist, list) or not all(isinstance(item, str) for item in allowlist):
+        raise ValueError("the autonomy policy allowlist is invalid")
+    if not isinstance(denylist, list) or not all(isinstance(item, str) for item in denylist):
+        raise ValueError("the autonomy policy denylist is invalid")
+
+    result: set[int] = set()
+    seen: set[int] = set()
+    for repository in manifest["repositories"]:
+        if not isinstance(repository, dict):
+            raise ValueError("the owner portfolio manifest contains an invalid repository entry")
+        raw_id = repository.get("repository_id")
+        if not isinstance(raw_id, str) or not raw_id.isdigit() or int(raw_id) <= 0:
+            raise ValueError("the owner portfolio manifest contains an invalid repository ID")
+        repository_id = int(raw_id)
+        if repository_id in seen:
+            raise ValueError("the owner portfolio manifest contains duplicate repository IDs")
+        seen.add(repository_id)
+        repository_owner = repository.get("owner")
+        if not isinstance(repository_owner, dict):
+            raise ValueError("the owner portfolio manifest contains an invalid repository owner")
+        if repository_owner.get("github_user_id") != owner["github_user_id"] or repository_owner.get("login", "").casefold() != owner["login"].casefold():
+            raise ValueError("the owner portfolio manifest contains a repository with an unverified owner")
+        full_name = repository.get("full_name")
+        if not isinstance(full_name, str) or "/" not in full_name:
+            raise ValueError("the owner portfolio manifest contains an invalid public repository locator")
+        if (
+            repository.get("eligible_for_collection") is not True
+            or repository.get("access_scope") != "owner"
+            or repository.get("visibility") != "public"
+            or repository.get("archived") is not False
+            or repository.get("disabled") is not False
+            or repository.get("lifecycle_state") != "active"
+        ):
+            continue
+        if allowlist and full_name not in allowlist:
+            continue
+        if full_name in denylist:
+            continue
+        result.add(repository_id)
+    if not result:
+        raise ValueError("the current autonomy policy and owner manifest produce no eligible source repositories")
+    return result
+
+
+def allowlisted_repository_ids(collector_root: Path, destination_root: Path | None = None) -> set[int]:
+    """Union explicit project mappings with policy-authorized provisional owner sources."""
     mapping_path = collector_root / "data" / "projects" / "collector-map.json"
     try:
         mapping = json.loads(mapping_path.read_text(encoding="utf-8"))
@@ -353,8 +425,10 @@ def allowlisted_repository_ids(collector_root: Path) -> set[int]:
             if repository_id <= 0 or repository_id in result:
                 raise ValueError("the reviewed collector map contains duplicate or invalid repository IDs")
             result.add(repository_id)
+    if destination_root is not None:
+        result.update(owner_portfolio_repository_ids(destination_root))
     if not result:
-        raise ValueError("the reviewed collector map has no allowlisted repository IDs")
+        raise ValueError("the reviewed collector map and owner policy have no allowlisted repository IDs")
     return result
 
 
