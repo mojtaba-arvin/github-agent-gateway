@@ -10,11 +10,11 @@ class InboxAdmissionConcurrencyTests(unittest.TestCase):
         self.assertIn("  issues:\n    types: [opened]", workflow)
         self.assertIn("  issue_comment:\n    types: [created]", workflow)
         self.assertIn(
-            "group: gateway-inbox-admission-${{ github.event.issue.number }}",
+            "group: gateway-inbox-admission-${{ inputs.issue_number || github.event.issue.number }}",
             workflow,
         )
         self.assertNotIn(
-            "group: gateway-inbox-admission-${{ github.event.issue.number }}-${{ github.event_name }}",
+            "group: gateway-inbox-admission-${{ inputs.issue_number || github.event.issue.number }}-${{ github.event_name }}",
             workflow,
         )
         self.assertIn("cancel-in-progress: false", workflow)
