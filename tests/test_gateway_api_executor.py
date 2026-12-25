@@ -307,8 +307,10 @@ class FakeClient:
         if path.endswith("/git/ref/heads/main"):
             self.default_branch_reads+=1
             if self.default_branch_moved and self.default_branch_reads>1:
-                return {"object":{"sha":"c"*40}}
-            return {"object":{"sha":SHA}}
+                return {"object":{"type":"commit","sha":"c"*40}}
+            return {"object":{"type":"commit","sha":SHA}}
+        if path.endswith("/git/ref/tags/v0.1.0"):
+            return {"object":{"type":"commit","sha":SHA}}
         if path.endswith("/git/trees/"+SHA+"?recursive=1"):
             return {"truncated":False,"tree":[{"path":".github/workflows/ci.yml","type":"blob","sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}]}
         if path.endswith("/git/blobs/"+"b"*40):
@@ -1148,6 +1150,8 @@ class P0WorkflowExecutionTests(unittest.TestCase):
         self.assertEqual(result["status"], "dispatched")
         self.assertEqual(result["data"]["run_id"], 123)
         self.assertEqual(result["data"]["correlation_source"], "workflow_dispatch_response")
+        self.assertTrue(any(path.endswith("/git/ref/heads/main") for path in client.get_calls))
+        self.assertFalse(any("/commits/main" in path for path in client.get_calls))
         run_reads = [path for path in client.get_calls if "/runs?event=workflow_dispatch" in path]
         self.assertEqual(len(run_reads), 1)
         self.assertIn("per_page=20", run_reads[0])
@@ -1173,6 +1177,8 @@ class P0WorkflowExecutionTests(unittest.TestCase):
         self.assertEqual(result["status"], "dispatched")
         self.assertEqual(result["data"]["target_ref"], "v0.1.0")
         self.assertEqual(result["data"]["head_sha"], SHA)
+        self.assertTrue(any(path.endswith("/git/ref/tags/v0.1.0") for path in client.get_calls))
+        self.assertFalse(any("/commits/v0.1.0" in path for path in client.get_calls))
         self.assertTrue(any(
             path.endswith("/contents/.github/workflows/ci.yml?ref=main")
             for path in client.get_calls
