@@ -191,7 +191,7 @@ The separate personal-account Projects v2 provisioner is a maintainer-only excep
 
 ## Development
 
-Python 3.12+. The core Gateway uses the Python standard library; the OpenStrategist Gate 1 execution consumer uses the pinned JSON Schema validation dependency in `requirements-collection.txt`. Catalog and consumer changes should include tests for request validation, permission requirements, execution behavior, and relevant failure or replay cases.
+Python 3.12+. The core Gateway uses the Python standard library; the OpenStrategist Gate 1 execution consumer uses the pinned JSON Schema validation dependency in `requirements-target-execution.txt`. Catalog and consumer changes should include tests for request validation, permission requirements, execution behavior, and relevant failure or replay cases.
 
 ```bash
 python3 -m unittest discover -s tests -v
