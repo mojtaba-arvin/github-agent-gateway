@@ -23,6 +23,12 @@ class GatewayPreviewWorkflowTests(unittest.TestCase):
         self.assertIn('elif [[ "$OPERATION" == "workflow.dispatch" ]]; then', apply)
         self.assertIn(expected_query, preview)
         self.assertIn(expected_query, apply)
+        duplicate_step = apply.split("      - name: Reject duplicate request IDs and completed replays", 1)[1].split(
+            "      - name:", 1
+        )[0]
+        self.assertIn("TARGET_REPOSITORY: ${{ inputs.repository }}", duplicate_step)
+        self.assertIn("WORKFLOW: ${{ inputs.workflow }}", duplicate_step)
+        self.assertIn("TARGET_REF: ${{ inputs.ref }}", duplicate_step)
 
     def test_preview_admission_concurrency_is_scoped_per_issue(self):
         workflow = Path(__file__).resolve().parents[1] / ".github/workflows/gateway-inbox-preview.yml"
