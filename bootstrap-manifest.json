@@ -185,7 +185,7 @@
       },
       "github-agent-gateway": {
         "repository": "mojtaba-arvin/github-agent-gateway",
-        "version": "0.4.0",
+        "version": "0.4.1",
         "channel": "stable",
         "commit": "1adf15e1a814099b07c9430b4a83ce0162de8e26",
         "contracts": {
