@@ -450,6 +450,11 @@
                         "pattern": "^[0-9a-f]{40}$"
                       }
                     }
+                  },
+                  "retry_of_issue_number": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "One explicit retry may bind to a closed predecessor Issue whose exact Bootstrap Apply failure was independently reconciled as having performed zero target mutations."
                   }
                 }
               },
