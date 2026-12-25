@@ -179,6 +179,14 @@ jobs:
             echo "source artifact contains no exact Evidence Bundles" >&2
             exit 1
           fi
+          shopt -s nullglob
+          bundles=( "$FLAT_BUNDLE_DIR"/*.json )
+          if (( ${#bundles[@]} == 0 )); then
+            echo "no exact Evidence Bundles remain after flattening the source artifact" >&2
+            exit 1
+          fi
+          python3 -m scripts.evidence_contract "${bundles[@]}"
+          python3 -m scripts.audit_evidence_bundle "${bundles[@]}"
           python scripts/persist_evidence_bundles.py \
             --input-dir "$FLAT_BUNDLE_DIR" \
             --output-root data/ingestion/github \
