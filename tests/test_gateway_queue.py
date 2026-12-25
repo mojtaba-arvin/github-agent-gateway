@@ -5,18 +5,22 @@ import hashlib, json, tempfile, unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 from pathlib import Path
-from scripts.process_gateway_queue import QueueAPIError, handle_queue_api_error, parse_marker, render, epoch, validation_environment, is_gateway_request_issue, next_page_path, parse_result, matching_results, terminal_record, lease_run_action, is_exact_queue_run, parse_actions_run_id, MAX_BATCH, queue_batch_slot_disposition, lease_minutes_for_parallel_batch, admitted_gateway_revision, reserve_target_repository, idempotency_scope_for_request, dispatch_is_authorized, queue_attempt_state, validate_batch_authorization, quarantine_request, finalize_duplicate_request, manual_review_report, METRICS, api, index_manual_review, comment_scan_group, targeted_reconciliation_issue, has_reconciliation_label, should_run_manual_review_diagnosis, graphql_comment_batch, load_issue_comments, close_terminal_issue, is_serialized_inbox_self_dispatch, orphan_inbox_diagnosis, correlated_preview_run, render_inbox_diagnosis, workflow_run_pages, repository_queued_run_inventory, queue_continuation_decision, next_scheduled_queue_scan, queue_lag_warning, queue_lag_summary_lines, write_queue_step_summary, queue_decision_record, runner_state_snapshot, queue_workflow_state, classify_queued_workflow_run, verified_result_comments_for_record, is_exact_apply_run, is_exact_legacy_apply_run, is_exact_preview_run, payload_targets_repository, recovery_dispatch_action, requeue_failed_dispatch, inspect_preview_run, inspect_legacy_apply_run, is_exact_legacy_recovery_apply_run, legacy_gh022_payload_matches, merge_queue_marker_history, restore_retry_admission_record, reconcile_terminal_result_after_marker_conflict, preview_only_marker_conflict_candidate, resolve_preview_only_marker_conflict, should_load_issue_comments, bounded_pages, request_identity_mismatch_fields, MAX_RECOVERY_RECONCILE_PAGES, MAX_RECOVERY_RECONCILE_ISSUES, MAX_RECOVERY_DISPATCHING_RECORDS, MAX_TERMINAL_RECOVERY_PAGES, MAX_TERMINAL_RECOVERY_ISSUES
+from scripts.process_gateway_queue import QueueAPIError, handle_queue_api_error, parse_marker, render, epoch, validation_environment, is_gateway_request_issue, next_page_path, parse_result, matching_results, terminal_record, lease_run_action, is_exact_queue_run, parse_actions_run_id, MAX_BATCH, queue_batch_slot_disposition, lease_minutes_for_parallel_batch, admitted_gateway_revision, reserve_target_repository, idempotency_scope_for_request, dispatch_is_authorized, queue_attempt_state, validate_batch_authorization, quarantine_request, finalize_duplicate_request, manual_review_report, METRICS, api, api_with_workflow_job_token, index_manual_review, comment_scan_group, targeted_reconciliation_issue, has_reconciliation_label, should_run_manual_review_diagnosis, graphql_comment_batch, load_issue_comments, close_terminal_issue, is_serialized_inbox_self_dispatch, orphan_inbox_diagnosis, correlated_preview_run, render_inbox_diagnosis, workflow_run_pages, repository_queued_run_inventory, queue_continuation_decision, next_scheduled_queue_scan, queue_lag_warning, queue_lag_summary_lines, write_queue_step_summary, queue_decision_record, runner_state_snapshot, queue_workflow_state, classify_queued_workflow_run, verified_result_comments_for_record, is_exact_apply_run, is_exact_legacy_apply_run, is_exact_preview_run, payload_targets_repository, recovery_dispatch_action, requeue_failed_dispatch, inspect_preview_run, inspect_legacy_apply_run, is_exact_legacy_recovery_apply_run, legacy_gh022_payload_matches, merge_queue_marker_history, restore_retry_admission_record, reconcile_terminal_result_after_marker_conflict, preview_only_marker_conflict_candidate, resolve_preview_only_marker_conflict, should_load_issue_comments, bounded_pages, request_identity_mismatch_fields, MAX_RECOVERY_RECONCILE_PAGES, MAX_RECOVERY_RECONCILE_ISSUES, MAX_RECOVERY_DISPATCHING_RECORDS, MAX_TERMINAL_RECOVERY_PAGES, MAX_TERMINAL_RECOVERY_ISSUES
 
 class RepositoryQueuedRunInventoryCredentialTests(unittest.TestCase):
     def test_repository_inventory_uses_repo_scoped_workflow_job_token(self):
         from unittest.mock import patch
         from scripts import process_gateway_queue as queue
 
+        def fake_api(token, method, path, payload=None):
+            self.assertEqual(os.environ.get("GATEWAY_FORCE_JOB_TOKEN_ACTIONS_READ"), "true")
+            return {"workflow_runs": [], "total_count": 0}, {}
+
         with patch.dict(os.environ, {
             "GATEWAY_ACTIONS_READ_TOKEN": "app-actions-read-token",
             "GATEWAY_REPOSITORY_ID": "12345",
             "GITHUB_REPOSITORY": "owner/repo",
-        }), patch("scripts.process_gateway_queue.api", return_value=({"workflow_runs": [], "total_count": 0}, {})) as api_call:
+        }), patch("scripts.process_gateway_queue.api", side_effect=fake_api) as api_call:
             result = repository_queued_run_inventory("workflow-job-token", "owner", "repo", now=2_000_000_000)
 
         self.assertTrue(result["available"])
@@ -24,7 +28,6 @@ class RepositoryQueuedRunInventoryCredentialTests(unittest.TestCase):
         api_call.assert_called_once_with(
             "workflow-job-token", "GET",
             "/repos/owner/repo/actions/runs?status=queued&per_page=100",
-            use_actions_read_token=False,
         )
 
     def test_repository_inventory_classifies_permission_denial_without_exposing_raw_body(self):
@@ -1040,7 +1043,7 @@ class GatewayQueueRecordTests(unittest.TestCase):
                 api("control-plane-token", "GET", "/repos/mojtaba-arvin/github-agent-gateway/issues/9442")
                 api("control-plane-token", "GET", "/repos/mojtaba-arvin/resilient-delivery/actions/runs?per_page=20")
                 api("control-plane-token", "POST", "/repos/mojtaba-arvin/github-agent-gateway/actions/workflows/gateway-inbox-queue.yml/dispatches", {"ref": "main"})
-                api("control-plane-token", "GET", "/repos/mojtaba-arvin/github-agent-gateway/actions/runs?status=queued", use_actions_read_token=False)
+                api_with_workflow_job_token("control-plane-token", "GET", "/repos/mojtaba-arvin/github-agent-gateway/actions/runs?status=queued")
 
             authorization = [request.get_header("Authorization") for request in requests]
             self.assertEqual(authorization, [
