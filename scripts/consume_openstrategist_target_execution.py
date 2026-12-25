@@ -28,6 +28,7 @@ CONSUMER_WORKFLOW = ".github/workflows/openstrategist-target-execution-consumer.
 PLAN_SCHEMA = Path(__file__).resolve().parents[1] / "schemas/openstrategist-target-execution-plan-v1.2.schema.json"
 MAX_ARTIFACT_BYTES = 2_000_000
 OWNER_ID = 6056661
+OWNER_LOGIN = "mojtaba-arvin"
 DELEGATION_REF = "data/projects/gate1-cohort-v1.json#delegation"
 DENIED_PATHS = (
     ".github/workflows/**", ".github/actions/**", ".github/agent-capabilities.md",
@@ -351,7 +352,8 @@ def validate_openstrategist_state(plan: dict[str, Any], open_dir: Path,
         item["source_resource_id"] for item in cohort["projects"]
         if item["project_id"] == plan["project_id"]
     ), "measurement_contract_source_resource_mismatch")
-    need(str(contract.get("decision_owner")) == str(decision_owner.get("actor_id")),
+    need(contract.get("decision_owner") == OWNER_LOGIN
+         and str(decision_owner.get("actor_id")) == str(OWNER_ID),
          "measurement_contract_decision_owner_mismatch")
     need(bool(contract.get("evidence_owner")), "measurement_contract_evidence_owner_missing")
     baseline_record = contract.get("baseline", {})
