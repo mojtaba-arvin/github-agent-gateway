@@ -49,7 +49,7 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
             ],
         )
 
-    def make_bootstrap_archive(self, *, version="0.2.23", skill_version="0.4.1", gateway_ref="7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a", lock_ref=None):
+    def make_bootstrap_archive(self, *, version="0.2.23", skill_version="0.3.3", gateway_ref="8b0b156156411db9cc4ba964e71cbe420a0dc75a", lock_ref=None):
         locator = {
             "schema_version": 1,
             "gateway_repository": reconciler.GATEWAY_REPOSITORY,
@@ -108,10 +108,10 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
 
     def test_release_archive_requires_gateway_child_skill_lock_to_match_pinned_version(self):
         archive, ref = self.make_bootstrap_archive()
-        with patch("reconcile_bootstrap_compatibility.read_pinned_gateway_version", return_value="0.4.1"):
+        with patch("reconcile_bootstrap_compatibility.read_pinned_gateway_version", return_value="0.3.3"):
             result = reconciler.verify_gateway_child_pin(archive, "0.2.23")
         self.assertEqual(result["gateway_ref"], ref)
-        self.assertEqual(result["gateway_version"], "0.4.1")
+        self.assertEqual(result["gateway_version"], "0.3.3")
 
     def test_invalid_child_pin_is_skipped_not_a_global_discovery_failure(self):
         archive, _ = self.make_bootstrap_archive(version="0.2.22", skill_version="0.3.2", gateway_ref="a0c9a59c003816de20e03106278b654ad3d894e7")
@@ -127,13 +127,13 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
 
     def test_release_archive_rejects_stale_gateway_skill_lock(self):
         archive, _ = self.make_bootstrap_archive(skill_version="0.2.3")
-        with patch("reconcile_bootstrap_compatibility.read_pinned_gateway_version", return_value="0.4.1"):
+        with patch("reconcile_bootstrap_compatibility.read_pinned_gateway_version", return_value="0.3.3"):
             with self.assertRaisesRegex(reconciler.ReconcileError, "pinned Gateway VERSION"):
                 reconciler.verify_gateway_child_pin(archive, "0.2.23")
 
     def test_release_archive_rejects_skill_lock_bound_to_different_gateway_ref(self):
         archive, _ = self.make_bootstrap_archive(lock_ref="b" * 40)
-        with patch("reconcile_bootstrap_compatibility.read_pinned_gateway_version", return_value="0.4.1"):
+        with patch("reconcile_bootstrap_compatibility.read_pinned_gateway_version", return_value="0.3.3"):
             with self.assertRaisesRegex(reconciler.ReconcileError, "locator and Skill lock disagree"):
                 reconciler.verify_gateway_child_pin(archive, "0.2.23")
 
