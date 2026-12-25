@@ -342,15 +342,25 @@ def owner_portfolio_repository_ids(destination_root: Path) -> set[int]:
     except (OSError, json.JSONDecodeError) as exc:
         raise ValueError("the current owner portfolio manifest or autonomy policy is unavailable or invalid") from exc
 
-    owner = manifest.get("owner") if isinstance(manifest, dict) else None
-    policy_owner = policy.get("owner") if isinstance(policy, dict) else None
-    scope = policy.get("scope") if isinstance(policy, dict) else None
-    operations = policy.get("operations") if isinstance(policy, dict) else None
+    if not isinstance(manifest, dict) or not isinstance(policy, dict):
+        raise ValueError("the owner portfolio manifest or autonomy policy has an invalid shape")
+    owner = manifest.get("owner")
+    policy_owner = policy.get("owner")
+    scope = policy.get("scope")
+    operations = policy.get("operations")
     if manifest.get("inventory_state") != "complete" or not isinstance(manifest.get("repositories"), list):
         raise ValueError("the owner portfolio manifest must be complete")
-    if not isinstance(owner, dict) or not isinstance(policy_owner, dict) or not isinstance(scope, dict):
+    if (
+        not isinstance(owner, dict)
+        or type(owner.get("github_user_id")) is not int
+        or not isinstance(owner.get("login"), str)
+        or not isinstance(policy_owner, dict)
+        or type(policy_owner.get("github_user_id")) is not int
+        or not isinstance(policy_owner.get("login"), str)
+        or not isinstance(scope, dict)
+    ):
         raise ValueError("the owner portfolio identity or autonomy scope is invalid")
-    if owner.get("github_user_id") != policy_owner.get("github_user_id") or owner.get("login", "").casefold() != policy_owner.get("login", "").casefold():
+    if owner["github_user_id"] != policy_owner["github_user_id"] or owner["login"].casefold() != policy_owner["login"].casefold():
         raise ValueError("the portfolio owner does not match the autonomy policy owner")
     if scope.get("repository_selection") != "owner_owned" or scope.get("include_private") is not False or scope.get("include_archived") is not False or scope.get("require_verified_owner") is not True:
         raise ValueError("the autonomy policy does not authorize verified public owner-owned collection")
@@ -379,7 +389,12 @@ def owner_portfolio_repository_ids(destination_root: Path) -> set[int]:
         repository_owner = repository.get("owner")
         if not isinstance(repository_owner, dict):
             raise ValueError("the owner portfolio manifest contains an invalid repository owner")
-        if repository_owner.get("github_user_id") != owner["github_user_id"] or repository_owner.get("login", "").casefold() != owner["login"].casefold():
+        if (
+            type(repository_owner.get("github_user_id")) is not int
+            or not isinstance(repository_owner.get("login"), str)
+            or repository_owner["github_user_id"] != owner["github_user_id"]
+            or repository_owner["login"].casefold() != owner["login"].casefold()
+        ):
             raise ValueError("the owner portfolio manifest contains a repository with an unverified owner")
         full_name = repository.get("full_name")
         if not isinstance(full_name, str) or "/" not in full_name:
