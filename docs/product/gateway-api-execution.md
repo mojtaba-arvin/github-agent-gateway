@@ -47,7 +47,8 @@ The machine-readable catalog is [docs/gateway/github-app-capabilities.json](../r
 | GH-009 | `rest.check_runs.list` |
 | GH-010 | `rest.deployments.list`, `rest.deployment_statuses.list` |
 | GH-012 | `rest.repository.metadata.get`, `rest.repository.metadata.update` (Description, Topics, and boolean `is_template`) |
-| GH-024 | `rest.repository.auto_merge.update` (repository-level Auto-merge capability only; strict boolean and read-back) |\n| GH-027 | `rest.repository.merge_settings.update` (allowlisted merge-method booleans only; strict partial updates and read-back) |
+| GH-024 | `rest.repository.auto_merge.update` (repository-level Auto-merge capability only; strict boolean and read-back) |
+| GH-027 | `rest.repository.merge_settings.update` (allowlisted merge-method booleans only; strict partial updates and read-back) |
 | GH-013 | `rest.rulesets.list`, `rest.rulesets.get`, `rest.branch_protection.get` |
 | GH-014 | `rest.rulesets.create/update/delete` (repository-scoped; live E2E verified) |
 | GH-016 | `rest.pull_request.review_comment.create` |
@@ -55,6 +56,8 @@ The machine-readable catalog is [docs/gateway/github-app-capabilities.json](../r
 | GH-018 | `graphql.projects.*` for organization-owned Projects v2 only (code implemented; live Organization acceptance pending) |
 | GH-019 | `rest.environments.list`, `rest.environments.get`, `rest.environments.delete` (repository-scoped; delete is guarded and destructive) |
 | GH-021 | `bootstrap.adoption` modes `template_update_preview`, `template_update_apply`, and read-only `repository_admin_audit`; the audit binds an exact merged PR and merge SHA and requires Contents:read, Pull requests:read, and Administration:read |
+
+GH-008 release publication requests `return_run_details=true` on the tag-bound workflow dispatch and validates the returned run ID plus canonical API/HTML URLs. It then reads and polls only that exact run ID (retrying bounded 404 visibility delays, never redispatching), verifies the repository, workflow path, request correlation, tag branch, source SHA, and terminal success, and only then inventories the named artifact. Existing tag-push and explicitly reconciled predecessor paths retain their separate exact-run checks.
 
 GH-005 linked-work preflight does not enumerate the repository's full Issues collection. It performs repository-scoped, bounded GitHub Search queries for the exact branch name and expected SHA (`is:issue is:open`, `per_page=20`), validates every result's repository URL, and fails closed if results are incomplete or truncated. The exact machine-state-index exception remains unchanged.
 

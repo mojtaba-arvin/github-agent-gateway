@@ -2078,7 +2078,7 @@ def _release_workflow_artifact_inventory(
         other_dispatches = []
         unexpected_events = []
         for candidate in candidates:
-            if candidate.get("path") != expected_run_path:
+            if str(candidate.get("path") or "").split("@", 1)[0] != expected_run_path:
                 raise TaskError("release workflow run does not match the exact active workflow path")
             event = candidate.get("event")
             if event == "workflow_dispatch":
@@ -2177,6 +2177,28 @@ def _release_workflow_artifact_inventory(
 
     dispatched = False
     dispatch_outcome_ambiguous = False
+    dispatch_run_id: int | None = None
+    dispatch_html_url: str | None = None
+
+    def exact_dispatch_run(candidate: Any, expected_run_id: int, expected_html_url: str) -> bool:
+        if not isinstance(candidate, dict):
+            return False
+        correlation = candidate.get("display_title") or candidate.get("name") or ""
+        repository_info = candidate.get("repository") if isinstance(candidate.get("repository"), dict) else {}
+        return (
+            candidate.get("id") == expected_run_id
+            and candidate.get("workflow_id") == workflow_id
+            and str(candidate.get("path") or "").split("@", 1)[0] == expected_run_path
+            and str(repository_info.get("full_name") or "").casefold() == request.repository.casefold()
+            and candidate.get("event") == "workflow_dispatch"
+            and candidate.get("head_branch") == tag_name
+            and candidate.get("head_sha") == target_sha
+            and candidate.get("html_url") == expected_html_url
+            and isinstance(correlation, str)
+            and request.request_id in correlation
+            and tag_name in correlation
+        )
+
     if selected_run is None:
         tag_input = request.params.get("tag_input", "tag")
         dispatch_payload = {
@@ -2185,10 +2207,59 @@ def _release_workflow_artifact_inventory(
                 "gateway_request_id": request.request_id,
                 tag_input: tag_name,
             },
+            "return_run_details": True,
         }
         try:
-            client.request("POST", f"{repo}/actions/workflows/{workflow_id}/dispatches", dispatch_payload)
+            dispatch_response, _ = client.request(
+                "POST",
+                f"{repo}/actions/workflows/{workflow_id}/dispatches",
+                dispatch_payload,
+                api_version="2026-03-10",
+            )
             dispatched = True
+            if isinstance(dispatch_response, dict) and "workflow_run_id" in dispatch_response:
+                candidate_id = dispatch_response.get("workflow_run_id")
+                run_url = dispatch_response.get("run_url")
+                html_url = dispatch_response.get("html_url")
+                expected_run_url = (
+                    f"https://api.github.com/repos/{request.repository}/actions/runs/{candidate_id}"
+                )
+                expected_html_url = f"https://github.com/{request.repository}/actions/runs/{candidate_id}"
+                if (
+                    type(candidate_id) is not int or candidate_id <= 0
+                    or run_url != expected_run_url or html_url != expected_html_url
+                ):
+                    raise TaskError(
+                        "release workflow dispatch returned incomplete or mismatched exact run details; no second dispatch was attempted"
+                    )
+                dispatch_run_id = candidate_id
+                dispatch_html_url = html_url
+                for attempt in range(5):
+                    try:
+                        candidate = client.get(f"{repo}/actions/runs/{dispatch_run_id}")
+                    except GitHubAPIError as read_error:
+                        if read_error.status == 404:
+                            if attempt < 4:
+                                time.sleep(1)
+                                continue
+                            break
+                        raise TaskError(
+                            "release workflow dispatch was accepted but exact run read-back failed; no second dispatch was attempted"
+                        ) from read_error
+                    except Exception as read_error:
+                        raise TaskError(
+                            "release workflow dispatch was accepted but exact run read-back failed; no second dispatch was attempted"
+                        ) from read_error
+                    if not exact_dispatch_run(candidate, dispatch_run_id, dispatch_html_url):
+                        raise TaskError(
+                            "release workflow dispatch exact run identity did not match repository, workflow, tag, source SHA, and request; no second dispatch was attempted"
+                        )
+                    selected_run = candidate
+                    break
+                if selected_run is None:
+                    raise TaskError(
+                        "release workflow dispatch was accepted but exact run remained unavailable after five bounded reads; no second dispatch was attempted"
+                    )
         except GitHubAPIError as dispatch_error:
             if dispatch_error.status not in {409, 422} and dispatch_error.status is not None and dispatch_error.status < 500:
                 raise
@@ -2206,9 +2277,23 @@ def _release_workflow_artifact_inventory(
 
     while time.monotonic() < deadline:
         if selected_run is None or selected_run.get("status") != "completed":
-            candidate = exact_run()
-            if candidate is not None:
-                selected_run = candidate
+            if dispatch_run_id is not None and dispatch_html_url is not None:
+                try:
+                    candidate = client.get(f"{repo}/actions/runs/{dispatch_run_id}")
+                except GitHubAPIError as read_error:
+                    if read_error.status != 404:
+                        raise TaskError("exact release workflow run polling failed; no second dispatch was attempted") from read_error
+                    candidate = None
+                except Exception as read_error:
+                    raise TaskError("exact release workflow run polling failed; no second dispatch was attempted") from read_error
+                if candidate is not None:
+                    if not exact_dispatch_run(candidate, dispatch_run_id, dispatch_html_url):
+                        raise TaskError("exact release workflow run identity changed during polling")
+                    selected_run = candidate
+            else:
+                candidate = exact_run()
+                if candidate is not None:
+                    selected_run = candidate
         if selected_run:
             if selected_run.get("status") == "completed":
                 if selected_run.get("conclusion") != "success":
@@ -2223,12 +2308,21 @@ def _release_workflow_artifact_inventory(
     run_id = selected_run.get("id")
     if type(run_id) is not int or run_id <= 0:
         raise TaskError("successful release workflow run has no valid numeric ID")
-    run = client.get(f"{repo}/actions/runs/{run_id}")
+    run = None
+    for attempt in range(5):
+        try:
+            run = client.get(f"{repo}/actions/runs/{run_id}")
+            break
+        except GitHubAPIError as read_error:
+            if read_error.status == 404 and attempt < 4:
+                time.sleep(1)
+                continue
+            raise TaskError("completed release workflow run could not be read by its exact ID") from read_error
     if (not isinstance(run, dict) or run.get("head_sha") != target_sha
             or run.get("head_branch") != tag_name or run.get("workflow_id") != workflow_id
             or run.get("event") not in {"push", "workflow_dispatch"}
             or run.get("run_attempt") != 1
-            or run.get("path") != expected_run_path
+            or str(run.get("path") or "").split("@", 1)[0] != expected_run_path
             or run.get("status") != "completed" or run.get("conclusion") != "success"):
         raise TaskError("release workflow run failed exact tag, source, workflow, event, or completion read-back")
     if run.get("event") == "workflow_dispatch":
