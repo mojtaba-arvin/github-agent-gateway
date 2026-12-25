@@ -292,6 +292,40 @@ class BootstrapTemplateUpdateAdapterTests(unittest.TestCase):
         self.assertEqual(result["status"], "ok")
         self.assertEqual(self.preview_function.call_args.kwargs["source_commit"], historical_source)
 
+    def test_blocked_preview_preserves_safe_error_code_and_aggregated_conflict_reasons(self):
+        self.preview.update({
+            "status": "BLOCKED",
+            "conflicts": [
+                {"path": "private/internal/path-a", "reason": "SOURCE_OWNERSHIP_RETIRED"},
+                {"path": "private/internal/path-b", "reason": "SOURCE_OWNERSHIP_RETIRED"},
+                {"path": "private/internal/path-c", "reason": "DESTINATION_MANIFEST_INVALID"},
+            ],
+        })
+        result = self.execute_with_mocks(self.request("template_update_preview"))
+        self.assertEqual(result["status"], "error")
+        data = result["data"]
+        self.assertEqual(data["adoption_status"], "BLOCKED")
+        self.assertEqual(data["error_code"], "DESTINATION_CONFLICTS")
+        self.assertEqual(
+            data["summary"],
+            "Destination conflicts: DESTINATION_MANIFEST_INVALID=1, SOURCE_OWNERSHIP_RETIRED=2",
+        )
+        self.assertTrue(data["no_writes"])
+        self.assertFalse(data["writes_performed"])
+        rendered = json.dumps(data, sort_keys=True)
+        self.assertNotIn("private/internal/path", rendered)
+
+    def test_blocked_preview_forwards_validated_error_code(self):
+        self.preview.update({
+            "status": "BLOCKED",
+            "error_codes": ["GATEWAY_WORKFLOW_COMPATIBILITY_FAILED"],
+            "conflicts": [{"path": "private/internal/path", "reason": "not-a-safe-code"}],
+        })
+        result = self.execute_with_mocks(self.request("template_update_preview"))
+        self.assertEqual(result["status"], "error")
+        self.assertEqual(result["data"]["error_code"], "GATEWAY_WORKFLOW_COMPATIBILITY_FAILED")
+        self.assertNotIn("private/internal/path", json.dumps(result["data"]))
+
     def test_preview_is_read_only_and_returns_bound_digest_and_key(self):
         result = self.execute_with_mocks(self.request("template_update_preview"))
         self.assertEqual(result["status"], "ok")
