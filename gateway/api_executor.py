@@ -3304,7 +3304,9 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
                     data = client.get(resource_path, api_version=ACTIONS_POLICIES_API_VERSION)
                     if not isinstance(data, dict) or type(data.get("id")) is not int:
                         raise TaskError("Actions policy read-back is incomplete or invalid")
-                    return _result(op, "ok", {"method": method, "path": p["path"], "data": data})
+                    policy_digest = hashlib.sha256(json.dumps(data, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest()
+                    return _result(op, "ok", {"method": method, "path": p["path"], "data": data,
+                                              "policy_sha256": policy_digest})
                 if method == "PUT":
                     current = client.get(resource_path, api_version=ACTIONS_POLICIES_API_VERSION)
                     if (not isinstance(current, dict) or type(current.get("id")) is not int
@@ -3322,7 +3324,9 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
                     client.record_semantic_verification(resource_path, resource_path, verified_fields, readback)
                     return _result(op, "ok", {"method": method, "path": p["path"], "response": response,
                                              "readback": readback, "verified_fields": verified_fields,
-                                             "expected_policy_sha256": current_digest, "verified": True})
+                                             "expected_policy_sha256": current_digest,
+                                             "policy_sha256": hashlib.sha256(json.dumps(readback, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest(),
+                                             "verified": True})
             if p["path"] == "/actions/policies" and method == "POST":
                 response, _ = client.request("POST", resource_path, p["body"], api_version=ACTIONS_POLICIES_API_VERSION)
                 policy_id = response.get("id") if isinstance(response, dict) else None
@@ -3336,7 +3340,9 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
                 verified_fields = ["id", "name", "enforcement", "conditions", "rules"]
                 client.record_semantic_verification(resource_path, readback_path, verified_fields, readback)
                 return _result(op, "ok", {"method": method, "path": p["path"], "response": response,
-                                         "readback": readback, "verified_fields": verified_fields, "verified": True})
+                                         "readback": readback, "verified_fields": verified_fields,
+                                         "policy_sha256": hashlib.sha256(json.dumps(readback, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest(),
+                                         "verified": True})
             if p["path"] == "/actions/permissions/workflow":
                 if method == "GET":
                     data = client.get(resource_path)
