@@ -66,6 +66,15 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn('validated.get("request_id") != os.environ["EXPECTED_REQUEST_ID"]', self.apply)
         self.assertIn('validated.get("repository") != os.environ["EXPECTED_REPOSITORY"]', self.apply)
 
+    def test_initialization_ruleset_gate_runs_only_for_bootstrap_adoption(self):
+        step = self.apply.split(
+            "Derive the exact initialization PR binding for branch Ruleset verification", 1
+        )[1].split("\\n      - name:", 1)[0]
+        self.assertIn("steps.validate-request.outputs.operation == 'bootstrap.adoption'", step)
+        self.assertIn("steps.validate-request.outputs.operation == 'bootstrap.self_adoption'", step)
+        self.assertNotIn("if: success() && steps.execute.outcome == 'success'\\n", step)
+        self.assertNotIn("rest.pull_requests.update_branch", step)
+
     def test_apply_result_requires_complete_request_correlation_fields(self):
         self.assertIn("run-name: Gateway Issue Inbox / ${{ inputs.request_id }} / ${{ inputs.request_digest }} / ${{ inputs.gateway_request_id || 'queue' }}",self.apply)
         self.assertIn("gateway_request_id",self.apply)
