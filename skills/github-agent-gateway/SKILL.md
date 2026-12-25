@@ -441,3 +441,24 @@ For the configured owner and repositories owned by that exact account, Gateway l
 The Apply executor derives linked-work safety from its complete live PR/Issue/workflow preflight. It still requires the exact branch SHA and default-branch SHA, rejects default/protected refs and active dependencies, checks unique tree content, revalidates both SHAs immediately before delete, serializes each ref mutation, and verifies read-after-delete. The policy records the non-atomic SHA-preflight/delete limitation once; it does not make the GitHub endpoint atomic.
 
 For `DISCARD`, the policy removes the repeated confirmation flag, not the evidence requirement: the lifecycle evidence must explain why the unique content is obsolete, superseded, duplicated, unwanted, or already integrated. A target outside the exact owner scope remains subject to the existing explicit single-ref or closed-batch authorization path. Repository protections, privacy checks, and permissions always take precedence.
+
+
+## Repository Actions execution policies (GH-003)
+
+The constrained REST transport supports only these exact repository Actions policy routes:
+
+- `GET /actions/policies` — list policies, including inherited policies (`has_parents=true`).
+- `GET /actions/policies/{positive_integer_id}` — read one policy.
+- `POST /actions/policies` — create a repository-owned policy.
+- `PUT /actions/policies/{positive_integer_id}` — update an existing repository-owned policy with an exact stale-state precondition.
+- No DELETE route is registered.
+
+GitHub's current REST API requires repository `Administration:write` for policy list/get as well as create/update. This is the minimum permission the API exposes; GET remains non-mutating. Mint the installation token for the exact target repository only. Do not claim that `Administration:read` is sufficient for these endpoints.
+
+Policy bodies are deliberately narrow: active enforcement, exact workflow-file paths in `conditions.workflow_path.include`, explicit exclusions, and only the supported `restrict_action_events` and `restrict_actions_actors` rule types. Reject wildcard/broad workflow scopes, unsupported rule types or parameters, duplicate names, and overlapping policies.
+
+Always inspect the full policy inventory with inherited policies included. If an overlapping policy has `source_type` other than `Repository`, it is owned by an organization/enterprise layer and is read-only here; stop and report the higher-level policy rather than pretending a repository policy can override it. If another repository-owned policy overlaps, update that exact policy rather than creating an ambiguous duplicate.
+
+For updates, compute `expected_policy_sha256` from the exact policy read-back. The executor re-reads the policy and inventory, rejects stale digests and overlapping policies, and requires the new body to preserve the existing name, enforcement, conditions, and every existing rule. Only additive rule changes are allowed. Caller-controlled query parameters are rejected so inherited policies cannot be hidden with `has_parents=false`.
+
+After create/update, independently read the policy back and verify the exact requested name, enforcement, conditions, and rules. A successful HTTP response alone is not acceptance. For the narrow remediation described in the linked issue, allow only the explicitly reviewed PR event and actor ID, and scope the policy to the exact required workflow files; do not broaden to all workflows or events.
