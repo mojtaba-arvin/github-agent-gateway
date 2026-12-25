@@ -90,7 +90,7 @@ jobs:
                   ["gh","api","--paginate","--slurp",f"repos/{os.environ['GITHUB_REPOSITORY']}/issues/{number}/comments?per_page=100"],text=True
               ))
               all_comments=[item for page in comments for item in page]
-              if any(isinstance(item.get("body"),str) and item["body"].startswith(("gateway-queue:v1","gateway-inbox:v1","gateway-result:v1")) for item in all_comments):
+              if any(isinstance(item.get("body"),str) and item["body"].startswith(("gateway-queue:v1","gateway-preview:v1","gateway-inbox:v1","gateway-result:v1")) for item in all_comments):
                   raise SystemExit("source Issue already has an admission, diagnosis, or terminal result marker")
           else:
               issue=event["issue"]
