@@ -1637,7 +1637,7 @@ class ReleaseWorkflowPublishedResultDiagnosisTests(unittest.TestCase):
         run_id = 51836248988
         workflow_path = ".github/workflows/gateway-product-release.yml"
         artifact_name = "Gateway release provenance manifest"
-        body = "## [0.6.1] - 2026-12-25\\n\\n### Added\\n- Add a bounded target execution consumer."
+        body = "## [0.6.1] - 2026-12-25\n\n### Added\n- Add a bounded target execution consumer."
         params = {
             "tag_name": tag_name,
             "target_sha": target_sha,
@@ -1693,11 +1693,11 @@ class ReleaseWorkflowPublishedResultDiagnosisTests(unittest.TestCase):
         workflow_inventory_path = f"{repo_path}/actions/workflows?per_page=100"
         artifact_path = f"{repo_path}/actions/runs/{run_id}/artifacts?per_page=100"
         release_path = f"{repo_path}/releases/tags/{tag_name}"
-        section = "### Added\\n- Add a bounded target execution consumer."
+        section = "### Added\n- Add a bounded target execution consumer."
         release_body = (
-            f"## [0.6.1] - 2026-12-25\\n\\n# GitHub Agent Gateway {tag_name}\\n\\n"
-            "See the [Gateway product release policy](docs/product/release-policy.md) for compatibility and upgrade guidance.\\n\\n"
-            f"{section}\\n"
+            f"## [0.6.1] - 2026-12-25\n\n# GitHub Agent Gateway {tag_name}\n\n"
+            "See the [Gateway product release policy](docs/product/release-policy.md) for compatibility and upgrade guidance.\n\n"
+            f"{section}\n"
         )
         run = {
             "id": run_id,
@@ -1768,7 +1768,7 @@ class ReleaseWorkflowPublishedResultDiagnosisTests(unittest.TestCase):
     def test_exact_dispatched_release_run_and_published_assets_resolve_without_retry(self):
         request, record, result, _responses, read_public = self._case()
         decision = diagnose_read_only(request, record, result, read_public)
-        self.assertEqual(decision["status"], "resolved")
+        self.assertEqual(decision["status"], "resolved", decision)
         self.assertEqual(decision["reason_code"], ReasonCode.SEMANTIC_POSTCONDITION_VERIFIED.value)
         self.assertEqual(decision["resolution"], "published")
         self.assertEqual(decision["close_reason"], "completed")
@@ -1799,6 +1799,7 @@ class ReleaseWorkflowPublishedResultDiagnosisTests(unittest.TestCase):
 
         request, record, result, _responses, read_public = self._case()
         diagnosis = diagnose_read_only(request, record, result, read_public)
+        self.assertEqual(diagnosis["status"], "resolved", diagnosis)
         old_diagnosis = {
             "status": "finalized_unresolved",
             "reason_code": ReasonCode.REACHABLE_PARTIAL_WRITE.value,
