@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 
 from scripts.check_duplicate_request import DuplicateValidationError, validate_duplicate_request
+from gateway.api_contract import workflow_dispatch_idempotency_key
 
 
 REQUEST_ID = "request-20261212-0001"
@@ -14,7 +15,11 @@ IDEMPOTENCY_KEY = "template-update-v1:" + "a" * 64
 
 
 def envelope(request_id=REQUEST_ID, *, operation="bootstrap.adoption", apply=False, key=IDEMPOTENCY_KEY, params_operation=None):
-    params = {"operation": params_operation or ("apply" if apply else "template_update_preview")}
+    if operation == "workflow.dispatch":
+        params = {"workflow": "build.yml", "ref": "main", "inputs": {},
+                  "request_id_input": "gateway_request_id"}
+    else:
+        params = {"operation": params_operation or ("apply" if apply else "template_update_preview")}
     if apply:
         params["idempotency_key"] = key
     return "gateway-request:v1\n" + __import__("json").dumps({
@@ -112,7 +117,7 @@ class DuplicateRequestValidationTests(unittest.TestCase):
         )
         result = validate_duplicate_request(
             data, current_issue=10, request_id="current",
-            idempotency_key=IDEMPOTENCY_KEY, operation="workflow.dispatch",
+            idempotency_key=workflow_dispatch_idempotency_key(json.loads(envelope("current", operation="workflow.dispatch", apply=True).split("\n", 1)[1])), operation="workflow.dispatch",
             target_repository="owner/repo",
         )
         self.assertEqual(result["idempotency_matches"], 1)
@@ -126,10 +131,36 @@ class DuplicateRequestValidationTests(unittest.TestCase):
         with self.assertRaises(DuplicateValidationError) as caught:
             validate_duplicate_request(
                 data, current_issue=10, request_id="current",
-                idempotency_key=IDEMPOTENCY_KEY, operation="workflow.dispatch",
+                idempotency_key=workflow_dispatch_idempotency_key(json.loads(envelope("current", operation="workflow.dispatch", apply=True).split("\n", 1)[1])), operation="workflow.dispatch",
                 target_repository="owner/repo",
             )
         self.assertEqual(caught.exception.code, "DUPLICATE_IDEMPOTENCY_KEY")
+
+    def test_dispatch_without_explicit_key_matches_the_same_derived_atomic_claim(self):
+        current = envelope("current", operation="workflow.dispatch")
+        previous = envelope("previous", operation="workflow.dispatch")
+        current_payload = json.loads(current.split("\n", 1)[1])
+        data = response(
+            request_nodes=[{"number": 10, "body": current}],
+            idempotency_nodes=[{"number": 9, "body": previous}],
+        )
+        with self.assertRaises(DuplicateValidationError) as caught:
+            validate_duplicate_request(
+                data, current_issue=10, request_id="current",
+                idempotency_key=workflow_dispatch_idempotency_key(current_payload),
+                operation="workflow.dispatch", target_repository="owner/repo",
+            )
+        self.assertEqual(caught.exception.code, "DUPLICATE_IDEMPOTENCY_KEY")
+
+    def test_derived_dispatch_identity_is_target_and_input_scoped(self):
+        payload = json.loads(envelope("current", operation="workflow.dispatch").split("\n", 1)[1])
+        baseline = workflow_dispatch_idempotency_key(payload)
+        other_target = json.loads(json.dumps(payload))
+        other_target["target"]["repository"] = "owner/other"
+        other_input = json.loads(json.dumps(payload))
+        other_input["params"]["inputs"]["mode"] = "different"
+        self.assertNotEqual(baseline, workflow_dispatch_idempotency_key(other_target))
+        self.assertNotEqual(baseline, workflow_dispatch_idempotency_key(other_input))
 
     def test_rejects_duplicate_apply_idempotency_key(self):
         other = {"number": 9, "body": envelope("another-request", apply=True)}
