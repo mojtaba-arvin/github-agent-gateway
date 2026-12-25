@@ -41,6 +41,8 @@ class OpenStrategistEvidencePersistenceWorkflowTests(unittest.TestCase):
         self.assertIn('find "$BUNDLE_DIR" -type f -name', workflow)
         self.assertIn("*.json", workflow)
         self.assertIn('cp -- "$source_file" "$target_file"', workflow)
+        self.assertIn("scripts.evidence_contract", workflow)
+        self.assertIn("scripts.audit_evidence_bundle", workflow)
         self.assertIn("scripts/persist_evidence_bundles.py", workflow)
         self.assertIn("--input-dir", workflow)
         self.assertIn("--output-root data/ingestion/github", workflow)
