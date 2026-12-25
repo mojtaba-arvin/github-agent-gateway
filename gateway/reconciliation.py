@@ -1172,6 +1172,40 @@ def diagnose_read_only(
     result_source = result if isinstance(result, dict) else record.get("terminal_result_payload")
     payload = _payload(result_source)
     data = payload.get("data") if isinstance(payload.get("data"), dict) else {}
+    if (
+        operation == "bootstrap.adoption"
+        and params.get("operation") == "template_update_preview"
+        and payload.get("status") == "error"
+        and data.get("adoption_status") == "TEMPLATE_UPDATE_PREVIEW_FAILED"
+        and data.get("stage") == "template_update_preview"
+        and data.get("no_writes") is True
+        and data.get("writes_performed") is False
+        and data.get("retryable") is False
+        and record.get("mutation_count", 0) == 0
+    ):
+        workflow_run = str(record.get("terminal_result_run") or "")
+        return {
+            "status": "resolved",
+            "reason_code": ReasonCode.NO_REACHABLE_CHANGE.value,
+            "reason": "Bootstrap Template Update Preview failed before any write; the terminal result explicitly confirms no_writes=true, writes_performed=false, and zero mutations.",
+            "resolution": "no_target_mutation",
+            "close_reason": "not_planned",
+            "evidence": {
+                "request_id": request_id,
+                "request_digest": request_digest,
+                "repository": repository,
+                "operation": "bootstrap.adoption",
+                "read_only_observation": "template_update_preview:TEMPLATE_UPDATE_PREVIEW_FAILED:no_writes=true:writes_performed=false:mutation_count=0",
+                "terminal_result_comment_id": str(record.get("terminal_result_comment_id") or ""),
+                "workflow_run": workflow_run,
+                "mutation_count": 0,
+                "no_writes": True,
+                "writes_performed": False,
+            },
+            "retry_authorized": False,
+        }
+    payload = _payload(result_source)
+    data = payload.get("data") if isinstance(payload.get("data"), dict) else {}
     evidence = _mutation_evidence(result_source)
     update_branch_accepted = False
 
