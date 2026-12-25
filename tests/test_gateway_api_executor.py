@@ -1190,8 +1190,6 @@ class P0WorkflowExecutionTests(unittest.TestCase):
             for path in client.get_calls
         ))
 
-    @patch("gateway.api_executor.time.sleep")
-    @patch("gateway.api_executor.GitHubClient", FakeClient)
     def test_workflow_dispatch_waits_for_returned_run_details_readback(self):
         class DelayedRunReadback(FakeClient):
             def __init__(self):
@@ -1267,6 +1265,8 @@ class P0WorkflowExecutionTests(unittest.TestCase):
         self.assertEqual(client.run_id_reads, 1)
         self.assertEqual(sleep.call_count, 0)
 
+    @patch("gateway.api_executor.time.sleep")
+    @patch("gateway.api_executor.GitHubClient", FakeClient)
     def test_workflow_dispatch_correlates_exact_run_id_from_response(self, _sleep):
         result = execute(request("workflow.dispatch", {
             "workflow": "ci.yml", "ref": SHA, "inputs": {},
