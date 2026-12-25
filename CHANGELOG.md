@@ -7,19 +7,19 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ## [Unreleased]
 
-### Fixed
-- Correlate GH-008 release workflow dispatches from the exact run ID returned by GitHub, with bounded 404 read-back and no redispatch.
-- Include bounded exact-run read-back attempt counts and sanitized HTTP status diagnostics in `workflow.dispatch` results.
-- Poll the exact workflow run ID returned by `workflow.dispatch` for up to five bounded reads when GitHub initially returns 404; preserve `result_unconfirmed` and prohibit redispatch if the run remains unavailable or another read error occurs.
-- Bind GH-008 release workflow read-back to the independently verified tag, exact workflow, and run head branch/SHA; do not require the Actions API's absent workflow-run `ref` field.
+## [0.5.0] - 2026-12-25
 
 ### Added
-- Permit one reconciliation-authorized reuse of an exact successful tag-push artifact after a prior non-retryable GH-008 executor rejection proves zero target mutations; preserve the existing failed-run/expired-artifact retry constraints.
+- Add GH-027, a typed repository merge-method settings operation for four allowlisted booleans with strict partial-update and read-back guarantees.
 
-## [0.4.1] - 2026-12-25
+### Changed
+- Permit one reconciliation-authorized reuse of an exact successful tag-push artifact only when the prior non-retryable GH-008 rejection proves zero target mutations; preserve failed-run and expired-artifact retry constraints.
 
 ### Fixed
 - Upload the exact release provenance manifest as an Actions artifact so GH-008 can verify and retrieve the tag-bound workflow output.
+- Correlate GH-008 release workflow dispatches from the exact run ID returned by GitHub, with bounded 404 read-back and no redispatch.
+- Poll the exact workflow run ID returned by `workflow.dispatch` for up to five bounded reads when GitHub initially returns 404; preserve `result_unconfirmed`, sanitized attempt/status diagnostics, and prohibit redispatch.
+- Bind GH-008 release workflow read-back to the independently verified tag, exact workflow, request correlation, and run head branch/SHA; do not rely on the Actions API's absent workflow-run `ref` field.
 
 ## [0.4.0] - 2026-12-25
 
