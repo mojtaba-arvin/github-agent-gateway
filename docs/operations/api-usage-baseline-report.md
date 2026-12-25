@@ -549,8 +549,8 @@ Queue age is measured from the durable queue marker's `retry_at` to the discover
 
 | Request | Preview run | Direct queue run / discover job | Preview → queue creation | Queue age | Runner wait | Discover execution | API artifact | API requests / elapsed | Target outcome |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
-| #13791 | #51375703550 | #51375807814 / 158? | 30 s | 18 s | 14 s | 25 s | 17679932988 | 14 / 8,274 ms | target_succeeded (#51376143734) |
-| #13964 | #51403941809 | #51404454667 / 159? | 147 s | 4 s | 14 s | 29 s | 17692204830 | 16 / 8,822 ms | GH-012 metadata read succeeded (#51404569963) |
+| #13791 | #51375703550 | #51375807814 / 158732447428 | 30 s | 18 s | 14 s | 25 s | 17679932988 | 14 / 8,274 ms | target_succeeded (#51376143734) |
+| #13964 | #51403941809 | #51404454667 / 158832117756 | 147 s | 4 s | 14 s | 29 s | 17692204830 | 16 / 8,822 ms | GH-012 metadata read succeeded (#51404569963) |
 | #16683 | #51864408199 | #51864959555 / 160348455459 | 284 s | 91 s | 88 s | 27 s | 17878829388 | 16 / 7,891 ms | target preflight rejected the workflow-basename mismatch; no ref mutation |
 | #16692 | #51866179517 | #51866263704 / 160352616377 | 46 s | 17 s | 15 s | 19 s | 17880067025 | 14 / 5,348 ms | GH-020 update-branch verified, behind_by=0 |
 | #16696 | #51866751355 | #51866763702 / 160354215609 | 7 s | ~0 s (1 s timestamp skew) | 8 s | 27 s | 17879502648 | 15 / 8,748 ms | GH-005 batch deleted two refs; one ref rejected and was separately re-authorized |
