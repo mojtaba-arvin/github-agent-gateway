@@ -295,6 +295,7 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
         self.assertEqual(template["release_version"], "0.2.25")
         self.assertEqual(template["release_commit"], "5ee42534d48b3a4ce0ded5daf30e669754735dee")
         self.assertEqual(template["functional_source_commit"], "7d5c3fd57d4207b34ccaf002ae3140508101d24c")
+        self.assertEqual(template["gateway_child"], release["gateway_child"])
         self.assertEqual(template["preview"]["values"]["source_commit"], "5ee42534d48b3a4ce0ded5daf30e669754735dee")
         self.assertEqual(template["apply"]["values"]["source_commit"], "5ee42534d48b3a4ce0ded5daf30e669754735dee")
         self.assertIn(old_primary, template["accepted_source_commits"])
@@ -320,7 +321,35 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
         self.assertEqual(rendered["templates/target-agent-skill.json"], original_target_skill)
         self.assertIn("Bootstrap 0.2.25", rendered["skills/github-agent-gateway/SKILL.md"])
         self.assertIn("Bootstrap v0.2.25", rendered[".github/agent-capabilities.md"])
+        self.assertIn("Gateway child version `0.3.3` at `8b0b156156411db9cc4ba964e71cbe420a0dc75a`", contract_test)
+        self.assertIn("Gateway child v0.3.3 at `8b0b156156411db9cc4ba964e71cbe420a0dc75a`", rendered[".github/agent-capabilities.md"])
+        self.assertIn("Gateway child version `0.3.3` at `8b0b156156411db9cc4ba964e71cbe420a0dc75a`", rendered["skills/github-agent-gateway/SKILL.md"])
         self.assertEqual(rendered["CHANGELOG.md"], original_changelog)
+
+
+    def test_release_without_verified_gateway_child_pin_fails_closed(self):
+        paths = [
+            "gateway/api_contract.py",
+            "schemas/gateway-request-v1.schema.json",
+            "docs/reference/gateway/github-app-capabilities.json",
+            "docs/product/capabilities.md",
+            "skills/github-agent-gateway/SKILL.md",
+            ".github/agent-capabilities.md",
+            "tests/test_bootstrap_adoption_contract.py",
+            "tests/test_gateway_api_contract.py",
+            "tests/test_gateway_queue.py",
+        ]
+        files = {path: (ROOT / path).read_text(encoding="utf-8") for path in paths}
+        release = {
+            "version": "1.0.13",
+            "tag": "v1.0.13",
+            "release_commit": "5ee42534d48b3a4ce0ded5daf30e669754735dee",
+            "functional_source_commit": "7d5c3fd57d4207b34ccaf002ae3140508101d24c",
+            "descriptor_sha256": "1dec069e2274575ea10cb2f51688b8797b531c992f0b0174c4318dedabe718c1",
+            "manifest_schema_versions": [2],
+        }
+        with self.assertRaisesRegex(reconciler.ReconcileError, "qualified Gateway child pin"):
+            reconciler.render_updates(files, [release])
 
 
     def test_template_update_contract_count_accounts_for_shared_initial_adoption_source(self):
