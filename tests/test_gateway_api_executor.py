@@ -1145,7 +1145,7 @@ class P0WorkflowExecutionTests(unittest.TestCase):
         client = FakeClient()
         with patch("gateway.api_executor.GitHubClient", return_value=client), patch("gateway.api_executor.time.sleep"):
             result = execute(request("workflow.dispatch", {
-                "workflow": "ci.yml", "ref": SHA, "inputs": {},
+                "workflow": "ci.yml", "ref": "main", "inputs": {},
                 "request_id_input": "gateway_request_id"}), "app-token")
         self.assertEqual(result["status"], "dispatched")
         self.assertEqual(result["data"]["run_id"], 123)
@@ -1163,6 +1163,8 @@ class P0WorkflowExecutionTests(unittest.TestCase):
     def test_tag_dispatch_validates_default_branch_workflow_and_correlates_tag_ref(self):
         class TagDispatch(FakeClient):
             def get(self, path):
+                if path.endswith("/git/ref/heads/v0.1.0"):
+                    raise GitHubAPIError(404, "not found")
                 response = super().get(path)
                 if path.endswith("/actions/runs/123"):
                     response["head_branch"] = "v0.1.0"
