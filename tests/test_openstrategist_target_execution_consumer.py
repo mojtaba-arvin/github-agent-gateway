@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -218,6 +219,13 @@ class TargetExecutionValidationTests(unittest.TestCase):
             with self.subTest(path=path):
                 with self.assertRaises(consumer.ConsumerError):
                     consumer.safe_data_path(ROOT, path)
+
+    def test_data_root_symlink_escape_is_rejected(self):
+        with tempfile.TemporaryDirectory() as root_dir, tempfile.TemporaryDirectory() as outside_dir:
+            root = Path(root_dir)
+            (root / "data").symlink_to(outside_dir, target_is_directory=True)
+            with self.assertRaises(consumer.ConsumerError):
+                consumer.safe_data_path(root, "data/secret.json")
 
 
     def test_schema_dependency_is_pinned_and_installed_in_ci_and_consumer(self):
