@@ -2495,6 +2495,7 @@
           },
           "accepted_source_commits": [
             "ff348abf385b83321c51c683806499839613e701",
+            "73cb813f298f8d1a7a72ec80e6c1bf401ac341ff",
             "8b6f06de5f2eff53c1d1ed139a394e072af20885",
             "7851d6633de8749b8567cd02bcc12e2fa36025fd",
             "92b040156a49e87f9dce5b8cb03bfb64d4ae9659",
@@ -2543,11 +2544,11 @@
             "d353cfce18f9e16836dd86541a3119de4c73392a",
             "e6bae7a2be0bb20ce78536e1da6869564685a3db"
           ],
-          "release_version": "1.0.6",
-          "release_tag": "v1.0.6",
+          "release_version": "1.0.8",
+          "release_tag": "v1.0.8",
           "release_commit": "ff348abf385b83321c51c683806499839613e701",
-          "functional_source_commit": "9f2dc24e8c3cdc00cbb1507f66ef66df089dae3e",
-          "descriptor_sha256": "1bbbbba46a3ee4f482d47bdf671bfedc01385339f8bf762ddcc8d8ab508be33c"
+          "functional_source_commit": "87e4b24b66f2ec32579ffb099c55993c74da0e25",
+          "descriptor_sha256": "d9eb6592264356a022e2fd31c201a6fb322dacbc6309820350793af7a656459a"
         },
         "repository_admin_record": {
           "required": [
