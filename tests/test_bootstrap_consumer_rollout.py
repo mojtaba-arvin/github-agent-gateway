@@ -169,6 +169,25 @@ class BootstrapConsumerRolloutTests(unittest.TestCase):
         self.assertNotIn("private/path", diagnostic)
 
 
+    def test_blocked_preview_diagnostic_preserves_sanitized_context(self):
+        repository = "owner/private-consumer"
+        result = {
+            "status": "error",
+            "data": {
+                "adoption_status": "BLOCKED",
+                "error_category": "COMPATIBILITY",
+                "stage": "preview",
+                "summary": "owner/private-consumer private/path token=secret",
+            },
+        }
+        diagnostic = rollout._rollout_result_diagnostic(result, repository, "preview")
+        self.assertIn("category=COMPATIBILITY", diagnostic)
+        self.assertIn("reported_stage=preview", diagnostic)
+        self.assertNotIn(repository, diagnostic)
+        self.assertNotIn("private/path", diagnostic)
+        self.assertNotIn("token=secret", diagnostic)
+
+
     def test_record_preview_diagnostic_counts_nested_plan_reasons(self):
         repository = "owner/private-consumer"
         result = {
