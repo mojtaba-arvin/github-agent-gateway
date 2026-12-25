@@ -15,6 +15,7 @@ if str(ROOT) not in sys.path:
 
 from gateway.api_contract import release_workflow_idempotency_key, request_digest as canonical_request_digest
 from gateway.api_usage import ApiUsageCollector
+from gateway.release_retry import ReleaseRetryValidationError, verify_release_retry_predecessor
 
 
 class DuplicateValidationError(ValueError):
@@ -163,7 +164,7 @@ def validate_duplicate_request(
             "issue_number_matches": retry_issue.get("number") == retry_of_issue_number,
             "issue_is_closed": retry_issue.get("state") == "CLOSED",
             "request_body_parsed": bool(retry_payload),
-            "comments_complete": isinstance(retry_comment_nodes, list) and retry_comments.get("pageInfo", {}).get("hasPreviousPage") is False,
+            "comments_complete": isinstance(retry_comment_nodes, list) and retry_comments.get("pageInfo", {}).get("hasPreviousPage") is False and retry_comments.get("pageInfo", {}).get("hasNextPage") is False,
             "operation_matches": bool(retry_payload and retry_payload.get("operation") == operation),
             "target_matches": bool(isinstance(retry_target, dict) and retry_target.get("repository") == target_repository),
             "retry_request_not_chained": bool(isinstance(retry_params, dict) and retry_params.get("retry_of_issue_number") is None),
@@ -233,6 +234,33 @@ def validate_duplicate_request(
             except (KeyError, TypeError, ValueError):
                 retry_predecessor_key = ""
         diagnostics["idempotency_key_matches"] = retry_predecessor_key == idempotency_key
+        retry_receipt = None
+        retry_receipt_error = ""
+        if (
+            diagnostics["issue_number_matches"]
+            and diagnostics["issue_is_closed"]
+            and diagnostics["request_body_parsed"]
+            and diagnostics["comments_complete"]
+            and diagnostics["operation_matches"]
+            and diagnostics["target_matches"]
+            and diagnostics["retry_request_not_chained"]
+            and diagnostics["idempotency_key_matches"]
+            and isinstance(retry_comment_nodes, list)
+        ):
+            try:
+                retry_receipt = verify_release_retry_predecessor(
+                    retry_issue,
+                    retry_comment_nodes,
+                    expected_issue_number=retry_of_issue_number,
+                    expected_repository=target_repository,
+                    expected_idempotency_key=idempotency_key,
+                )
+            except ReleaseRetryValidationError as exc:
+                retry_receipt_error = str(exc)
+        diagnostics["safe_release_retry_receipt"] = retry_receipt is not None
+        diagnostics["retry_receipt_error"] = retry_receipt_error
+        diagnostics["retry_failed_run_id"] = retry_receipt.get("failed_run_id") if retry_receipt else None
+        legacy_pre_execution_retry = len(retry_result_matches) == 1
         retry_predecessor_safe = (
             all((
                 diagnostics["issue_number_matches"],
@@ -244,12 +272,12 @@ def validate_duplicate_request(
                 diagnostics["retry_request_not_chained"],
                 diagnostics["idempotency_key_matches"],
             ))
-            and len(retry_result_matches) == 1
+            and (legacy_pre_execution_retry or retry_receipt is not None)
         )
         if not retry_predecessor_safe:
             raise DuplicateValidationError(
                 "UNSAFE_RELEASE_RETRY_REFERENCE",
-                "The referenced Issue is not a closed, exact, trusted no-mutation GH-008 failure. "
+                "The referenced Issue is not a closed, exact, trusted GH-008 pre-execution failure or receipt-authorized safe release retry. "
                 + json.dumps(diagnostics, sort_keys=True, separators=(",", ":")),
             )
 
