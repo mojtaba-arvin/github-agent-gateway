@@ -480,6 +480,10 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn('re.fullmatch(r"[A-Za-z0-9-]+",app_slug)',result_step)
         self.assertNotIn("GATEWAY_APP_PRIVATE_KEY",result_step)
         self.assertNotIn("GH_APP_TOKEN",result_step)
+        failure_step=self.apply.split("Publish a sanitized failure result",1)[1].split("Recover and publish",1)[0]
+        recovery_step=self.apply.split("Recover and publish the preserved executor result",1)[1]
+        self.assertIn("GH_TOKEN: ${{ github.token }}",failure_step)
+        self.assertIn("GH_TOKEN: ${{ github.token }}",recovery_step)
         failure_step=self.apply.split("Publish a sanitized failure result",1)[1]
         self.assertNotIn("GATEWAY_APP_SLUG",failure_step)
 
