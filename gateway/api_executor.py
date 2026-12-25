@@ -2134,6 +2134,7 @@ def _release_workflow_artifact_inventory(
             time.sleep(5)
 
     dispatched = False
+    dispatch_outcome_ambiguous = False
     if selected_run is None:
         tag_input = request.params.get("tag_input", "tag")
         dispatch_payload = {
@@ -2149,6 +2150,7 @@ def _release_workflow_artifact_inventory(
         except GitHubAPIError as dispatch_error:
             if dispatch_error.status not in {409, 422} and dispatch_error.status is not None and dispatch_error.status < 500:
                 raise
+            dispatch_outcome_ambiguous = True
             # A dispatch response can be ambiguous. Read for the exact correlated run;
             # never issue a second dispatch after an ambiguous response.
             for attempt in range(6):
@@ -2244,6 +2246,7 @@ def _release_workflow_artifact_inventory(
         "workflow_run_id": run_id, "artifact_id": artifact.get("id"),
         "artifact_name": artifact_name, "source_sha": target_sha,
         "event": run.get("event"), "dispatch_requested": dispatched,
+        "dispatch_outcome_ambiguous": dispatch_outcome_ambiguous,
         "tag_input": request.params.get("tag_input", "tag"),
         "retry_of_issue_number": request.params.get("retry_of_issue_number"),
         "ignored_failed_tag_push_run_id": retry_predecessor.get("failed_run_id") if retry_predecessor else None,
@@ -2330,6 +2333,8 @@ def _publish_release_from_workflow(client: GitHubClient, request: GatewayRequest
     if len(matching_workflows) != 1 or type(matching_workflows[0].get('id')) is not int:
         raise TaskError('exact release workflow must exist once and be active')
     workflow_id = matching_workflows[0]['id']
+    if retry_predecessor is not None and workflow_id != retry_predecessor.get("workflow_id"):
+        raise TaskError("active release workflow ID no longer matches the predecessor reconciliation receipt")
     timeout_seconds = p.get('poll_timeout_seconds', 600)
     if type(timeout_seconds) is not int or not 1 <= timeout_seconds <= 3600:
         raise TaskError('release workflow poll timeout must be between 1 and 3600 seconds')
