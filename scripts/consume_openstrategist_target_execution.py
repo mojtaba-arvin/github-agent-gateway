@@ -357,17 +357,26 @@ def validate_openstrategist_state(plan: dict[str, Any], open_dir: Path,
     baseline = set(contract.get("baseline_evidence_ids", [])) | set(contract.get("baseline", {}).get("evidence_ids", []))
     target_evidence = set(contract.get("target_evidence_ids", [])) | set(contract.get("target", {}).get("evidence_ids", []))
     contract_evidence = baseline | target_evidence
-    need(contract_evidence and contract_evidence <= required_evidence,
-         "measurement_contract_evidence_missing")
+    need(baseline and target_evidence and contract_evidence <= required_evidence,
+         "measurement_contract_requires_baseline_and_target_evidence")
     need(required_evidence <= set(evidence_by_id), "input_evidence_not_in_ledger")
     cohort_source = next(item["source_resource_id"] for item in cohort["projects"]
                          if item["project_id"] == plan["project_id"])
+    expected_source_id = cohort_source.rsplit(":", 1)[-1]
+    superseded_ids = {item.get("supersedes") for item in evidence_by_id.values() if item.get("supersedes")}
     for evidence_id in required_evidence:
         evidence = evidence_by_id[evidence_id]
-        need(evidence.get("project_id") == plan["project_id"]
-             or plan["project_id"] in evidence.get("project_ids", []),
-             "cross_project_evidence_rejected")
-        need(evidence.get("source_resource_id") == cohort_source, "evidence_source_project_mismatch")
+        source = evidence.get("source", {})
+        attribution = evidence.get("attribution", {})
+        need(evidence.get("evidence_class") == "source_observed",
+             "baseline_target_evidence_must_be_source_observed")
+        need(attribution.get("state") == "project_specific"
+             and plan["project_id"] in attribution.get("project_ids", [])
+             and plan["project_id"] in evidence.get("bundle_project_ids", []),
+             "evidence_not_attributed_to_exact_project")
+        need(str(source.get("resource_id")) in {expected_source_id, plan["target_repository"]["full_name"]},
+             "evidence_source_project_mismatch")
+        need(evidence_id not in superseded_ids, "evidence_record_superseded")
     proposal_upstream = proposal.get("upstream", {})
     proposal_evidence = proposal.get("input_evidence_ids", proposal_upstream.get("evidence_ids", []))
     proposal_hypotheses = proposal.get("hypothesis_ids", proposal_upstream.get("hypothesis_ids", []))
