@@ -182,3 +182,8 @@ The Gateway exposes only the repository-scoped `NEW_WORK_PAUSED` boolean through
 - Callers cannot supply a variable name or arbitrary value. There is no variable-list operation, no generic Actions-variable REST access, and no secret read/write capability.
 
 Official API references: [Get a repository variable](https://docs.github.com/en/rest/actions/variables#get-a-repository-variable), [Create a repository variable](https://docs.github.com/en/rest/actions/variables#create-a-repository-variable), and [Update a repository variable](https://docs.github.com/en/rest/actions/variables#update-a-repository-variable).
+
+
+## Repository Actions execution policies
+
+GitHub currently requires `administration:write` for repository Actions policy list/get as well as create/update. These GET requests are read-only, but the API does not expose an Administration:read permission for these routes. The Gateway therefore uses a repository-scoped installation token with the minimum permission GitHub supports, and it always includes inherited policies in the inventory so organization/enterprise ownership is visible. See the [GitHub REST Actions policies documentation](https://docs.github.com/en/rest/actions/policies).
