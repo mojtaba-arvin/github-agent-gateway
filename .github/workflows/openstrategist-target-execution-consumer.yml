@@ -142,7 +142,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install Gateway target-plan validation dependencies
-        run: python -m pip install --disable-pip-version-check -r requirements-collection.txt
+        run: python -m pip install --disable-pip-version-check -r requirements-target-execution.txt
 
       - name: Install OpenStrategist validation dependencies
         run: python -m pip install --disable-pip-version-check -r openstrategist/requirements-test.txt
