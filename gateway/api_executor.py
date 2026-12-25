@@ -2512,13 +2512,16 @@ def _actions_policy_preserves_existing(current: dict[str, Any], desired_body: di
     desired_rules = desired_body.get("rules")
     if not isinstance(current_rules, list) or not isinstance(desired_rules, list):
         raise TaskError("Actions policy update requires complete existing and desired rule lists")
-    desired_by_type = {
-        rule.get("type"): rule for rule in desired_rules if isinstance(rule, dict)
-    }
-    for current_rule in current_rules:
-        if not isinstance(current_rule, dict):
-            raise TaskError("Actions policy contains an invalid existing rule")
-        rule_type = current_rule.get("type")
+    def index_rules(rules: list[Any]) -> dict[str, dict[str, Any]]:
+        indexed: dict[str, dict[str, Any]] = {}
+        for rule in rules:
+            if not isinstance(rule, dict) or not isinstance(rule.get("type"), str) or rule["type"] in indexed:
+                raise TaskError("Actions policy update requires well-formed unique rule types")
+            indexed[rule["type"]] = rule
+        return indexed
+    current_by_type = index_rules(current_rules)
+    desired_by_type = index_rules(desired_rules)
+    for rule_type, current_rule in current_by_type.items():
         desired_rule = desired_by_type.get(rule_type)
         if desired_rule is None:
             raise TaskError("Actions policy update cannot remove an existing rule")
@@ -2529,18 +2532,24 @@ def _actions_policy_preserves_existing(current: dict[str, Any], desired_body: di
         if rule_type == "restrict_action_events":
             current_events = current_parameters.get("allowed_events")
             desired_events = desired_parameters.get("allowed_events")
-            if not isinstance(current_events, list) or not isinstance(desired_events, list):
-                raise TaskError("Actions policy event rule is incomplete")
-            if not set(current_events).issubset(set(desired_events)):
+            if (not isinstance(current_events, list) or not isinstance(desired_events, list)
+                    or any(not isinstance(event, str) for event in current_events + desired_events)
+                    or not set(current_events).issubset(set(desired_events))):
                 raise TaskError("Actions policy update cannot remove existing events")
         elif rule_type == "restrict_actions_actors":
             current_actors = current_parameters.get("allowed_actors")
             desired_actors = desired_parameters.get("allowed_actors")
             if not isinstance(current_actors, list) or not isinstance(desired_actors, list):
                 raise TaskError("Actions policy actor rule is incomplete")
-            canonical = lambda actor: json.dumps(actor, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-            desired_actor_set = {canonical(actor) for actor in desired_actors}
-            if any(canonical(actor) not in desired_actor_set for actor in current_actors):
+            def actor_identities(actors: list[Any]) -> set[tuple[str, int]]:
+                identities: set[tuple[str, int]] = set()
+                for actor in actors:
+                    if (not isinstance(actor, dict) or not isinstance(actor.get("type"), str)
+                            or type(actor.get("id")) is not int or actor["id"] <= 0):
+                        raise TaskError("Actions policy actor allowlists must contain valid actor identities")
+                    identities.add((actor["type"], actor["id"]))
+                return identities
+            if not actor_identities(current_actors).issubset(actor_identities(desired_actors)):
                 raise TaskError("Actions policy update cannot remove existing actors")
         elif current_rule != desired_rule:
             raise TaskError("Actions policy update cannot rewrite an existing rule")
