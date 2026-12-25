@@ -28,6 +28,7 @@ class ReasonCode(str, Enum):
     NO_REACHABLE_CHANGE = "NO_REACHABLE_CHANGE"
     SEMANTIC_POSTCONDITION_VERIFIED = "SEMANTIC_POSTCONDITION_VERIFIED"
     DISPATCH_CONFIRMED = "DISPATCH_CONFIRMED"
+    RELEASE_RETRY_SAFE = "RELEASE_RETRY_SAFE"
 
 
 REASON_REQUIRED_EVIDENCE: dict[str, tuple[str, ...]] = {
@@ -74,6 +75,13 @@ REASON_REQUIRED_EVIDENCE: dict[str, tuple[str, ...]] = {
         "request_id", "request_digest", "repository", "operation",
         "workflow_run", "exact_run_inventory",
     ),
+    ReasonCode.RELEASE_RETRY_SAFE.value: (
+        "request_id", "request_digest", "repository", "operation",
+        "tag_name", "target_sha", "tag_object_sha", "workflow_id",
+        "workflow_path", "workflow_run_id", "workflow_run_event",
+        "workflow_run_status", "workflow_run_conclusion",
+        "artifact_count", "release_count", "release_state",
+    ),
 }
 
 
@@ -93,6 +101,226 @@ def _mutation_evidence(result: object) -> list[dict[str, Any]]:
         data = payload.get("data")
         evidence = data.get("mutation_evidence") if isinstance(data, dict) else None
     return [item for item in evidence if isinstance(item, dict)] if isinstance(evidence, list) else []
+
+
+def _readback_items(document: object, key: str) -> list[dict[str, Any]] | None:
+    if isinstance(document, list):
+        items = document
+    elif isinstance(document, dict):
+        items = document.get(key)
+        total = document.get("total_count")
+        if type(total) is int and (total < len(items) if isinstance(items, list) else True):
+            return None
+        if type(total) is int and total > len(items):
+            return None
+    else:
+        return None
+    return [item for item in items if isinstance(item, dict)] if isinstance(items, list) else None
+
+
+def _diagnose_release_workflow(
+    repository: str,
+    owner: str,
+    name: str,
+    request_id: str,
+    request_digest: str,
+    params: dict[str, Any],
+    read_public: Callable[[str, str], tuple[int | None, Any]],
+) -> dict[str, Any]:
+    """Verify an exact immutable release tag, distribution run, artifact, and release state."""
+    tag_name = params.get("tag_name")
+    target_sha = params.get("target_sha")
+    tag_message = params.get("tag_message")
+    workflow_path = params.get("workflow_path")
+    artifact_name = params.get("artifact_name")
+    if (
+        not isinstance(tag_name, str) or not re.fullmatch(r"v?[A-Za-z0-9][A-Za-z0-9._-]{0,127}", tag_name)
+        or not isinstance(target_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", target_sha)
+        or not isinstance(tag_message, str) or not tag_message.strip()
+        or not isinstance(workflow_path, str) or not workflow_path.startswith(".github/workflows/")
+        or not workflow_path.endswith((".yml", ".yaml"))
+        or not isinstance(artifact_name, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", artifact_name)
+    ):
+        return _unresolved(
+            ReasonCode.READBACK_UNAVAILABLE.value,
+            "Release request lacks an exact tag, source SHA, annotated message, workflow path, or artifact name.",
+        )
+
+    tag_path = f"/repos/{owner}/{name}/git/ref/tags/{urllib.parse.quote(tag_name, safe='')}"
+    status, tag_ref = read_public(repository, tag_path)
+    tag_object = tag_ref.get("object") if isinstance(tag_ref, dict) else None
+    tag_object_sha = tag_object.get("sha") if isinstance(tag_object, dict) else None
+    if (
+        status != 200 or not isinstance(tag_object, dict) or tag_object.get("type") != "tag"
+        or not isinstance(tag_object_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", tag_object_sha)
+    ):
+        return _unresolved(ReasonCode.READBACK_UNAVAILABLE.value, "The exact annotated release tag ref could not be read.")
+    tag_status, tag_document = read_public(repository, f"/repos/{owner}/{name}/git/tags/{tag_object_sha}")
+    tagged_object = tag_document.get("object") if isinstance(tag_document, dict) else None
+    if (
+        tag_status != 200 or not isinstance(tag_document, dict)
+        or tag_document.get("tag") != tag_name or tag_document.get("message") != tag_message
+        or not isinstance(tagged_object, dict) or tagged_object.get("type") != "commit"
+        or tagged_object.get("sha") != target_sha
+    ):
+        return _unresolved(ReasonCode.READBACK_UNAVAILABLE.value, "Annotated tag name, message, or target commit does not match the immutable release request.")
+    commit_status, commit_document = read_public(repository, f"/repos/{owner}/{name}/commits/{target_sha}")
+    if commit_status != 200 or not isinstance(commit_document, dict) or commit_document.get("sha") != target_sha:
+        return _unresolved(ReasonCode.READBACK_UNAVAILABLE.value, "The exact release source commit could not be verified.")
+
+    workflows_status, workflows_document = read_public(repository, f"/repos/{owner}/{name}/actions/workflows?per_page=100")
+    workflows = _readback_items(workflows_document, "workflows")
+    if workflows_status != 200 or workflows is None or len(workflows) >= 100:
+        return _unresolved(ReasonCode.READBACK_UNAVAILABLE.value, "The release workflow inventory is incomplete or unavailable.")
+    workflow_matches = [
+        item for item in workflows
+        if item.get("path") == workflow_path and item.get("state") == "active"
+        and type(item.get("id")) is int and item.get("id") > 0
+    ]
+    if len(workflow_matches) != 1:
+        return _unresolved(ReasonCode.READBACK_UNAVAILABLE.value, "The exact release workflow is not uniquely active.")
+    workflow_id = workflow_matches[0]["id"]
+
+    runs_path = (
+        f"/repos/{owner}/{name}/actions/workflows/{workflow_id}/runs"
+        f"?branch={urllib.parse.quote(tag_name, safe='')}&per_page=100"
+    )
+    runs_status, runs_document = read_public(repository, runs_path)
+    runs = _readback_items(runs_document, "workflow_runs")
+    if runs_status != 200 or runs is None or len(runs) >= 100:
+        return _unresolved(ReasonCode.READBACK_UNAVAILABLE.value, "The exact release workflow run inventory is incomplete or unavailable.")
+    exact_runs = []
+    for item in runs:
+        if (
+            item.get("workflow_id") != workflow_id or item.get("path") != workflow_path
+            or item.get("head_branch") != tag_name or item.get("head_sha") != target_sha
+        ):
+            continue
+        event = item.get("event")
+        if event == "push":
+            exact_runs.append(item)
+        elif event == "workflow_dispatch":
+            correlation = item.get("display_title") or item.get("name") or ""
+            if isinstance(correlation, str) and request_id in correlation and tag_name in correlation:
+                exact_runs.append(item)
+    if len(exact_runs) != 1:
+        return _unresolved(
+            ReasonCode.READBACK_UNAVAILABLE.value,
+            "The release workflow inventory does not contain exactly one run bound to the exact tag, source SHA, workflow, and request.",
+            {"exact_run_count": len(exact_runs)},
+        )
+    listed_run = exact_runs[0]
+    run_id = listed_run.get("id")
+    if type(run_id) is not int or run_id <= 0:
+        return _unresolved(ReasonCode.READBACK_UNAVAILABLE.value, "The exact release workflow run has no valid numeric ID.")
+    run_status, run = read_public(repository, f"/repos/{owner}/{name}/actions/runs/{run_id}")
+    if (
+        run_status != 200 or not isinstance(run, dict)
+        or run.get("id") != run_id or run.get("workflow_id") != workflow_id
+        or run.get("path") != workflow_path or run.get("head_branch") != tag_name
+        or run.get("head_sha") != target_sha or run.get("event") != listed_run.get("event")
+    ):
+        return _unresolved(ReasonCode.READBACK_UNAVAILABLE.value, "The exact release workflow run failed identity read-back.")
+    if run.get("event") == "workflow_dispatch":
+        correlation = run.get("display_title") or run.get("name") or ""
+        if not isinstance(correlation, str) or request_id not in correlation or tag_name not in correlation:
+            return _unresolved(ReasonCode.READBACK_UNAVAILABLE.value, "The release workflow dispatch lacks exact request correlation.")
+
+    artifacts_status, artifacts_document = read_public(repository, f"/repos/{owner}/{name}/actions/runs/{run_id}/artifacts?per_page=100")
+    artifacts = _readback_items(artifacts_document, "artifacts")
+    if artifacts_status != 200 or artifacts is None or len(artifacts) >= 100:
+        return _unresolved(ReasonCode.READBACK_UNAVAILABLE.value, "The exact release workflow artifact inventory is incomplete or unavailable.")
+    named_artifacts = [item for item in artifacts if item.get("name") == artifact_name and item.get("expired") is False]
+
+    release_status, release = read_public(repository, f"/repos/{owner}/{name}/releases/tags/{urllib.parse.quote(tag_name, safe='')}")
+    if release_status == 200 and isinstance(release, dict):
+        if (
+            release.get("tag_name") == tag_name and release.get("name") == tag_name
+            and release.get("body") == params.get("body") and release.get("draft") is False
+            and isinstance(release.get("published_at"), str) and release.get("published_at")
+        ):
+            return {
+                "status": "resolved",
+                "reason_code": ReasonCode.SEMANTIC_POSTCONDITION_VERIFIED.value,
+                "reason": "The exact release tag is published with the requested immutable metadata.",
+                "resolution": "release_published",
+                "close_reason": "completed",
+                "evidence": {
+                    "readback_path": f"/releases/tags/{tag_name}",
+                    "verified_fields": ["tag_name", "name", "body", "draft", "published_at"],
+                    "tag_name": tag_name, "target_sha": target_sha,
+                    "workflow_run_id": run_id, "artifact_count": len(artifacts),
+                    "release_count": 1, "release_state": "published",
+                },
+                "retry_authorized": False,
+            }
+        return _unresolved(ReasonCode.READBACK_UNAVAILABLE.value, "An existing release/draft has conflicting or incomplete immutable metadata.")
+
+    if release_status != 404:
+        return _unresolved(ReasonCode.READBACK_UNAVAILABLE.value, "The release-by-tag read-back was unavailable.")
+    releases_status, releases_document = read_public(repository, f"/repos/{owner}/{name}/releases?per_page=100")
+    releases = _readback_items(releases_document, "releases")
+    if releases_status != 200 or releases is None or len(releases) >= 100:
+        return _unresolved(ReasonCode.READBACK_UNAVAILABLE.value, "The release inventory is incomplete; absence of a draft or published release cannot be proven.")
+    matching_releases = [item for item in releases if item.get("tag_name") == tag_name]
+    if matching_releases:
+        return _unresolved(ReasonCode.READBACK_UNAVAILABLE.value, "A draft or published release already references the tag; retry is withheld.")
+
+    run_state = run.get("status")
+    conclusion = run.get("conclusion")
+    if (
+        run_state == "completed" and conclusion in {"failure", "cancelled", "timed_out"}
+        and not artifacts and not named_artifacts
+    ):
+        return {
+            "status": "resolved",
+            "reason_code": ReasonCode.RELEASE_RETRY_SAFE.value,
+            "reason": "The exact annotated tag and source commit are intact; its only matching distribution run is terminally failed, no artifact exists, and no draft or published release references the tag. A separately submitted request naming this predecessor may safely retry the workflow.",
+            "resolution": "release_retry_safe",
+            "close_reason": "not_planned",
+            "evidence": {
+                "tag_name": tag_name, "target_sha": target_sha,
+                "tag_object_sha": tag_object_sha, "tag_message": tag_message,
+                "workflow_id": workflow_id, "workflow_path": workflow_path,
+                "workflow_run_id": run_id, "workflow_run_event": run.get("event"),
+                "workflow_run_status": run_state, "workflow_run_conclusion": conclusion,
+                "artifact_count": 0, "release_count": 0, "release_state": "absent",
+                "readback_paths": [tag_path, f"/git/tags/{tag_object_sha}", f"/commits/{target_sha}",
+                    "/actions/workflows?per_page=100", runs_path, f"/actions/runs/{run_id}",
+                    f"/actions/runs/{run_id}/artifacts?per_page=100", f"/releases/tags/{tag_name}",
+                    "/releases?per_page=100"],
+            },
+            "retry_authorized": False,
+        }
+    if run_state == "completed" and conclusion == "success" and len(named_artifacts) == 1 and not artifacts:
+        return {
+            "status": "resolved",
+            "reason_code": ReasonCode.RELEASE_RETRY_SAFE.value,
+            "reason": "The exact distribution workflow succeeded and produced the declared unexpired artifact, but no draft or published release exists. A separately submitted request naming this predecessor may safely resume publication from that artifact.",
+            "resolution": "release_artifact_available",
+            "close_reason": "not_planned",
+            "evidence": {
+                "tag_name": tag_name, "target_sha": target_sha,
+                "tag_object_sha": tag_object_sha, "tag_message": tag_message,
+                "workflow_id": workflow_id, "workflow_path": workflow_path,
+                "workflow_run_id": run_id, "workflow_run_event": run.get("event"),
+                "workflow_run_status": run_state, "workflow_run_conclusion": conclusion,
+                "artifact_count": 1, "artifact_id": named_artifacts[0].get("id"),
+                "artifact_name": artifact_name, "artifact_expired": False,
+                "release_count": 0, "release_state": "absent",
+                "readback_paths": [tag_path, f"/git/tags/{tag_object_sha}", f"/commits/{target_sha}",
+                    "/actions/workflows?per_page=100", runs_path, f"/actions/runs/{run_id}",
+                    f"/actions/runs/{run_id}/artifacts?per_page=100", f"/releases/tags/{tag_name}",
+                    "/releases?per_page=100"],
+            },
+            "retry_authorized": False,
+        }
+    return _unresolved(
+        ReasonCode.READBACK_UNAVAILABLE.value,
+        "The exact release workflow run is not terminally failed with no artifact, or its successful artifact/release postcondition is incomplete.",
+        {"workflow_run_id": run_id, "workflow_run_status": run_state, "workflow_run_conclusion": conclusion,
+         "artifact_count": len(artifacts), "release_count": len(matching_releases), "release_state": "absent"},
+    )
 
 
 def mutation_evidence_digest(evidence: list[dict[str, Any]]) -> str:
@@ -642,6 +870,11 @@ def diagnose_read_only(
             },
             "retry_authorized": False,
         }
+
+    if operation == "rest.releases.publish_from_workflow":
+        return _diagnose_release_workflow(
+            repository, owner, name, request_id, request_digest, params, read_public
+        )
 
     if operation == "workflow.dispatch":
         run_id = data.get("run_id")
