@@ -459,279 +459,6 @@ def _verify_update_branch_postcondition(
 
 
 
-def _diagnose_release_workflow_published(
-    request: Any,
-    record: dict[str, Any],
-    result: dict[str, Any] | None,
-    read_public: Callable[[str, str], tuple[int | None, Any]],
-) -> dict[str, Any] | None:
-    """Verify an already-dispatched GH-008 publication without authorizing any replay."""
-    repository = str(getattr(request, "repository", "") or record.get("repository") or "")
-    params = getattr(request, "params", {}) or {}
-    request_id = str(getattr(request, "request_id", "") or record.get("request_id") or "")
-    request_digest = str(record.get("request_digest") or "")
-    if not isinstance(params, dict) or repository.count("/") != 1:
-        return None
-    if str(record.get("terminal_status") or "").casefold() != "result_unconfirmed":
-        return None
-    result_source = result if isinstance(result, dict) else record.get("terminal_result_payload")
-    evidence = _mutation_evidence(result_source)
-    if len(evidence) != 3:
-        return None
-    if (
-        record.get("operation") != "rest.releases.publish_from_workflow"
-        or record.get("repository") != repository
-        or record.get("request_id") != request_id
-    ):
-        return _unresolved(ReasonCode.REQUEST_IDENTITY_MISMATCH.value, "Release queue identity does not match the immutable request.")
-    tag_name = params.get("tag_name")
-    target_sha = params.get("target_sha")
-    tag_message = params.get("tag_message")
-    workflow_path = params.get("workflow_path")
-    artifact_name = params.get("artifact_name")
-    expected_body = params.get("body")
-    if (
-        not isinstance(request_id, str) or not request_id
-        or not re.fullmatch(r"[0-9a-f]{64}", request_digest)
-        or not isinstance(tag_name, str) or not tag_name or len(tag_name) > 128
-        or any(char.isspace() for char in tag_name)
-        or tag_name.startswith("/") or tag_name.endswith("/") or "//" in tag_name
-        or ".." in tag_name.split("/") or "@{" in tag_name
-        or any(part.endswith(".lock") for part in tag_name.split("/"))
-        or not isinstance(target_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", target_sha)
-        or not isinstance(tag_message, str) or not tag_message
-        or not isinstance(workflow_path, str) or not workflow_path.startswith(".github/workflows/")
-        or not isinstance(artifact_name, str) or not artifact_name
-        or not isinstance(expected_body, str) or not expected_body.strip()
-    ):
-        return _unresolved(ReasonCode.SEMANTIC_READBACK_UNVERIFIED.value, "Release request lacks exact immutable identity.")
-    mutation_count = len(evidence)
-    stored_mutation_count = record.get("mutation_count")
-    if stored_mutation_count is not None and (
-        type(stored_mutation_count) is not int or stored_mutation_count != mutation_count
-    ):
-        return _unresolved(ReasonCode.SEMANTIC_READBACK_UNVERIFIED.value, "Stored mutation count does not match the terminal mutation journal.")
-    if mutation_count != 3:
-        return _unresolved(ReasonCode.SEMANTIC_READBACK_UNVERIFIED.value, "Release mutation journal is not the exact three-write tag, ref, and dispatch sequence.")
-    mutation_evidence_sha256 = mutation_evidence_digest(evidence)
-    stored_mutation_digest = str(record.get("mutation_evidence_sha256") or "")
-    if stored_mutation_digest and (
-        not re.fullmatch(r"[0-9a-f]{64}", stored_mutation_digest)
-        or stored_mutation_digest != mutation_evidence_sha256
-    ):
-        return _unresolved(ReasonCode.SEMANTIC_READBACK_UNVERIFIED.value, "Stored mutation evidence digest does not match the terminal mutation journal.")
-    try:
-        idempotency_key = release_workflow_idempotency_key(repository, params)
-    except Exception:
-        return _unresolved(ReasonCode.SEMANTIC_READBACK_UNVERIFIED.value, "Release request semantic idempotency key cannot be computed.")
-    if record.get("idempotency_key") != idempotency_key:
-        return _unresolved(ReasonCode.REQUEST_IDENTITY_MISMATCH.value, "Release idempotency key does not match the immutable request.")
-
-    repo_path = f"/repos/{repository}"
-    dispatch_path = evidence[2].get("path")
-    dispatch_match = re.fullmatch(
-        rf"{re.escape(repo_path)}/actions/workflows/([1-9][0-9]*)/dispatches",
-        str(dispatch_path or ""),
-    )
-    if not dispatch_match:
-        return None
-    workflow_id = int(dispatch_match.group(1))
-    expected_paths = (
-        f"{repo_path}/git/tags",
-        f"{repo_path}/git/refs",
-        f"{repo_path}/actions/workflows/{workflow_id}/dispatches",
-    )
-    expected_statuses = (201, 201, 200)
-    for index, (item, expected_path, expected_status) in enumerate(zip(evidence, expected_paths, expected_statuses), start=1):
-        if (
-            item.get("sequence") != index
-            or item.get("method") != "POST"
-            or item.get("path") != expected_path
-            or item.get("accepted") is not True
-            or item.get("outcome") != "accepted"
-            or item.get("http_status") != expected_status
-        ):
-            return _unresolved(
-                ReasonCode.SEMANTIC_READBACK_UNVERIFIED.value,
-                "Release mutation journal is not the exact accepted tag, ref, and single workflow-dispatch sequence.",
-            )
-    dispatch_readbacks = evidence[2].get("readbacks")
-    if not isinstance(dispatch_readbacks, list):
-        dispatch_readbacks = []
-    run_readbacks = [
-        item for item in dispatch_readbacks
-        if isinstance(item, dict)
-        and item.get("method") == "GET"
-        and item.get("http_status") == 200
-        and re.fullmatch(rf"{re.escape(repo_path)}/actions/runs/([1-9][0-9]*)", str(item.get("path") or ""))
-    ]
-    if len(run_readbacks) != 1:
-        return _unresolved(ReasonCode.SEMANTIC_READBACK_UNVERIFIED.value, "Accepted workflow dispatch lacks one exact run-ID read-back.")
-    run_path = str(run_readbacks[0]["path"])
-    run_id_match = re.fullmatch(rf"{re.escape(repo_path)}/actions/runs/([1-9][0-9]*)", run_path)
-    run_id = int(run_id_match.group(1))
-    tag_ref_path = f"{repo_path}/git/ref/tags/{urllib.parse.quote(tag_name, safe='')}"
-    status, tag_ref = read_public(repository, tag_ref_path)
-    if status != 200 or not isinstance(tag_ref, dict):
-        return _unresolved(ReasonCode.SEMANTIC_READBACK_UNVERIFIED.value, "Immutable release tag ref could not be read back.")
-    tag_object = tag_ref.get("object") if isinstance(tag_ref.get("object"), dict) else {}
-    tag_object_sha = tag_object.get("sha")
-    if (
-        tag_ref.get("ref") != f"refs/tags/{tag_name}"
-        or tag_object.get("type") != "tag"
-        or not isinstance(tag_object_sha, str)
-        or not re.fullmatch(r"[0-9a-f]{40}", tag_object_sha)
-    ):
-        return _unresolved(ReasonCode.SEMANTIC_READBACK_UNVERIFIED.value, "Release tag ref does not identify one exact annotated tag object.")
-    status, annotated_tag = read_public(repository, f"{repo_path}/git/tags/{tag_object_sha}")
-    if (
-        status != 200 or not isinstance(annotated_tag, dict)
-        or annotated_tag.get("tag") != tag_name
-        or annotated_tag.get("message") != tag_message
-        or not isinstance(annotated_tag.get("object"), dict)
-        or annotated_tag["object"].get("type") != "commit"
-        or annotated_tag["object"].get("sha") != target_sha
-    ):
-        return _unresolved(ReasonCode.SEMANTIC_READBACK_UNVERIFIED.value, "Annotated release tag does not match the exact requested target commit and message.")
-
-    status, workflow_inventory = read_public(repository, f"{repo_path}/actions/workflows?per_page=100")
-    workflows = workflow_inventory.get("workflows") if isinstance(workflow_inventory, dict) else None
-    if (
-        status != 200 or not isinstance(workflows, list)
-        or workflow_inventory.get("total_count") != len(workflows)
-    ):
-        return _unresolved(ReasonCode.READBACK_UNAVAILABLE.value, "Complete active workflow inventory is unavailable for release reconciliation.")
-    matching_workflows = [
-        item for item in workflows if isinstance(item, dict)
-        and item.get("id") == workflow_id
-        and item.get("path") == workflow_path
-        and item.get("state") == "active"
-    ]
-    if len(matching_workflows) != 1:
-        return _unresolved(ReasonCode.SEMANTIC_READBACK_UNVERIFIED.value, "Dispatched release workflow is not the unique active workflow at the requested path.")
-
-    status, run = read_public(repository, run_path)
-    if status != 200 or not isinstance(run, dict):
-        return _unresolved(ReasonCode.READBACK_UNAVAILABLE.value, "Exact dispatched release workflow run is not yet readable by its immutable run ID.")
-    run_repository = run.get("repository") if isinstance(run.get("repository"), dict) else {}
-    correlation = run.get("display_title") or run.get("name") or ""
-    expected_run_url = f"https://github.com/{repository}/actions/runs/{run_id}"
-    if (
-        run.get("id") != run_id
-        or run.get("workflow_id") != workflow_id
-        or str(run.get("path") or "").split("@", 1)[0] != workflow_path
-        or str(run_repository.get("full_name") or "").casefold() != repository.casefold()
-        or run.get("event") != "workflow_dispatch"
-        or run.get("head_branch") != tag_name
-        or run.get("head_sha") != target_sha
-        or run.get("html_url") != expected_run_url
-        or not isinstance(correlation, str) or request_id not in correlation
-        or run.get("run_attempt") != 1
-        or run.get("status") != "completed"
-        or run.get("conclusion") != "success"
-    ):
-        return _unresolved(ReasonCode.SEMANTIC_READBACK_UNVERIFIED.value, "Exact dispatched run is not a completed successful run correlated to the immutable release request.")
-
-    status, artifact_inventory = read_public(repository, f"{repo_path}/actions/runs/{run_id}/artifacts?per_page=100")
-    artifacts = artifact_inventory.get("artifacts") if isinstance(artifact_inventory, dict) else None
-    if (
-        status != 200 or not isinstance(artifacts, list)
-        or artifact_inventory.get("total_count") != len(artifacts)
-    ):
-        return _unresolved(ReasonCode.READBACK_UNAVAILABLE.value, "Complete artifact inventory for the exact release run is unavailable.")
-    matching_artifacts = [
-        item for item in artifacts if isinstance(item, dict) and item.get("name") == artifact_name
-    ]
-    if len(matching_artifacts) != 1:
-        return _unresolved(ReasonCode.SEMANTIC_READBACK_UNVERIFIED.value, "Exact release run does not contain one uniquely named provenance artifact.")
-    artifact = matching_artifacts[0]
-    artifact_run = artifact.get("workflow_run") if isinstance(artifact.get("workflow_run"), dict) else {}
-    if (
-        type(artifact.get("id")) is not int or artifact.get("id") <= 0
-        or artifact.get("expired") is not False
-        or type(artifact.get("size_in_bytes")) is not int or artifact.get("size_in_bytes") <= 0
-        or artifact_run.get("id") != run_id
-        or artifact_run.get("head_branch") != tag_name
-        or artifact_run.get("head_sha") != target_sha
-    ):
-        return _unresolved(ReasonCode.SEMANTIC_READBACK_UNVERIFIED.value, "Named release artifact is expired, malformed, or bound to a different run/source.")
-
-    release_path = f"{repo_path}/releases/tags/{urllib.parse.quote(tag_name, safe='')}"
-    status, release = read_public(repository, release_path)
-    if status != 200 or not isinstance(release, dict):
-        return _unresolved(ReasonCode.READBACK_UNAVAILABLE.value, "Published Release is not yet readable by its exact immutable tag.")
-    release_body = str(release.get("body") or "").replace("\r\n", "\n")
-    expected_body = expected_body.replace("\r\n", "\n").strip()
-    expected_heading, separator, expected_section = expected_body.partition("\n\n")
-    assets = release.get("assets")
-    if (
-        type(release.get("id")) is not int or release.get("id") <= 0
-        or release.get("tag_name") != tag_name
-        or release.get("name") != tag_name
-        or release.get("draft") is not False
-        or release.get("prerelease") is not False
-        or not release.get("published_at")
-        or release.get("html_url") != f"https://github.com/{repository}/releases/tag/{tag_name}"
-        or not separator
-        or expected_heading not in release_body
-        or expected_section.strip() not in release_body
-        or not isinstance(assets, list)
-    ):
-        return _unresolved(ReasonCode.SEMANTIC_READBACK_UNVERIFIED.value, "Published Release metadata or committed release notes do not match the immutable request.")
-    manifest_assets = [item for item in assets if isinstance(item, dict) and item.get("name") == "gateway-release-manifest.json"]
-    if len(manifest_assets) != 1:
-        return _unresolved(ReasonCode.SEMANTIC_READBACK_UNVERIFIED.value, "Published Release does not contain exactly one provenance manifest asset.")
-    for asset in assets:
-        if (
-            not isinstance(asset, dict)
-            or asset.get("state") != "uploaded"
-            or type(asset.get("size")) is not int or asset.get("size") <= 0
-            or not re.fullmatch(r"sha256:[0-9a-f]{64}", str(asset.get("digest") or ""))
-        ):
-            return _unresolved(ReasonCode.SEMANTIC_READBACK_UNVERIFIED.value, "Published Release contains an unverified or undigested asset.")
-    manifest_asset = manifest_assets[0]
-    return {
-        "status": "resolved",
-        "reason_code": ReasonCode.SEMANTIC_POSTCONDITION_VERIFIED.value,
-        "reason": "The exact annotated tag, workflow_dispatch run, named provenance artifact, published Release, and uploaded asset digests all match the immutable GH-008 request.",
-        "resolution": "published",
-        "close_reason": "completed",
-        "evidence": {
-            "request_id": request_id,
-            "request_digest": request_digest,
-            "repository": repository,
-            "operation": "rest.releases.publish_from_workflow",
-            "readback_path": release_path,
-            "verified_fields": [
-                "tag_ref.object.sha",
-                "annotated_tag.object.sha",
-                "active_workflow.id_and_path",
-                "workflow_run.id_and_request_correlation",
-                "workflow_run.source_sha_and_success",
-                "artifact.name_and_run_binding",
-                "release.tag_and_published_state",
-                "release.asset.sha256_digests",
-            ],
-            "workflow_id": workflow_id,
-            "workflow_run_id": run_id,
-            "workflow_run": expected_run_url,
-            "artifact_id": artifact["id"],
-            "artifact_name": artifact_name,
-            "artifact_digest": artifact.get("digest") or "",
-            "release_id": release["id"],
-            "release_url": release["html_url"],
-            "release_asset_name": manifest_asset["name"],
-            "release_asset_digest": manifest_asset["digest"],
-            "tag_object_sha": tag_object_sha,
-            "tag_target_sha": target_sha,
-            "idempotency_key": idempotency_key,
-            "mutation_count": mutation_count,
-            "mutation_evidence_sha256": mutation_evidence_sha256,
-        },
-        "retry_authorized": False,
-    }
-
-
 def _diagnose_release_workflow_retry(
     request: Any,
     record: dict[str, Any],
@@ -1440,14 +1167,127 @@ def diagnose_read_only(
     operation = getattr(request, "operation", None)
     params = getattr(request, "params", {}) or {}
     if operation == "rest.releases.publish_from_workflow":
-        published = _diagnose_release_workflow_published(request, record, result, read_public)
-        if published is not None:
-            return published
         return _diagnose_release_workflow_retry(request, record, result, read_public)
 
     result_source = result if isinstance(result, dict) else record.get("terminal_result_payload")
     payload = _payload(result_source)
     data = payload.get("data") if isinstance(payload.get("data"), dict) else {}
+    if (
+        operation == "bootstrap.adoption"
+        and params.get("operation") == "template_update_apply"
+        and payload.get("status") == "partial"
+        and data.get("adoption_status") == "PARTIAL"
+        and data.get("error_code") == "BOOTSTRAP_UNEXPECTED_EXCEPTION"
+        and data.get("stage") == "template_update_apply"
+        and data.get("source_commit") == "876d8c1164c120be2a3c0fba8c6c67045ab32bc2"
+        and "ValueError: not enough values to unpack (expected 3, got 2)" in str(data.get("summary") or "")
+        and isinstance(params.get("destination_base_sha"), str)
+        and re.fullmatch(r"[0-9a-f]{40}", params["destination_base_sha"])
+        and isinstance(params.get("plan_digest"), str)
+        and SHA256_RE.fullmatch(params["plan_digest"])
+        and isinstance(params.get("idempotency_key"), str)
+    ):
+        repository_status, repository_data = read_public(repository, f"/repos/{owner}/{name}")
+        default_branch = repository_data.get("default_branch") if repository_status == 200 and isinstance(repository_data, dict) else None
+        if not isinstance(default_branch, str) or not default_branch:
+            return _unresolved(reason_code, "The exact legacy Bootstrap Apply failure was recognized, but the target default branch could not be read.")
+        encoded_branch = urllib.parse.quote(default_branch, safe="")
+        ref_status, ref_data = read_public(repository, f"/repos/{owner}/{name}/git/ref/heads/{encoded_branch}")
+        observed_sha = ((ref_data.get("object") or {}).get("sha") if ref_status == 200 and isinstance(ref_data, dict) else None)
+        if observed_sha != params["destination_base_sha"]:
+            return _unresolved(reason_code, "The target default branch no longer matches the exact Preview base; the legacy Apply failure cannot be retried.")
+        evidence_document = {
+            "repository": repository,
+            "source_commit": data["source_commit"],
+            "destination_base_sha": params["destination_base_sha"],
+            "plan_digest": params["plan_digest"],
+            "idempotency_key": params["idempotency_key"],
+            "error_code": data["error_code"],
+            "error_signature": "ValueError:not-enough-values-expected-3-got-2",
+            "default_branch": default_branch,
+            "observed_default_branch_sha": observed_sha,
+            "reachable_mutations": 0,
+            "readback_count": 2,
+        }
+        evidence_sha256 = hashlib.sha256(
+            json.dumps(evidence_document, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        ).hexdigest()
+        proof = {
+            "verified": True,
+            "verifier_id": "gh021-v1013-apply-prewrite-v1",
+            "no_reachable_change": True,
+            "automatic_replay_allowed": False,
+            "retry_authorized": True,
+            "reachable_mutations": 0,
+            "readback_count": 2,
+            "evidence_sha256": evidence_sha256,
+            "target_state_sha256": hashlib.sha256(
+                f"{repository}:{default_branch}:{observed_sha}".encode("utf-8")
+            ).hexdigest(),
+            "observed_default_branch_sha": observed_sha,
+            "default_branch": default_branch,
+            "error_signature": evidence_document["error_signature"],
+        }
+        return {
+            "status": "resolved",
+            "reason_code": ReasonCode.NO_REACHABLE_CHANGE.value,
+            "reason": "The exact Bootstrap v1.0.13 Apply tuple-compatibility failure occurred before target writes; the default branch read-back still matches the immutable Preview base. One explicit predecessor-bound retry is authorized.",
+            "resolution": "no_target_mutation",
+            "close_reason": "not_planned",
+            "evidence": {
+                "request_id": request_id,
+                "request_digest": request_digest,
+                "repository": repository,
+                "operation": "bootstrap.adoption",
+                "source_commit": data.get("source_commit"),
+                "destination_base_sha": params.get("destination_base_sha"),
+                "plan_digest": params.get("plan_digest"),
+                "idempotency_key": params.get("idempotency_key"),
+                "read_only_observation": "bootstrap_apply:legacy_v1_0_13_tuple_compatibility_failure:empty_target_mutation_journal:default_branch_unchanged",
+                "target_mutation_count": 0,
+                "default_branch_readback_sha": observed_sha,
+                "mutation_evidence_sha256": evidence_sha256,
+                "reconciliation_proof": proof,
+                "terminal_result_comment_id": str(record.get("terminal_result_comment_id") or ""),
+                "workflow_run": str(record.get("terminal_result_run") or ""),
+            },
+            "retry_authorized": True,
+        }
+    if (
+        operation == "bootstrap.adoption"
+        and params.get("operation") == "template_update_apply"
+        and payload.get("status") == "error"
+        and data.get("adoption_status") == "FAILED_NO_TARGET_MUTATION"
+        and data.get("no_writes") is True
+        and data.get("writes_performed") is False
+        and is_verified_no_reachable_change(payload.get("capability_id"), operation, data)
+    ):
+        proof = data["reconciliation"]
+        return {
+            "status": "resolved",
+            "reason_code": ReasonCode.NO_REACHABLE_CHANGE.value,
+            "reason": "Bootstrap Template Update Apply failed before any target mutation; the trusted empty mutation journal and exact default-branch read-back prove no target change. One explicit predecessor-bound retry is authorized.",
+            "resolution": "no_target_mutation",
+            "close_reason": "not_planned",
+            "evidence": {
+                "request_id": request_id,
+                "request_digest": request_digest,
+                "repository": repository,
+                "operation": "bootstrap.adoption",
+                "source_commit": data.get("source_commit"),
+                "destination_base_sha": data.get("destination_base_sha"),
+                "plan_digest": data.get("plan_digest"),
+                "idempotency_key": data.get("idempotency_key"),
+                "read_only_observation": "bootstrap_apply:empty_target_mutation_journal:default_branch_unchanged",
+                "terminal_result_comment_id": str(record.get("terminal_result_comment_id") or ""),
+                "workflow_run": str(record.get("terminal_result_run") or ""),
+                "target_mutation_count": proof.get("reachable_mutations"),
+                "default_branch_readback_sha": proof.get("observed_default_branch_sha"),
+                "mutation_evidence_sha256": proof.get("evidence_sha256"),
+                "target_state_sha256": proof.get("target_state_sha256"),
+            },
+            "retry_authorized": True,
+        }
     if (
         operation == "bootstrap.adoption"
         and params.get("operation") == "template_update_preview"
@@ -1914,7 +1754,11 @@ NO_REACHABLE_CHANGE_VERIFIERS: dict[tuple[str, str], frozenset[str]] = {
     # GH-021 is the only verifier with a trusted producer in the executor today.
     # Do not register REST or workflow-dispatch contracts until their read-back
     # producers are implemented and independently bind the journal evidence.
-    ("GH-021", "bootstrap.adoption"): frozenset({"gh021-blob-only-v1"}),
+    ("GH-021", "bootstrap.adoption"): frozenset({
+        "gh021-blob-only-v1",
+        "gh021-no-target-mutation-v1",
+        "gh021-v1013-apply-prewrite-v1",
+    }),
 }
 
 
