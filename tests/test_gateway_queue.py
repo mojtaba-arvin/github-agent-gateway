@@ -740,6 +740,21 @@ class GatewayQueueRecordTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             targeted_reconciliation_issue("token","owner","repo","0")
 
+    def test_explicit_targeted_reconciliation_accepts_closed_result_unconfirmed_receipt(self):
+        candidate = {
+            "number": 15167,
+            "state": "closed",
+            "body": "gateway-request:v1\\n{}",
+            "labels": [{"name": "gateway-result-unconfirmed"}],
+        }
+        with patch("scripts.process_gateway_queue.api", return_value=(candidate, {})):
+            result = targeted_reconciliation_issue(
+                "gateway-token", "mojtaba-arvin", "github-agent-gateway", "15167"
+            )
+        self.assertEqual(result, candidate)
+        source = (Path(__file__).resolve().parents[1] / "scripts/process_gateway_queue.py").read_text(encoding="utf-8")
+        self.assertIn('or "gateway-result-unconfirmed" in labels', source)
+
     def test_targeted_result_reconciliation_never_admits_queued_apply(self):
         source=(Path(__file__).resolve().parents[1]/"scripts/process_gateway_queue.py").read_text(encoding="utf-8")
         closed=source.index('if status=="queued" and issue.get("state")!="open":')
