@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import json
+from pathlib import Path
 import unittest
 from unittest.mock import patch
 
@@ -839,3 +840,29 @@ class ReleaseWorkflowProductNamespaceTests(unittest.TestCase):
         self.assertEqual(required_permissions_for_request(request), {
             "actions": "write", "contents": "write",
         })
+
+
+class ReleaseWorkflowArtifactContractTests(unittest.TestCase):
+    def test_product_release_workflow_uploads_exact_gh008_manifest_artifact(self):
+        workflow_path = (
+            Path(__file__).resolve().parents[1]
+            / ".github"
+            / "workflows"
+            / "gateway-product-release.yml"
+        )
+        workflow = workflow_path.read_text(encoding="utf-8")
+        self.assertIn(
+            "uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+            workflow,
+        )
+        self.assertIn("name: Gateway release provenance manifest", workflow)
+        self.assertIn("path: ${{ runner.temp }}/gateway-release-manifest.json", workflow)
+        self.assertIn("if-no-files-found: error", workflow)
+        self.assertLess(
+            workflow.index("Build release provenance manifest"),
+            workflow.index("Upload release provenance artifact"),
+        )
+        self.assertLess(
+            workflow.index("Upload release provenance artifact"),
+            workflow.index("Create or verify GitHub Release"),
+        )
