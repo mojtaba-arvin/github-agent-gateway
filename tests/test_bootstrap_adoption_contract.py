@@ -43,7 +43,7 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
             "pull_requests": "write", "checks": "read",
         })
         enforcement = apply["branch_enforcement"]
-        self.assertEqual(enforcement["bootstrap_policy_source"]["commit"], "7851d6633de8749b8567cd02bcc12e2fa36025fd")
+        self.assertEqual(enforcement["bootstrap_policy_source"]["commit"], "876d8c1164c120be2a3c0fba8c6c67045ab32bc2")
         self.assertEqual(enforcement["enterprise_organization"]["mode"], "RULESET")
         self.assertEqual(enforcement["personal_or_non_enterprise"]["mode"], "POST_CREATE_CLEANUP")
         self.assertFalse(enforcement["personal_or_non_enterprise"]["pre_create_blocking"])
@@ -158,6 +158,14 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
                 parse_request(make({"contract_version":1,"operation":"preview",
                     "source_commit":retired_source,"profile":"standard-agent"}))
 
+    def test_changelog_distinguishes_initial_adoption_from_existing_template_update(self):
+        changelog = (Path(__file__).resolve().parents[1] / "CHANGELOG.md").read_text()
+        self.assertIn("GH-021 initial adoption (destinations without a schema-v2 manifest)", changelog)
+        self.assertIn("Bootstrap v1.0.12 release commit `052716a23467266e4e081dc3482a72f58100dde3`", changelog)
+        self.assertIn("GH-021 existing-adopter Template Update (schema-v2 manifests)", changelog)
+        self.assertIn("Bootstrap v1.0.13 release commit `876d8c1164c120be2a3c0fba8c6c67045ab32bc2`", changelog)
+        self.assertNotIn("Promote GH-021 initial-adoption and existing-adopter Template Update to", changelog)
+
     def test_human_capability_catalog_matches_executable_bootstrap_pin(self):
         catalog = (Path(__file__).resolve().parents[1] / ".github" / "agent-capabilities.md").read_text()
         self.assertIn(f"`source_commit={SOURCE}`", catalog)
@@ -177,7 +185,7 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
         self.assertNotIn("604104d67db2b75e0e70e792d840b3db7c4b4533", catalog)
         self.assertNotIn("b0022e0f41b89c1aca5b31681bb7d0f24c999652", catalog)
         self.assertNotIn("249950ff6854e23864ad0bd71ef1534c3ea58e7e", catalog)
-        self.assertIn(f"Bootstrap v1.0.5 Release commit `{SELF_SOURCE}`", catalog)
+        self.assertIn(f"Bootstrap v1.0.13 Release commit `{SELF_SOURCE}`", catalog)
         self.assertIn(f"immutable Bootstrap commit `{BOOTSTRAP_SELF_ADOPTION_ENGINE_COMMIT}`", catalog)
 
     def test_machine_readable_schema_matches_the_executable_source_pin(self):
@@ -190,7 +198,7 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
 
 
     def test_self_adoption_preview_is_read_only_and_target_bound(self):
-        self.assertEqual(SELF_SOURCE, "7851d6633de8749b8567cd02bcc12e2fa36025fd")
+        self.assertEqual(SELF_SOURCE, "876d8c1164c120be2a3c0fba8c6c67045ab32bc2")
         req=parse_request(make_self({"contract_version":1,"operation":"preview",
             "source_commit":SELF_SOURCE,"candidate_commit":"d"*40}))
         self.assertEqual(req.spec.capability_id,"GH-021")
@@ -263,12 +271,12 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
         self.assertEqual(BOOTSTRAP_SOURCE_COMMIT, "052716a23467266e4e081dc3482a72f58100dde3")
         self.assertEqual(BOOTSTRAP_LEGACY_SOURCE_COMMIT, "5a970416f0ad503f5f91aca231ab87ec5e30e6cb")
         self.assertEqual(BOOTSTRAP_SELF_ADOPTION_ENGINE_COMMIT, "222f4cfe13f1a578d95fa112c4ba5ab5efca501a")
-        self.assertEqual(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, "7851d6633de8749b8567cd02bcc12e2fa36025fd")
+        self.assertEqual(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, "876d8c1164c120be2a3c0fba8c6c67045ab32bc2")
         self.assertNotEqual(BOOTSTRAP_SELF_ADOPTION_ENGINE_COMMIT, BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT)
-        self.assertNotEqual(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT)
+        self.assertEqual(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT)
         self.assertNotEqual(BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT)
         schema_text = (Path(__file__).resolve().parents[1] / "schemas/gateway-request-v1.schema.json").read_text(encoding="utf-8")
-        self.assertEqual(schema_text.count(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT), 7)
+        self.assertEqual(schema_text.count(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT), 13)
         self.assertEqual(schema_text.count("8d41897a096cb8377b26150914ca40a962114134"), 2)
 
 
