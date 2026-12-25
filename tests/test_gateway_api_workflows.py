@@ -66,8 +66,12 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn("--expected-request-id", contract)
         self.assertIn("--expected-digest", contract)
         self.assertIn("--expected-repository", contract)
-        self.assertIn('validated.get("request_id") != os.environ["EXPECTED_REQUEST_ID"]', self.apply)
-        self.assertIn('validated.get("repository") != os.environ["EXPECTED_REPOSITORY"]', self.apply)
+        self.assertIn('actual_request_id.strip() != expected_request_id.strip()', self.apply)
+        self.assertIn('actual_repository.strip().casefold() != expected_repository.strip().casefold()', self.apply)
+        self.assertIn('actual={safe_identity(actual_request_id)}', self.apply)
+        self.assertIn('actual={safe_identity(actual_repository)}', self.apply)
+        self.assertNotIn('validated.get("request_id") != os.environ["EXPECTED_REQUEST_ID"]', self.apply)
+        self.assertNotIn('validated.get("repository") != os.environ["EXPECTED_REPOSITORY"]', self.apply)
 
     def test_initialization_ruleset_gate_runs_only_for_bootstrap_adoption(self):
         step = self.apply.split(
