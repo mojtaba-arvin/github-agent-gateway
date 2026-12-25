@@ -1,6 +1,6 @@
 # Gateway reconciliation
 
-Gateway reconciliation is a bounded, read-only lifecycle for requests whose terminal result cannot be established from the original Apply evidence. It is not a retry mechanism and never authorizes replay.
+Gateway reconciliation is a bounded, read-only lifecycle for requests whose terminal result cannot be established from the original Apply evidence. It is not a general retry mechanism and never replays an Apply. One registered release-workflow verifier may authorize a single, explicit new release request through `retry_of_issue_number`; that exception never recreates the immutable tag or the existing idempotency claim.
 
 ## Stable reason codes
 
@@ -18,6 +18,7 @@ Every gateway-reconciliation:v1 notice carries a stable reason_code, a determini
 | CONFLICTING_TERMINAL_RESULTS | More than one incompatible terminal result exists for the same request. | Preserve all comments and require owner reconciliation. |
 | NO_REACHABLE_CHANGE | Authoritative read-only evidence proves no requested reachable mutation occurred. | Close as not planned; a future attempt requires a new request and admission. |
 | SEMANTIC_POSTCONDITION_VERIFIED | Exact target read-back proves the requested postcondition. | Close as completed. |
+| RELEASE_WORKFLOW_SAFE_TO_RETRY | The exact annotated release tag, one terminal failed tag-push run, and absence of artifacts/releases/drafts are verified. | Close the predecessor as not planned with `retry_authorized=true`; allow one explicit new request with `retry_of_issue_number` and the same semantic idempotency key. |
 
 ## Read-only verifier registry
 
@@ -43,14 +44,28 @@ The reconciliation identity is the SHA-256 digest of repository, request_id, req
 
 Repeated queue delivery finds the trusted gateway-reconciliation:v1 notice for the same request identity and updates it in place. It does not create another owner notification. Legacy notices without a digest are upgraded in place when their request ID matches. The queue marker and original result comments remain append-only evidence. Before creating a notice, the worker searches a bounded complete REST comment inventory (at most 10 pages / 1,000 comments); if pagination is truncated, it fails closed and does not risk creating a duplicate.
 
+
+## Explicit release retry boundary
+
+The `RELEASE_WORKFLOW_SAFE_TO_RETRY` verifier is intentionally narrower than ordinary reconciliation. It applies only to `rest.releases.publish_from_workflow` and requires all of the following read-only evidence:
+
+- The predecessor Issue is closed and its immutable request identity/digest match the trusted queue record and result.
+- The only accepted writes are creation of the annotated tag object and its tag ref; no workflow-dispatch mutation was attempted by the predecessor.
+- The existing annotated tag has the exact requested name, message, and target commit SHA.
+- Exactly one active workflow matches the requested path, and exactly one run exists for the tag: a completed, failed `push` run for the exact tag ref, source SHA, workflow ID/path, and first attempt.
+- The failed run has zero artifacts, and the target has no draft or published release for the tag.
+- A trusted, closed `gateway-reconciliation:v1` receipt records `reason_code=RELEASE_WORKFLOW_SAFE_TO_RETRY`, `resolution=safe_to_retry`, `evidence_complete=true`, and `retry_authorized=true`.
+
+The authorized follow-up is a distinct Gateway request with a new request ID and body digest, `retry_of_issue_number` pointing to the predecessor, and the identical semantic release idempotency key. Preview, claim admission, and execution independently validate the receipt. Claim admission reads and reuses the predecessor's existing idempotency tombstone; it never creates a second tombstone. Execution verifies the same annotated tag and workflow identity, ignores only the exact predecessor failed tag-push run, and dispatches at most one `workflow_dispatch` correlated to the new request. An exact correlated retry run is reused; multiple runs, an existing artifact/release/draft, a changed tag, an unreadable receipt, or any mismatch fails closed. No other reconciliation reason code authorizes replay.
+
 ## Resolution rules
 
 1. Verify the source Issue, immutable admission marker, exact result comment, and correlated workflow runs.
 2. Classify the result with a typed reason code and explicit required-evidence list.
 3. Run only a registered bounded read-only verifier.
-4. Close only when the verifier returns SEMANTIC_POSTCONDITION_VERIFIED or NO_REACHABLE_CHANGE.
+4. Close only when the verifier returns SEMANTIC_POSTCONDITION_VERIFIED, NO_REACHABLE_CHANGE, or RELEASE_WORKFLOW_SAFE_TO_RETRY with its exact disposition.
 5. Otherwise keep the Issue open, assign the repository owner, preserve evidence, and withhold Apply.
-6. A resolved no-change outcome is never replayed. A new mutation requires a new request ID, digest, preview, and queue admission.
+6. A resolved no-change outcome is never replayed. The release exception permits only the distinct, explicitly admitted follow-up described above; every other new mutation requires a new request ID, digest, preview, and queue admission.
 
 ## Metrics
 
@@ -63,4 +78,5 @@ The test suite includes:
 - Issue #13697 — accepted immutable-release PUT with an earlier unverified GET; reconciliation verifies the current enabled postcondition.
 - Issue #13553 — nine accepted blob writes; no reachable change is inferred only after the pinned default-branch SHA is read back unchanged.
 - Repeated manual-review delivery — one stable notice is updated rather than duplicated.
+- Issue #15167 — exact failed release tag-push, immutable annotated tag, zero artifacts/releases, trusted safe-retry receipt, same-key claim reuse, and one correlated workflow-dispatch retry.
 - Ref deletion with exact pinned default-branch and target-ref read-back, including moved-SHA and unavailable-readback fail-closed cases.
