@@ -9,6 +9,7 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ### Fixed
 - Permit only the registered `update-policy-v1` migration identifier as a narrow additive extension to the existing manifest-schema migration enum; unrelated enum changes and all existing schema constraints remain fail-closed.
+- Treat a newly declared optional property under `additionalProperties: false` as additive without opening the object to undeclared keys; continue rejecting schema-valued/true additional-property guards and other property guards.
 
 ### Added
 - Restore unattended 15-minute Bootstrap consumer reconciliation for installation-enrolled manifests, with policy-qualified exact Preview/Apply binding, redacted diagnostics, and independently verified PR/Issue/branch lifecycle handling.

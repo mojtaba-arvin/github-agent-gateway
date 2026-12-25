@@ -456,6 +456,17 @@ def _is_additive_optional_schema_extension(
     }
     allowed_enum_additions = allowed_enum_additions or {}
 
+    def blocks_added_properties(parent: dict[str, Any]) -> bool:
+        for guard in unsafe_property_guards:
+            if guard not in parent:
+                continue
+            # A closed object stays closed when a newly declared optional
+            # property is added: only that explicit property becomes valid.
+            if guard == "additionalProperties" and parent[guard] is False:
+                continue
+            return True
+        return False
+
     def compatible(old_value: Any, new_value: Any, path: tuple[str, ...] = ()) -> bool:
         if isinstance(old_value, dict) and isinstance(new_value, dict):
             for key, old_child in old_value.items():
@@ -467,9 +478,7 @@ def _is_additive_optional_schema_extension(
                     if not isinstance(old_map, dict) or not isinstance(new_map, dict):
                         return False
                     added = set(new_map) - set(old_map)
-                    if key == "properties" and added and any(
-                        guard in old_value for guard in unsafe_property_guards
-                    ):
+                    if key == "properties" and added and blocks_added_properties(old_value):
                         return False
                     for name, old_definition in old_map.items():
                         if name not in new_map or not compatible(
@@ -483,9 +492,7 @@ def _is_additive_optional_schema_extension(
                 if key not in old_value:
                     if key not in map_keys or not isinstance(new_child, dict):
                         return False
-                    if key == "properties" and new_child and any(
-                        guard in old_value for guard in unsafe_property_guards
-                    ):
+                    if key == "properties" and new_child and blocks_added_properties(old_value):
                         return False
             return True
 
