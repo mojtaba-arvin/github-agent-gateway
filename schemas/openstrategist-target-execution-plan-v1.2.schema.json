@@ -22,6 +22,8 @@
     "case_record_sha256",
     "evidence_ledger_ref",
     "evidence_ledger_digest",
+    "execution_ledger_ref",
+    "execution_ledger_digest",
     "input_evidence_ids",
     "hypothesis_ids",
     "policy_id",
@@ -595,6 +597,13 @@
       "pattern": "^data/(decision-proposals|proposals)/[A-Za-z0-9._/-]+\\.json$"
     },
     "proposal_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "execution_ledger_ref": {
+      "const": "data/executions/ledger.json"
+    },
+    "execution_ledger_digest": {
       "type": "string",
       "pattern": "^[0-9a-f]{64}$"
     }
