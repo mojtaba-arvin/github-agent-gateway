@@ -267,8 +267,34 @@ class BootstrapReleaseImpactTests(unittest.TestCase):
             release_fixture("1.0.3", files=files, managed_paths=managed)
 
     def test_additive_update_policy_schema_migration_is_registered_and_path_bound(self):
-        old_schema = b'{"schema_version":2,"properties":{}}'
-        new_schema = b'{"schema_version":2,"properties":{"update_policy":{"$ref":"#/$defs/update_policy"}},"$defs":{"update_policy":{"type":"object","properties":{"enabled":{"type":"boolean"}}}}}'
+        old_document = {
+            "schema_version": 2,
+            "properties": {},
+            "$defs": {
+                "managed_path": {
+                    "type": "object",
+                    "properties": {
+                        "reconciliation": {
+                            "type": "object",
+                            "properties": {
+                                "migration_id": {"enum": ["legacy-policy-v1", "legacy-workflow-v1"]},
+                            },
+                        },
+                    },
+                },
+            },
+        }
+        old_schema = json.dumps(old_document, sort_keys=True).encode("utf-8")
+        new_document = copy.deepcopy(old_document)
+        new_document["properties"]["update_policy"] = {"$ref": "#/$defs/update_policy"}
+        new_document["$defs"]["update_policy"] = {
+            "type": "object",
+            "properties": {"enabled": {"type": "boolean"}},
+        }
+        new_document["$defs"]["managed_path"]["properties"]["reconciliation"]["properties"]["migration_id"]["enum"].append(
+            "update-policy-v1"
+        )
+        new_schema = json.dumps(new_document, sort_keys=True).encode("utf-8")
         baseline = release_fixture(
             "1.0.3",
             files={"bootstrap-manifest.schema.json": old_schema},
@@ -339,6 +365,29 @@ class BootstrapReleaseImpactTests(unittest.TestCase):
         tightened = copy.deepcopy(safe_document)
         tightened["properties"]["repository"]["maxLength"] = 64
         breaking.append(("tightened constraint", tightened))
+        unrelated_enum = copy.deepcopy(safe_document)
+        unrelated_enum["$defs"] = {
+            "managed_path": {
+                "properties": {
+                    "reconciliation": {
+                        "properties": {"migration_id": {"enum": ["legacy-v1"]}}
+                    }
+                }
+            }
+        }
+        unrelated_enum["$defs"]["managed_path"]["properties"]["reconciliation"]["properties"]["migration_id"]["enum"].append("unregistered-v1")
+        breaking.append(("unregistered migration enum addition", unrelated_enum))
+        removed_migration = copy.deepcopy(safe_document)
+        removed_migration["$defs"] = {
+            "managed_path": {
+                "properties": {
+                    "reconciliation": {
+                        "properties": {"migration_id": {"enum": ["legacy-v1"]}}
+                    }
+                }
+            }
+        }
+        breaking.append(("migration enum removal", removed_migration))
 
         for label, document in breaking:
             with self.subTest(change=label):
