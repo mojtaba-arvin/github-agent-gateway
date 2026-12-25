@@ -414,10 +414,18 @@ def validate_openstrategist_state(plan: dict[str, Any], open_dir: Path,
          "case_execution_already_finalized")
 
     validate_action_payload(plan, decision, delegation)
+    source_digests = {
+        "data/projects/gate1-cohort-v1.json": sha256_bytes((open_dir / "data/projects/gate1-cohort-v1.json").read_bytes()),
+        "data/projects/registry.json": sha256_bytes((open_dir / "data/projects/registry.json").read_bytes()),
+        "data/evidence-ledger/ledger.json": sha256_bytes(evidence_path.read_bytes()),
+        plan["decision_record_ref"]: sha256_bytes(decision_bytes),
+        plan["proposal_ref"]: sha256_bytes(proposal_bytes),
+        plan["case_record_ref"]: sha256_bytes(case_bytes),
+    }
     return {"cohort": cohort, "delegation": delegation, "project": project,
             "decision": decision, "proposal": proposal, "contract": contract,
             "evidence_ledger": evidence_ledger, "case": case, "case_path": case_path,
-            "evidence_by_id": evidence_by_id}
+            "evidence_by_id": evidence_by_id, "source_digests": source_digests}
 
 
 def verify_target_repository(plan: dict[str, Any], token: str, cwd: Path) -> None:
@@ -760,42 +768,67 @@ def update_case_record(case: dict[str, Any], plan: dict[str, Any],
 
 
 def persist_openstrategist_update(open_dir: Path, open_token: str, ec: Any,
-                                  plan: dict[str, Any], record: dict[str, Any],
-                                  case: dict[str, Any], case_path: Path) -> dict[str, Any]:
-    main = gh_api(f"repos/{OPENSTRATEGIST_REPO}/commits/main", open_token, open_dir)
-    need(main.get("sha") == plan["source_sha"], "openstrategist_main_advanced_since_preflight")
-    ledger_path = open_dir / "data/executions/ledger.json"
-    ledger = load_json(ledger_path)
-    existing = [item for item in ledger.get("records", []) if item.get("execution_id") == record["execution_id"]]
-    need(len(existing) <= 1, "duplicate_execution_record")
-    if existing:
-        need(existing[0].get("idempotency_key") == record["idempotency_key"],
-             "execution_record_idempotency_conflict")
-        return {"status": "already_recorded", "pull_request_number": None, "pull_request_url": None}
-    ec.validate_execution_record(record)
-    updated_ledger = ec.append_execution_record(ledger, record)
-    write_json(ledger_path, updated_ledger)
-    write_json(case_path, case)
+                                  plan: dict[str, Any], context: dict[str, Any],
+                                  record: dict[str, Any], case: dict[str, Any],
+                                  case_path: Path) -> dict[str, Any]:
+    run_command(["git", "fetch", "origin", "main"], open_dir, token=open_token)
+    for relative, expected_digest in context["source_digests"].items():
+        current = run_command(["git", "show", f"origin/main:{relative}"], open_dir)
+        need(sha256_bytes(current.encode("utf-8")) == expected_digest,
+             "openstrategist_authorization_source_changed")
     branch = f"feat/gate1-execution-{record['execution_id'].split(':')[-1][:12]}"
-    run_command(["git", "checkout", "-b", branch], open_dir)
-    run_command(["git", "config", "user.name", "github-actions[bot]"], open_dir)
-    run_command(["git", "config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com"], open_dir)
-    run_command(["gh", "auth", "setup-git"], open_dir, token=open_token)
-    run_command(["git", "add", str(ledger_path.relative_to(open_dir)), str(case_path.relative_to(open_dir))], open_dir)
-    run_command(["git", "commit", "-m", "feat(execution): record owner-delegated target action"], open_dir)
-    run_command(["git", "push", "origin", branch], open_dir, token=open_token)
-    pr = gh_api(f"repos/{OPENSTRATEGIST_REPO}/pulls", open_token, open_dir, method="POST",
-                body={"title": "feat(execution): record Gate 1 target action",
-                      "head": branch, "base": "main",
-                      "body": f"Record owner-delegated Gate 1 execution {record['execution_id']}.\n\n"
-                              f"Target: {record['repository_full_name']}\nAction: {record['action']}\n"
-                              f"Decision: {record['decision_record_ref']}\n"
-                              f"Evidence digest: {plan['evidence_ledger_digest']}\n\n"
-                              "Submitted through the protected PR lifecycle; no direct main write."})
+    existing_prs = gh_api(
+        f"repos/{OPENSTRATEGIST_REPO}/pulls?state=all&head=mojtaba-arvin:{quote(branch, safe='')}&per_page=20",
+        open_token, open_dir)
+    marked = [item for item in existing_prs if record["execution_id"] in (item.get("body") or "")]
+    need(len(marked) <= 1, "duplicate_execution_record_pr")
+    if marked:
+        pr = gh_api(f"repos/{OPENSTRATEGIST_REPO}/pulls/{marked[0]['number']}", open_token, open_dir)
+        if pr.get("merged") is True:
+            return {"status": "merged", "pull_request_number": pr["number"],
+                    "pull_request_url": pr["html_url"]}
+    else:
+        run_command(["git", "checkout", "-B", branch, "origin/main"], open_dir)
+        ledger_path = open_dir / "data/executions/ledger.json"
+        ledger = load_json(ledger_path)
+        existing = [item for item in ledger.get("records", [])
+                    if item.get("execution_id") == record["execution_id"]]
+        need(len(existing) <= 1, "duplicate_execution_record")
+        if existing:
+            need(existing[0].get("idempotency_key") == record["idempotency_key"],
+                 "execution_record_idempotency_conflict")
+            return {"status": "already_recorded", "pull_request_number": None,
+                    "pull_request_url": None}
+        ec.validate_execution_record(record)
+        updated_ledger = ec.append_execution_record(ledger, record)
+        write_json(ledger_path, updated_ledger)
+        write_json(case_path, case)
+        run_command(["git", "config", "user.name", "github-actions[bot]"], open_dir)
+        run_command(["git", "config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com"], open_dir)
+        run_command(["gh", "auth", "setup-git"], open_dir, token=open_token)
+        run_command(["git", "add", str(ledger_path.relative_to(open_dir)),
+                     str(case_path.relative_to(open_dir))], open_dir)
+        run_command(["git", "commit", "-m", "feat(execution): record owner-delegated target action"], open_dir)
+        run_command(["git", "push", "origin", branch], open_dir, token=open_token)
+        pr = gh_api(f"repos/{OPENSTRATEGIST_REPO}/pulls", open_token, open_dir, method="POST",
+                    body={"title": "feat(execution): record Gate 1 target action",
+                          "head": branch, "base": "main",
+                          "body": f"Record owner-delegated Gate 1 execution {record['execution_id']}.\n\n"
+                                  f"Target: {record['repository_full_name']}\nAction: {record['action']}\n"
+                                  f"Decision: {record['decision_record_ref']}\n"
+                                  f"Evidence digest: {plan['evidence_ledger_digest']}\n\n"
+                                  "Submitted through the protected PR lifecycle; no direct main write."})
     run_command(["gh", "pr", "merge", str(pr["number"]), "--repo", OPENSTRATEGIST_REPO,
                  "--auto", "--squash"], open_dir, token=open_token)
-    return {"status": "pending", "pull_request_number": pr["number"], "pull_request_url": pr["html_url"]}
-
+    deadline = time.monotonic() + 600
+    while time.monotonic() < deadline:
+        readback = gh_api(f"repos/{OPENSTRATEGIST_REPO}/pulls/{pr['number']}", open_token, open_dir)
+        if readback.get("merged") is True:
+            return {"status": "merged", "pull_request_number": pr["number"],
+                    "pull_request_url": pr["html_url"]}
+        time.sleep(5)
+    return {"status": "pending", "pull_request_number": pr["number"],
+            "pull_request_url": pr["html_url"]}
 
 def write_result(result: dict[str, Any]) -> None:
     path = Path(os.environ.get("RESULT_FILE", "target-execution-result.json"))
@@ -840,9 +873,10 @@ def main() -> int:
         case_schema = load_json(open_dir / "schemas/strategic-pilot-case-v1.2.schema.json")
         errors = list(Draft202012Validator(case_schema, format_checker=FormatChecker()).iter_errors(case))
         need(not errors, "updated_case_schema_invalid")
-        persistence = persist_openstrategist_update(open_dir, open_token, ec, plan, record,
+        persistence = persist_openstrategist_update(open_dir, open_token, ec, plan, context, record,
                                                     case, context["case_path"])
-        write_result({"status": "pending", "execution_id": plan["execution_id"],
+        status = "completed" if target_result["status"] == "completed" and persistence["status"] in {"merged", "already_recorded"} else "pending"
+        write_result({"status": status, "execution_id": plan["execution_id"],
                       "target_repository": plan["target_repository"]["full_name"],
                       "action": plan["action"], "target_result": target_result,
                       "execution_record_pr": persistence,
