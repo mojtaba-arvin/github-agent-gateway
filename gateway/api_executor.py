@@ -2263,8 +2263,12 @@ def _load_release_retry_predecessor(
 ) -> dict[str, Any]:
     params = request.params
     retry_issue_number = params.get("retry_of_issue_number")
-    if type(retry_issue_number) is not int or retry_issue_number <= 0 or retry_issue_number == source_issue_number:
-        raise TaskError("release retry requires a distinct positive predecessor Issue number")
+    if (
+        type(source_issue_number) is not int or source_issue_number <= 0
+        or type(retry_issue_number) is not int or retry_issue_number <= 0
+        or retry_issue_number == source_issue_number
+    ):
+        raise TaskError("release retry requires distinct positive current and predecessor Issue numbers")
     gateway_repository = os.environ.get("GITHUB_REPOSITORY", "")
     if not isinstance(gateway_repository, str) or gateway_repository.count("/") != 1 or not gateway_token:
         raise TaskError("release retry requires a Gateway Issue read token and repository identity")
