@@ -471,13 +471,20 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn("GATEWAY_APP_SLUG: ${{ steps.gateway-app-token.outputs.app-slug || steps.release-app-token.outputs.app-slug || steps.installation-token.outputs.app-slug || steps.app-token.outputs.app-slug }}",self.apply)
         result_step=self.apply.split("Publish the sanitized result",1)[1].split("Close a terminal result",1)[0]
         self.assertIn("Gateway App: {app_slug}[bot]",result_step)
+        self.assertIn("GH_TOKEN: ${{ github.token }}",result_step)
+        self.assertNotIn("steps.gateway-app-token.outputs.token",result_step)
         self.assertIn('JSON result:\\n" + rendered',result_step)
-        self.assertNotIn('"\\\json\\n" + rendered',result_step)
+        fence = chr(96) * 3 + "json\\n"
+        self.assertNotIn(fence + '" + rendered', result_step)
         self.assertIn("+'JSON result:\\n'+rendered+'\\n\\n'+marker",self.apply)
-        self.assertNotIn("+'JSON result:\\n\\\json\\n'+rendered",self.apply)
+        self.assertNotIn("+'JSON result:\\n" + fence + "'+rendered", self.apply)
         self.assertIn('re.fullmatch(r"[A-Za-z0-9-]+",app_slug)',result_step)
         self.assertNotIn("GATEWAY_APP_PRIVATE_KEY",result_step)
         self.assertNotIn("GH_APP_TOKEN",result_step)
+        failure_step=self.apply.split("Publish a sanitized failure result",1)[1].split("Recover and publish",1)[0]
+        recovery_step=self.apply.split("Recover and publish the preserved executor result",1)[1]
+        self.assertIn("GH_TOKEN: ${{ github.token }}",failure_step)
+        self.assertIn("GH_TOKEN: ${{ github.token }}",recovery_step)
         failure_step=self.apply.split("Publish a sanitized failure result",1)[1]
         self.assertNotIn("GATEWAY_APP_SLUG",failure_step)
 
