@@ -300,9 +300,11 @@ def validate_openstrategist_state(plan: dict[str, Any], open_dir: Path,
          and decision.get("proposal_id") == plan["proposal_id"]
          and decision.get("selected_option_id") == plan["selected_option_id"],
          "decision_record_project_proposal_binding_mismatch")
+    decision_owner = decision.get("decision_owner") or {}
     need(decision.get("owner_status") == "assigned"
          and decision.get("disposition") in {"accepted", "modified"}
-         and str(decision.get("decision_owner", {}).get("actor_id")) == str(OWNER_ID),
+         and str(decision_owner.get("actor_id")) == str(OWNER_ID)
+         and bool(decision_owner.get("role")),
          "owner_decision_not_authorized")
     need(decision.get("delegation_ref") == DELEGATION_REF,
          "decision_delegation_binding_mismatch")
@@ -345,6 +347,25 @@ def validate_openstrategist_state(plan: dict[str, Any], open_dir: Path,
     need(len(contracts) == 1, "measurement_contract_not_registered_or_ambiguous")
     contract = contracts[0]
     need(contract.get("status", "active") == "active", "measurement_contract_not_active")
+    need(contract.get("source_resource_id") == next(
+        item["source_resource_id"] for item in cohort["projects"]
+        if item["project_id"] == plan["project_id"]
+    ), "measurement_contract_source_resource_mismatch")
+    need(str(contract.get("decision_owner")) == str(decision_owner.get("actor_id")),
+         "measurement_contract_decision_owner_mismatch")
+    need(bool(contract.get("evidence_owner")), "measurement_contract_evidence_owner_missing")
+    baseline_record = contract.get("baseline", {})
+    target_record = contract.get("target", {})
+    need(type(baseline_record.get("sample_size")) is int
+         and baseline_record["sample_size"] >= contract.get("minimum_sample_size", 1),
+         "measurement_contract_baseline_sample_below_minimum")
+    evaluation_window = contract.get("evaluation_window", {})
+    try:
+        window_start = datetime.fromisoformat(evaluation_window["start"].replace("Z", "+00:00"))
+        window_end = datetime.fromisoformat(evaluation_window["end"].replace("Z", "+00:00"))
+    except (KeyError, ValueError, TypeError) as exc:
+        raise ConsumerError("measurement_contract_evaluation_window_invalid") from exc
+    need(window_start < window_end, "measurement_contract_evaluation_window_invalid")
     need(canonical_sha256(contract) == plan["measurement_contract_sha256"],
          "measurement_contract_digest_mismatch")
 
@@ -428,7 +449,13 @@ def validate_openstrategist_state(plan: dict[str, Any], open_dir: Path,
     need(p3.get("status") == "complete"
          and p3.get("decision_record_ref") == plan["decision_record_ref"]
          and p3.get("proposal_id") == plan["proposal_id"]
-         and p3.get("selected_option_id") == plan["selected_option_id"],
+         and p3.get("selected_option_id") == plan["selected_option_id"]
+         and p3.get("action_class") == plan["action_class"]
+         and p3.get("repository_id") == target["id"]
+         and p3.get("repository_full_name") == target["full_name"]
+         and p3.get("measurement_contract_ref") == plan["measurement_contract_ref"]
+         and p3.get("measurement_contract_sha256") == plan["measurement_contract_sha256"]
+         and set(plan["input_evidence_ids"]) <= set(p3.get("evidence_refs", [])),
          "case_p3_decision_binding_mismatch")
     need(case.get("owner_delegated_execution", {}).get("status") in {"pending", "not_executed"},
          "case_execution_already_finalized")
