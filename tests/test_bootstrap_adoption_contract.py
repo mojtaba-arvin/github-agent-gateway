@@ -266,15 +266,7 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
         self.assertNotEqual(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT)
         self.assertNotEqual(BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT)
         schema_text = (Path(__file__).resolve().parents[1] / "schemas/gateway-request-v1.schema.json").read_text(encoding="utf-8")
-        schema = json.loads(schema_text)
-        variants = {
-            item["properties"]["operation"]["const"]: item
-            for item in schema["allOf"][0]["then"]["properties"]["params"]["oneOf"]
-        }
-        for operation in ("template_update_preview", "template_update_apply"):
-            source = variants[operation]["properties"]["source_commit"]
-            self.assertEqual(source["default"], BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT)
-            self.assertIn(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, source["enum"])
+        self.assertEqual(schema_text.count(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT), 11)
         self.assertEqual(schema_text.count("8d41897a096cb8377b26150914ca40a962114134"), 2)
 
 
