@@ -83,7 +83,7 @@ class ReleaseRetryPredecessorTests(unittest.TestCase):
             "id": 8057990000,
             "user": {"login": "github-actions[bot]"},
             "created_at": "2026-12-25T06:10:00Z",
-            "body": "gateway-reconciliation:v1\\n" + json.dumps(self.receipt),
+            "body": "gateway-reconciliation:v1\n" + json.dumps(self.receipt),
         }]
 
     def verify(self, issue=None, comments=None, key=None):
@@ -106,9 +106,9 @@ class ReleaseRetryPredecessorTests(unittest.TestCase):
         latest = dict(self.receipt, retry_authorized=False, resolution="terminal_unresolved_no_replay")
         comments = [
             {"user": {"login": "github-actions[bot]"}, "created_at": "2026-12-25T06:09:00Z",
-             "body": "gateway-reconciliation:v1\\n" + json.dumps(older)},
+             "body": "gateway-reconciliation:v1\n" + json.dumps(older)},
             {"user": {"login": "github-actions[bot]"}, "created_at": "2026-12-25T06:11:00Z",
-             "body": "gateway-reconciliation:v1\\n" + json.dumps(latest)},
+             "body": "gateway-reconciliation:v1\n" + json.dumps(latest)},
         ]
         with self.assertRaises(ReleaseRetryValidationError):
             self.verify(comments=comments)
@@ -117,7 +117,7 @@ class ReleaseRetryPredecessorTests(unittest.TestCase):
         comments = [{
             "user": {"login": "someone-else"},
             "created_at": "2026-12-25T06:10:00Z",
-            "body": "gateway-reconciliation:v1\\n" + json.dumps(self.receipt),
+            "body": "gateway-reconciliation:v1\n" + json.dumps(self.receipt),
         }]
         with self.assertRaises(ReleaseRetryValidationError):
             self.verify(comments=comments)
@@ -134,9 +134,9 @@ class ReleaseRetryPredecessorTests(unittest.TestCase):
     def test_predecessor_must_be_closed_and_not_itself_a_retry(self):
         with self.assertRaises(ReleaseRetryValidationError):
             self.verify(issue={**self.issue, "state": "open"})
-        payload = json.loads(REQUEST_BODY.split("\\n", 1)[1])
+        payload = json.loads(REQUEST_BODY.split("\n", 1)[1])
         payload["params"]["retry_of_issue_number"] = 15166
-        chained = {**self.issue, "body": "gateway-request:v1\\n" + json.dumps(payload)}
+        chained = {**self.issue, "body": "gateway-request:v1\n" + json.dumps(payload)}
         with self.assertRaises(ReleaseRetryValidationError):
             self.verify(issue=chained)
 
