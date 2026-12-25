@@ -1234,6 +1234,7 @@ class P0WorkflowExecutionTests(unittest.TestCase):
 
         self.assertEqual(result["status"], "result_unconfirmed")
         self.assertEqual(result["data"]["run_id"], 123)
+        self.assertEqual(result["data"]["run_url"], "https://github.com/example-org/example-repo/actions/runs/123")
         self.assertEqual(result["data"]["readback_attempts"], 5)
         self.assertFalse(result["data"]["retry_authorized"])
         self.assertEqual(client.run_id_reads, 5)
