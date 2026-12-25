@@ -81,3 +81,8 @@ The test suite includes:
 - Repeated manual-review delivery — one stable notice is updated rather than duplicated.
 - Issue #15167 — exact failed release tag-push, immutable annotated tag, zero artifacts/releases, trusted safe-retry receipt, same-key claim reuse, and one correlated workflow-dispatch retry.
 - Ref deletion with exact pinned default-branch and target-ref read-back, including moved-SHA and unavailable-readback fail-closed cases.
+
+
+## Targeted re-diagnosis of finalized unconfirmed receipts
+
+A manual workflow dispatch may select one exact closed `gateway-result-unconfirmed` Issue for a fresh operation-specific read-only diagnosis after a verifier is added or corrected. This exception is limited to the exact supplied Issue number; scheduled manual-review scans do not reopen or sweep closed receipts. The diagnosis may update the reconciliation receipt, but it does not reopen the request, replay a mutation, or authorize Apply by itself. A retry is permitted only when the latest reconciliation receipt explicitly sets `retry_authorized: true`, the target read-back proves the safe retry condition, and the original semantic idempotency key is preserved.
