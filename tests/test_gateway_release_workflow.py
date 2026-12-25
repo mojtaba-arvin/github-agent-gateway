@@ -679,6 +679,81 @@ class ReleaseWorkflowExecutionTests(unittest.TestCase):
         self.assertEqual(len([call for call in client.calls if call[1].endswith("/git/refs")]), 1)
         publish.assert_called_once()
 
+
+    def test_retry_reuses_existing_annotated_tag_without_retagging(self):
+        from gateway.api_executor import _publish_release_from_workflow
+        request = make_request(retry_of_issue_number=15167)
+        client = ReleaseWorkflowClient()
+        client.tag_exists = True
+        predecessor = {
+            "issue_number": 15167,
+            "idempotency_key": request.params["idempotency_key"],
+            "tag_name": "v1.2.3",
+            "target_sha": SHA,
+            "workflow_path": request.params["workflow_path"],
+            "workflow_id": 55,
+            "tag_ref_sha": TAG_OBJECT,
+            "failed_run_id": 517,
+        }
+        inventory = (
+            123, {"distribution.zip": b"archive"},
+            [{"name": "distribution.zip", "content_type": "application/zip",
+              "artifact_path": "distribution.zip", "sha256": "c" * 64}],
+            {"workflow_id": 55, "workflow_path": request.params["workflow_path"],
+             "workflow_run_id": 123, "artifact_id": 88, "artifact_name": "release-distribution",
+             "source_sha": SHA, "asset_count": 1, "total_size": 7,
+             "ignored_failed_tag_push_run_id": 517, "idempotency_claim_reused": True},
+        )
+        with patch("gateway.api_executor._release_workflow_artifact_inventory", return_value=inventory) as inventory_call, \
+             patch("gateway.api_executor._publish_release_bundle",
+                   return_value={"status": "ok", "data": {"release_id": 99, "verified": True}}):
+            result = _publish_release_from_workflow(client, request, "token", retry_predecessor=predecessor)
+        self.assertEqual(result["status"], "ok")
+        self.assertFalse(result["data"]["tag_created"])
+        self.assertEqual(result["data"]["retry_of_issue_number"], 15167)
+        self.assertEqual(result["data"]["workflow"]["ignored_failed_tag_push_run_id"], 517)
+        self.assertEqual(len([call for call in client.calls if call[1].endswith("/git/tags")]), 0)
+        self.assertEqual(len([call for call in client.calls if call[1].endswith("/git/refs")]), 0)
+        inventory_call.assert_called_once()
+
+    def test_existing_draft_or_release_blocks_retry_before_dispatch(self):
+        from gateway.api_executor import _publish_release_from_workflow
+        class ExistingReleaseClient(ReleaseWorkflowClient):
+            def paginate(self, path):
+                if path.endswith("/releases?per_page=100"):
+                    return [{"tag_name": "v1.2.3", "draft": True}]
+                return super().paginate(path)
+        request = make_request(retry_of_issue_number=15167)
+        client = ExistingReleaseClient()
+        client.tag_exists = True
+        predecessor = {
+            "issue_number": 15167, "idempotency_key": request.params["idempotency_key"],
+            "tag_name": "v1.2.3", "target_sha": SHA,
+            "workflow_path": request.params["workflow_path"], "workflow_id": 55,
+            "tag_ref_sha": TAG_OBJECT, "failed_run_id": 517,
+        }
+        with patch("gateway.api_executor._release_workflow_artifact_inventory") as inventory:
+            with self.assertRaisesRegex(TaskError, "draft or published release already exists"):
+                _publish_release_from_workflow(client, request, "token", retry_predecessor=predecessor)
+        inventory.assert_not_called()
+        self.assertEqual(client.calls, [])
+
+    def test_retry_fails_closed_if_immutable_tag_is_missing(self):
+        from gateway.api_executor import _publish_release_from_workflow
+        request = make_request(retry_of_issue_number=15167)
+        client = ReleaseWorkflowClient()
+        predecessor = {
+            "issue_number": 15167, "idempotency_key": request.params["idempotency_key"],
+            "tag_name": "v1.2.3", "target_sha": SHA,
+            "workflow_path": request.params["workflow_path"], "workflow_id": 55,
+            "tag_ref_sha": TAG_OBJECT, "failed_run_id": 517,
+        }
+        with patch("gateway.api_executor._release_workflow_artifact_inventory") as inventory:
+            with self.assertRaisesRegex(TaskError, "will never retag"):
+                _publish_release_from_workflow(client, request, "token", retry_predecessor=predecessor)
+        inventory.assert_not_called()
+        self.assertEqual(client.calls, [])
+
     def test_existing_tag_on_different_commit_fails_before_build(self):
         request = make_request()
         client = ReleaseWorkflowClient(conflicting_tag=True)
