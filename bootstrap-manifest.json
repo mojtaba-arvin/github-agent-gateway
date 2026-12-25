@@ -34,15 +34,15 @@
     "repository_id": 1485549376,
     "app_id": 6081322,
     "visibility": "public",
-    "skill_version": "0.4.0",
+    "skill_version": "0.4.1",
     "child_bundle": {
       "status": "INSTALLED_QUALIFIED",
       "source_commit": "63db290e448822d25ab33904928cd25ad0425dae",
       "skill_version": "0.2.2",
       "files": {
         ".github/agent-capabilities.md": "e62d239d8baae4119ef2584a703be8d3bd0998331e0598ddb6e8699bea8b7458",
-        ".github/agent-gateway-skill.json": "96759ac64cb70c1f9cb85a5cc406432fcb2a4408676429d93ead90475469e92c",
-        ".github/agent-gateway.json": "7713b6d8e9df492cd9e0fbb1cff7a9cdb74ab9d6a16185870d39c5a65cd18853"
+        ".github/agent-gateway-skill.json": "5c7b6f5c51a441ad75f01b28578b62ab9f01e4013035fd523c9bd827c49bfb20",
+        ".github/agent-gateway.json": "8e391ae963c0cc3aefeb93d125c1c412c5f0fc6d3d92e092625fcb4fde83cfdf"
       }
     }
   },
@@ -185,7 +185,7 @@
       },
       "github-agent-gateway": {
         "repository": "mojtaba-arvin/github-agent-gateway",
-        "version": "0.4.0",
+        "version": "0.4.1",
         "channel": "stable",
         "commit": "1adf15e1a814099b07c9430b4a83ce0162de8e26",
         "contracts": {

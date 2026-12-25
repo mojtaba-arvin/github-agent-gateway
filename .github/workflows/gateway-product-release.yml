@@ -161,6 +161,14 @@ jobs:
           permission-metadata: read
           permission-contents: write
 
+      - name: Upload release provenance artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Gateway release provenance manifest
+          path: ${{ runner.temp }}/gateway-release-manifest.json
+          if-no-files-found: error
+          retention-days: 30
+
       - name: Create or verify GitHub Release
         env:
           GH_TOKEN: ${{ steps.release-token.outputs.token }}
