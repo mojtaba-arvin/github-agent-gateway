@@ -47,9 +47,13 @@ class RolloutError(RuntimeError):
 
 
 def _rollout_execution_mode(environment: dict[str, str]) -> str:
-    """Require explicit scope expansion; apply additionally requires mutation confirmation."""
-    if (environment.get("GITHUB_EVENT_NAME") != "workflow_dispatch"
-            or environment.get("BOOTSTRAP_ROLLOUT_SCOPE_EXPANDED", "false").strip().lower() != "true"):
+    """Scheduled runs reconcile automatically; manual Apply remains explicitly confirmed."""
+    event = environment.get("GITHUB_EVENT_NAME", "")
+    if event == "schedule":
+        return "apply"
+    if event != "workflow_dispatch":
+        raise RolloutError("CONSUMER_ROLLOUT_EVENT_NOT_ALLOWED")
+    if environment.get("BOOTSTRAP_ROLLOUT_SCOPE_EXPANDED", "false").strip().lower() != "true":
         raise RolloutError("CONSUMER_ROLLOUT_SCOPE_NOT_EXPANDED")
     mode = environment.get("BOOTSTRAP_ROLLOUT_MODE", "preview").strip().lower()
     if mode not in {"preview", "apply"}:

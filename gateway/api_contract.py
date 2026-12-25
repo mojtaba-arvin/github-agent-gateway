@@ -39,11 +39,12 @@ BOOTSTRAP_REPOSITORY_ADMIN_SOURCE_COMMIT = "087fc8e3bea86e2cd3605fe4f1205b13b335
 BOOTSTRAP_SELF_ADOPTION_ENGINE_COMMIT = "222f4cfe13f1a578d95fa112c4ba5ab5efca501a"
 # Prior immutable Bootstrap v1.0.5 release used as the source for the next self-adoption candidate.
 BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT = "7851d6633de8749b8567cd02bcc12e2fa36025fd"
-# Immutable Bootstrap v1.0.6 release commit; its manifest pins functional source 9f2dc24e8c3cdc00cbb1507f66ef66df089dae3e and Gateway child v0.3.3 at 8b0b156156411db9cc4ba964e71cbe420a0dc75a. Previous v0.3.0 remains compatibility-only for already-bound work; Previous v0.2.26 remains compatibility-only for already-bound work.
-# Previous Bootstrap v0.2.25 remains compatibility-only for already-bound work.
-BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT = "8b6f06de5f2eff53c1d1ed139a394e072af20885"
+# Immutable Bootstrap v1.0.8 release commit; its manifest pins functional source 87e4b24b66f2ec32579ffb099c55993c74da0e25 and Gateway child v0.3.3 at 8b0b156156411db9cc4ba964e71cbe420a0dc75a. Bootstrap v1.0.6 remains compatibility-only.
+BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT = "ff348abf385b83321c51c683806499839613e701"
 BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS = frozenset({
     BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
+    # Previous Bootstrap v1.0.6 immutable release; compatibility-only for already-bound work.
+    "8b6f06de5f2eff53c1d1ed139a394e072af20885",
     "7851d6633de8749b8567cd02bcc12e2fa36025fd",
     "92b040156a49e87f9dce5b8cb03bfb64d4ae9659",
     "6cfed00429b8ee662978b7f9fe3f1369268173db",
@@ -122,6 +123,7 @@ BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS = frozenset({
 # Gateway source contract. Older approved revisions still use the two-value shape.
 BOOTSTRAP_TEMPLATE_UPDATE_THREE_VALUE_SOURCE_COMMITS = frozenset({
     BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
+    "8b6f06de5f2eff53c1d1ed139a394e072af20885",
     "92b040156a49e87f9dce5b8cb03bfb64d4ae9659",
     "6cfed00429b8ee662978b7f9fe3f1369268173db",
     "dfafe3aabcf6e17a655f77eae0b8ecfdede77199",
