@@ -424,9 +424,13 @@
             "workflow",
             "ref",
             "request_id_input",
+            "source_issue_number_input",
+            "actor_id_input",
+            "actor_login_input",
+            "idempotency_key",
             "inputs"
           ],
-          "additionalProperties": true,
+          "additionalProperties": false,
           "properties": {
             "workflow": {
               "const": ".github/workflows/openstrategist-target-execution-consumer.yml"
@@ -443,7 +447,7 @@
                 "preflight_run_id",
                 "expected_preflight_request_id"
               ],
-              "additionalProperties": true,
+              "additionalProperties": false,
               "properties": {
                 "preflight_run_id": {
                   "type": "string",
@@ -453,6 +457,20 @@
                   "type": "string"
                 }
               }
+            },
+            "source_issue_number_input": {
+              "const": "gateway_source_issue_number"
+            },
+            "actor_id_input": {
+              "const": "gateway_requester_id"
+            },
+            "actor_login_input": {
+              "const": "gateway_requester_login"
+            },
+            "idempotency_key": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 160
             }
           }
         }
