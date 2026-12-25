@@ -38,7 +38,7 @@ on:
         required: false
         default: default
       gateway_reconcile_issue_numbers:
-        description: Optional comma-separated list of up to 25 exact open reconciliation Issue numbers for a targeted read-only batch
+        description: Optional comma-separated list of up to 25 exact open or closed reconciliation Issue numbers for a targeted read-only batch
         type: string
         required: false
         default: ""
