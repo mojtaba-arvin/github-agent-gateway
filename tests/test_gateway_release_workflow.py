@@ -39,6 +39,15 @@ def make_request(**overrides):
 
 
 class ReleaseWorkflowContractTests(unittest.TestCase):
+    def test_annotated_tag_message_is_bound_to_release_request(self):
+        from gateway.api_executor import _verify_annotated_release_tag
+
+        client = ReleaseWorkflowClient()
+        with self.assertRaisesRegex(TaskError, "message or target commit"):
+            _verify_annotated_release_tag(
+                client, "/repos/" + REPO, "v1.2.3", SHA, "different release message"
+            )
+
     def test_exact_release_workflow_request_and_permissions(self):
         request = make_request()
         self.assertEqual(required_permissions_for_request(request), {
