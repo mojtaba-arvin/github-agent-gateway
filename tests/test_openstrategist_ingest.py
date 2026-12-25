@@ -396,12 +396,13 @@ class OwnerPortfolioAllowlistTests(unittest.TestCase):
             root = Path(temp)
             collector = root / "collector"
             destination = root / "destination"
-            (collector / "data" / "projects").mkdir(parents=True)
             self.write_owner_scope(destination)
+            mapping_path = destination / "data" / "projects" / "collector-map.json"
+            mapping_path.parent.mkdir(parents=True)
             mapping = {
                 "projects": [{"project_id": "project-alpha", "repository_ids": ["1001"]}]
             }
-            (collector / "data" / "projects" / "collector-map.json").write_text(json.dumps(mapping), encoding="utf-8")
+            mapping_path.write_text(json.dumps(mapping), encoding="utf-8")
             self.assertEqual(
                 ingestion.allowlisted_repository_ids(collector, destination),
                 {1001},
