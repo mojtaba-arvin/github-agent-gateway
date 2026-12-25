@@ -10,6 +10,8 @@
     "project_id",
     "proposal_id",
     "proposal_version",
+    "proposal_ref",
+    "proposal_sha256",
     "selected_option_id",
     "decision_id",
     "decision_record_ref",
@@ -495,6 +497,14 @@
           }
         }
       }
+    },
+    "proposal_ref": {
+      "type": "string",
+      "pattern": "^data/(decision-proposals|proposals)/[A-Za-z0-9._/-]+\\.json$"
+    },
+    "proposal_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
     }
   }
 }
