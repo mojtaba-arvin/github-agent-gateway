@@ -69,10 +69,10 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
     def test_initialization_ruleset_gate_runs_only_for_bootstrap_adoption(self):
         step = self.apply.split(
             "Derive the exact initialization PR binding for branch Ruleset verification", 1
-        )[1].split("\\n      - name:", 1)[0]
+        )[1].split("\n      - name:", 1)[0]
         self.assertIn("steps.validate-request.outputs.operation == 'bootstrap.adoption'", step)
         self.assertIn("steps.validate-request.outputs.operation == 'bootstrap.self_adoption'", step)
-        self.assertNotIn("if: success() && steps.execute.outcome == 'success'\\n", step)
+        self.assertNotIn("if: success() && steps.execute.outcome == 'success'\n", step)
         self.assertNotIn("rest.pull_requests.update_branch", step)
 
     def test_apply_result_requires_complete_request_correlation_fields(self):
