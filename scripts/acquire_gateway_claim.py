@@ -395,6 +395,11 @@ def verify_release_retry_predecessor(
 
 
 def claim_failure_outputs(error_code: str) -> dict[str, str]:
+    if error_code == "RELEASE_RETRY_PREDECESSOR_NOT_AUTHORIZED":
+        return {
+            "error_category": "RELEASE_RETRY_NOT_AUTHORIZED",
+            "error_summary": "Release retry was withheld because its closed predecessor does not prove the exact same tag, source, failed workflow, no artifact, and no release/draft state.",
+        }
     if error_code == "DUPLICATE_IDEMPOTENCY_KEY":
         return {
             "error_category": "DUPLICATE_IDEMPOTENCY_KEY",
@@ -429,7 +434,12 @@ def write_outputs(result: dict) -> None:
             f"- Request claim: acquired ({result['request_claim']['ref']})",
         ]
         if result.get("idempotency_claim"):
-            lines.append(f"- Idempotency claim: acquired ({result['idempotency_claim']['ref']})")
+            if result["idempotency_claim"].get("reused_authorized_retry"):
+                lines.append(
+                    f"- Idempotency claim: reused from verified predecessor issue #{result['idempotency_claim'].get('predecessor_issue_number')} ({result['idempotency_claim']['ref']})"
+                )
+            else:
+                lines.append(f"- Idempotency claim: acquired ({result['idempotency_claim']['ref']})")
         else:
             lines.append("- Idempotency claim: not applicable")
         lines.append("- Claims are durable tombstones; no automatic release or retry is performed.")
