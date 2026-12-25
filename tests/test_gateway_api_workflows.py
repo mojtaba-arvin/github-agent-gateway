@@ -472,9 +472,9 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         result_step=self.apply.split("Publish the sanitized result",1)[1].split("Close a terminal result",1)[0]
         self.assertIn("Gateway App: {app_slug}[bot]",result_step)
         self.assertIn('JSON result:\\n" + rendered',result_step)
-        self.assertNotIn('"\\`\\`\\`json\\n" + rendered',result_step)
+        self.assertNotIn('"\\\json\\n" + rendered',result_step)
         self.assertIn("+'JSON result:\\n'+rendered+'\\n\\n'+marker",self.apply)
-        self.assertNotIn("+'JSON result:\\n\\`\\`\\`json\\n'+rendered",self.apply)
+        self.assertNotIn("+'JSON result:\\n\\\json\\n'+rendered",self.apply)
         self.assertIn('re.fullmatch(r"[A-Za-z0-9-]+",app_slug)',result_step)
         self.assertNotIn("GATEWAY_APP_PRIVATE_KEY",result_step)
         self.assertNotIn("GH_APP_TOKEN",result_step)
