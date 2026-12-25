@@ -133,7 +133,11 @@ def run(token: str, repository: str, now: int | None = None) -> dict[str, Any]:
         if type(number) is not int or number <= 0:
             raise ValueError("Gateway request search returned an invalid Issue number")
         scanned += 1
-        comments = _comments(token, owner, name, number)
+        try:
+            comments = _comments(token, owner, name, number)
+        except (ValueError, queue.QueueAPIError):
+            skipped["comment_inventory_unavailable"] = skipped.get("comment_inventory_unavailable", 0) + 1
+            continue
         eligible, reason = should_recover_issue(issue, comments, now)
         if not eligible:
             skipped[reason] = skipped.get(reason, 0) + 1
