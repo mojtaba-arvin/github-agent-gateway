@@ -97,7 +97,7 @@ class ReleaseRetryPredecessorTests(unittest.TestCase):
                 "id": 8057990000,
                 "user": {"login": "github-actions[bot]"},
                 "created_at": "2026-12-25T06:10:00Z",
-                "body": "gateway-reconciliation:v1\\n" + json.dumps(self.receipt),
+                "body": "gateway-reconciliation:v1\n" + json.dumps(self.receipt),
             }]
         return verify_release_retry_predecessor(
             issue or self.issue,
