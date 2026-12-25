@@ -307,8 +307,10 @@ class FakeClient:
         if path.endswith("/git/ref/heads/main"):
             self.default_branch_reads+=1
             if self.default_branch_moved and self.default_branch_reads>1:
-                return {"object":{"sha":"c"*40}}
-            return {"object":{"sha":SHA}}
+                return {"object":{"type":"commit","sha":"c"*40}}
+            return {"object":{"type":"commit","sha":SHA}}
+        if path.endswith("/git/ref/tags/v0.1.0"):
+            return {"object":{"type":"commit","sha":SHA}}
         if path.endswith("/git/trees/"+SHA+"?recursive=1"):
             return {"truncated":False,"tree":[{"path":".github/workflows/ci.yml","type":"blob","sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}]}
         if path.endswith("/git/blobs/"+"b"*40):
@@ -1143,11 +1145,13 @@ class P0WorkflowExecutionTests(unittest.TestCase):
         client = FakeClient()
         with patch("gateway.api_executor.GitHubClient", return_value=client), patch("gateway.api_executor.time.sleep"):
             result = execute(request("workflow.dispatch", {
-                "workflow": "ci.yml", "ref": SHA, "inputs": {},
+                "workflow": "ci.yml", "ref": "main", "inputs": {},
                 "request_id_input": "gateway_request_id"}), "app-token")
         self.assertEqual(result["status"], "dispatched")
         self.assertEqual(result["data"]["run_id"], 123)
         self.assertEqual(result["data"]["correlation_source"], "workflow_dispatch_response")
+        self.assertTrue(any(path.endswith("/git/ref/heads/main") for path in client.get_calls))
+        self.assertFalse(any("/commits/main" in path for path in client.get_calls))
         run_reads = [path for path in client.get_calls if "/runs?event=workflow_dispatch" in path]
         self.assertEqual(len(run_reads), 1)
         self.assertIn("per_page=20", run_reads[0])
@@ -1159,6 +1163,8 @@ class P0WorkflowExecutionTests(unittest.TestCase):
     def test_tag_dispatch_validates_default_branch_workflow_and_correlates_tag_ref(self):
         class TagDispatch(FakeClient):
             def get(self, path):
+                if path.endswith("/git/ref/heads/v0.1.0"):
+                    raise GitHubAPIError(404, "not found")
                 response = super().get(path)
                 if path.endswith("/actions/runs/123"):
                     response["head_branch"] = "v0.1.0"
@@ -1173,6 +1179,8 @@ class P0WorkflowExecutionTests(unittest.TestCase):
         self.assertEqual(result["status"], "dispatched")
         self.assertEqual(result["data"]["target_ref"], "v0.1.0")
         self.assertEqual(result["data"]["head_sha"], SHA)
+        self.assertTrue(any(path.endswith("/git/ref/tags/v0.1.0") for path in client.get_calls))
+        self.assertFalse(any("/commits/v0.1.0" in path for path in client.get_calls))
         self.assertTrue(any(
             path.endswith("/contents/.github/workflows/ci.yml?ref=main")
             for path in client.get_calls
