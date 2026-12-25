@@ -108,6 +108,46 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Resolve the exact target repository for targeted reconciliation
+        id: reconcile-target
+        if: inputs.gateway_reconcile_issue_number != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          ISSUE_NUMBER: ${{ inputs.gateway_reconcile_issue_number }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, os, re, subprocess
+          repository = os.environ["GITHUB_REPOSITORY"]
+          issue_number = os.environ["ISSUE_NUMBER"]
+          issue = json.loads(subprocess.check_output(
+              ["gh", "api", f"repos/{repository}/issues/{issue_number}"], text=True
+          ))
+          body = issue.get("body", "")
+          lines = body.splitlines()
+          if not lines or lines[0] != "gateway-request:v1":
+              raise SystemExit("source Issue is not a canonical Gateway request")
+          payload = json.loads("\n".join(lines[1:]))
+          target = payload.get("target", {}).get("repository", "")
+          if not isinstance(target, str) or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", target):
+              raise SystemExit("immutable target repository is invalid")
+          owner, name = target.split("/", 1)
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write(f"owner={owner}\nrepository_name={name}\nrepository={target}\n")
+          PY
+      - name: Mint least-privilege target read token for reconciliation
+        id: reconcile-target-token
+        if: inputs.gateway_reconcile_issue_number != ''
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.GATEWAY_APP_ID }}
+          private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
+          owner: ${{ steps.reconcile-target.outputs.owner }}
+          repositories: ${{ steps.reconcile-target.outputs.repository_name }}
+          permission-metadata: read
+          permission-contents: read
+          permission-actions: read
       - name: Reconcile dispatching records without occupying stale-run recovery
         env:
           GH_TOKEN: ${{ github.token }}
@@ -117,6 +157,8 @@ jobs:
           QUEUE_SCAN_MODE: ${{ inputs.gateway_reconcile_issue_number != '' && 'targeted_reconcile' || 'recovery_only' }}
           GATEWAY_RECONCILE_ISSUE_NUMBER: ${{ inputs.gateway_reconcile_issue_number }}
           GATEWAY_RECOVERY_REQUEST_ID: ${{ inputs.gateway_recovery_request_id }}
+          GATEWAY_TARGET_READ_TOKEN: ${{ steps.reconcile-target-token.outputs.token }}
+          GATEWAY_TARGET_READ_REPOSITORIES: ${{ steps.reconcile-target.outputs.repository }}
         run: python scripts/process_gateway_queue.py
       - name: Upload sanitized recovery API usage evidence
         if: always() && hashFiles('gateway-recovery-api-usage.json') != ''
