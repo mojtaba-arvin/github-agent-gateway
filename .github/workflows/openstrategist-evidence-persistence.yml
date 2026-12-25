@@ -1,0 +1,260 @@
+name: OpenStrategist exact bundle persistence
+
+run-name: OpenStrategist exact bundle persistence / ${{ inputs.gateway_request_id }} / source-run-${{ inputs.source_artifact_run_id }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      gateway_request_id:
+        description: Correlation ID supplied by the central Gateway
+        required: true
+        type: string
+      gateway_source_issue_number:
+        description: Original Gateway request Issue number
+        required: true
+        type: number
+      gateway_requester_id:
+        description: Trusted Gateway requester's GitHub user ID
+        required: true
+        type: string
+      gateway_requester_login:
+        description: Trusted Gateway requester's GitHub login
+        required: true
+        type: string
+      source_artifact_run_id:
+        description: Successful OpenStrategist evidence-ingestion run in this Gateway repository
+        required: true
+        type: string
+      source_artifact_attempt:
+        description: Exact source workflow run attempt
+        required: true
+        default: "1"
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: openstrategist-public-evidence-persistence
+  cancel-in-progress: false
+
+jobs:
+  persist:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Mint exact-destination Gateway read token
+        id: destination-read-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.GATEWAY_APP_ID }}
+          private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
+          owner: mojtaba-arvin
+          repositories: openstrategist
+          permission-contents: read
+
+      - name: Check out OpenStrategist destination
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: mojtaba-arvin/openstrategist
+          ref: main
+          path: openstrategist-destination
+          token: ${{ steps.destination-read-token.outputs.token }}
+          persist-credentials: false
+
+      - name: Validate Gateway identity and exact source artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_ACTOR: ${{ github.actor }}
+          GATEWAY_REQUEST_ID: ${{ inputs.gateway_request_id }}
+          GATEWAY_SOURCE_ISSUE_NUMBER: ${{ inputs.gateway_source_issue_number }}
+          GATEWAY_REQUESTER_ID: ${{ inputs.gateway_requester_id }}
+          GATEWAY_REQUESTER_LOGIN: ${{ inputs.gateway_requester_login }}
+          SOURCE_ARTIFACT_RUN_ID: ${{ inputs.source_artifact_run_id }}
+          SOURCE_ARTIFACT_ATTEMPT: ${{ inputs.source_artifact_attempt }}
+          DESTINATION_DIR: ${{ github.workspace }}/openstrategist-destination
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_ACTOR" != "mojtaba-repository-automation[bot]" ]; then
+            echo "Persistence must be dispatched by the trusted Gateway App." >&2
+            exit 1
+          fi
+          if ! [[ "$SOURCE_ARTIFACT_RUN_ID" =~ ^[1-9][0-9]{0,19}$ ]]; then
+            echo "source_artifact_run_id must be a positive integer." >&2
+            exit 1
+          fi
+          if ! [[ "$SOURCE_ARTIFACT_ATTEMPT" =~ ^[1-9][0-9]{0,3}$ ]]; then
+            echo "source_artifact_attempt must be a positive integer." >&2
+            exit 1
+          fi
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          destination = Path(os.environ["DESTINATION_DIR"])
+          mapping = json.loads((destination / "data/projects/collector-map.json").read_text(encoding="utf-8"))
+          owner = mapping.get("owner", {})
+          try:
+              requester_id = int(os.environ["GATEWAY_REQUESTER_ID"])
+              source_issue_number = int(os.environ["GATEWAY_SOURCE_ISSUE_NUMBER"])
+              owner_id = int(owner.get("github_user_id", 0))
+              source_run_id = int(os.environ["SOURCE_ARTIFACT_RUN_ID"])
+              source_attempt = int(os.environ["SOURCE_ARTIFACT_ATTEMPT"])
+          except (TypeError, ValueError) as exc:
+              raise SystemExit("Gateway identity and artifact inputs must be valid integers") from exc
+          if source_issue_number <= 0 or not os.environ.get("GATEWAY_REQUEST_ID", "").strip():
+              raise SystemExit("a Gateway request ID and source Issue number are required")
+          if requester_id != owner_id or os.environ.get("GATEWAY_REQUESTER_LOGIN") != owner.get("login"):
+              raise SystemExit("the Gateway requester does not match the reviewed OpenStrategist owner")
+          if source_run_id == int(os.environ.get("GITHUB_RUN_ID", "0")):
+              raise SystemExit("the current persistence run cannot be its own source artifact")
+          print(f"Gateway identity accepted for owner {owner['login']} ({owner_id}); source run {source_run_id}, attempt {source_attempt}.")
+          PY
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_ARTIFACT_RUN_ID" > "$RUNNER_TEMP/source-run.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_ARTIFACT_RUN_ID/artifacts" > "$RUNNER_TEMP/source-artifacts.json"
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          run = json.loads(Path(os.environ["RUNNER_TEMP"] + "/source-run.json").read_text(encoding="utf-8"))
+          artifacts = json.loads(Path(os.environ["RUNNER_TEMP"] + "/source-artifacts.json").read_text(encoding="utf-8"))
+          expected_id = int(os.environ["SOURCE_ARTIFACT_RUN_ID"])
+          expected_attempt = int(os.environ["SOURCE_ARTIFACT_ATTEMPT"])
+          expected_name = f"openstrategist-public-evidence-{expected_id}-{expected_attempt}"
+          if run.get("id") != expected_id or run.get("path") != ".github/workflows/openstrategist-evidence-ingestion.yml":
+              raise SystemExit("source run is not the exact Gateway evidence-ingestion workflow")
+          if run.get("event") != "workflow_dispatch" or run.get("status") != "completed" or run.get("conclusion") != "success":
+              raise SystemExit("source run must be a successfully completed Gateway workflow_dispatch")
+          if run.get("head_branch") != "main" or run.get("head_repository", {}).get("full_name") != os.environ["GITHUB_REPOSITORY"]:
+              raise SystemExit("source run must originate from this Gateway repository's main branch")
+          if run.get("run_attempt") != expected_attempt or run.get("actor", {}).get("login") != "mojtaba-repository-automation[bot]":
+              raise SystemExit("source run attempt or trusted Gateway actor does not match")
+          matches = [item for item in artifacts.get("artifacts", []) if item.get("name") == expected_name]
+          if len(matches) != 1 or matches[0].get("expired") is not False or matches[0].get("size_in_bytes", 0) <= 0:
+              raise SystemExit("the exact source diagnostic artifact is missing, expired, or ambiguous")
+          print(f"Validated source run {expected_id} and exact artifact {expected_name}.")
+          PY
+
+      - name: Download exact prior Gateway evidence artifact
+        uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16
+        with:
+          name: openstrategist-public-evidence-${{ inputs.source_artifact_run_id }}-${{ inputs.source_artifact_attempt }}
+          path: ${{ runner.temp }}/openstrategist-source-artifact
+          run-id: ${{ inputs.source_artifact_run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Revalidate and persist exact Evidence Bundle bytes
+        id: persist
+        working-directory: openstrategist-destination
+        env:
+          BUNDLE_DIR: ${{ runner.temp }}/openstrategist-source-artifact/openstrategist-ingestion/bundles
+          FLAT_BUNDLE_DIR: ${{ runner.temp }}/openstrategist-flat-bundles
+        run: |
+          set -euo pipefail
+          python -m pip install --disable-pip-version-check jsonschema==4.23.0
+          mkdir -p "$FLAT_BUNDLE_DIR"
+          while IFS= read -r -d '' source_file; do
+            target_file="$FLAT_BUNDLE_DIR/$(basename "$source_file")"
+            if [ -e "$target_file" ]; then
+              cmp -s "$source_file" "$target_file" || {
+                echo "duplicate bundle filename contains conflicting exact bytes" >&2
+                exit 1
+              }
+            else
+              cp -- "$source_file" "$target_file"
+            fi
+          done < <(find "$BUNDLE_DIR" -type f -name '*.json' -print0)
+          if ! find "$FLAT_BUNDLE_DIR" -maxdepth 1 -type f -name '*.json' -print -quit | grep -q .; then
+            echo "source artifact contains no exact Evidence Bundles" >&2
+            exit 1
+          fi
+          shopt -s nullglob
+          bundles=( "$FLAT_BUNDLE_DIR"/*.json )
+          if (( ${#bundles[@]} == 0 )); then
+            echo "no exact Evidence Bundles remain after flattening the source artifact" >&2
+            exit 1
+          fi
+          python3 -m scripts.evidence_contract "${bundles[@]}"
+          python3 -m scripts.audit_evidence_bundle "${bundles[@]}"
+          python scripts/persist_evidence_bundles.py \
+            --input-dir "$FLAT_BUNDLE_DIR" \
+            --output-root data/ingestion/github \
+            > "$RUNNER_TEMP/persisted-bundles.json"
+          cat "$RUNNER_TEMP/persisted-bundles.json" >> "$GITHUB_STEP_SUMMARY"
+          echo "report=$RUNNER_TEMP/persisted-bundles.json" >> "$GITHUB_OUTPUT"
+
+      - name: Stage newly persisted canonical bundles
+        id: stage
+        working-directory: openstrategist-destination
+        run: |
+          set -euo pipefail
+          git add data/ingestion/github
+          if git diff --cached --quiet; then
+            echo "has_changes=false" >> "$GITHUB_OUTPUT"
+            echo "All exact bundle bytes are already present; idempotent replay created no branch or PR." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "has_changes=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Mint exact-destination Gateway write token
+        id: destination-write-token
+        if: steps.stage.outputs.has_changes == 'true'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.GATEWAY_APP_ID }}
+          private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
+          owner: mojtaba-arvin
+          repositories: openstrategist
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Open normal pull request for newly persisted bundles
+        if: steps.stage.outputs.has_changes == 'true'
+        working-directory: openstrategist-destination
+        env:
+          TARGET_WRITE_TOKEN: ${{ steps.destination-write-token.outputs.token }}
+          GH_TOKEN: ${{ steps.destination-write-token.outputs.token }}
+          SOURCE_ARTIFACT_RUN_ID: ${{ inputs.source_artifact_run_id }}
+          SOURCE_ARTIFACT_ATTEMPT: ${{ inputs.source_artifact_attempt }}
+        run: |
+          set -euo pipefail
+          branch="feat/issue-312-source-bundles-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          git config user.name "mojtaba-repository-automation[bot]"
+          git config user.email "6056661+mojtaba-repository-automation[bot]@users.noreply.github.com"
+          git checkout -b "$branch"
+          git commit -m "feat(evidence): persist gateway evidence bundles"
+          git remote set-url origin "https://x-access-token:${TARGET_WRITE_TOKEN}@github.com/mojtaba-arvin/openstrategist.git"
+          git push origin "$branch"
+          cat > "$RUNNER_TEMP/persist-pr-body.md" <<EOF
+          ## Summary
+
+          Persist the exact content-addressed Evidence Bundle bytes from Gateway ingestion run #${SOURCE_ARTIFACT_RUN_ID} (attempt ${SOURCE_ARTIFACT_ATTEMPT}) using the existing OpenStrategist persistence validator.
+
+          - Exact source bytes are preserved; no JSON reserialization.
+          - Every bundle passes the Evidence Bundle contract, canonical digest, and privacy validation.
+          - Only new canonical files are added; identical existing bytes are idempotent.
+          - No source repository is written and no raw issue/PR text is persisted.
+
+          Refs #312.
+          EOF
+          gh pr create \
+            --repo mojtaba-arvin/openstrategist \
+            --base main \
+            --head "$branch" \
+            --title "feat(evidence): persist gateway collector bundles" \
+            --body-file "$RUNNER_TEMP/persist-pr-body.md"
+          gh pr merge "$branch" \
+            --repo mojtaba-arvin/openstrategist \
+            --auto \
+            --squash

@@ -35,10 +35,66 @@ concurrency:
 jobs:
   ingest:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     permissions:
       contents: read
     steps:
+      - name: Mint exact Gateway actions-read token for hourly budget guard
+        id: actions-read-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.GATEWAY_APP_ID }}
+          private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
+          owner: mojtaba-arvin
+          repositories: github-agent-gateway
+          permission-actions: read
+
+      - name: Enforce the owner-portfolio hourly API budget
+        env:
+          GH_TOKEN: ${{ steps.actions-read-token.outputs.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          CURRENT_RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json
+          import os
+          import time
+          from datetime import datetime, timezone
+          from urllib.request import Request, urlopen
+
+          repository = os.environ["GITHUB_REPOSITORY"]
+          url = f"https://api.github.com/repos/{repository}/actions/workflows/openstrategist-evidence-ingestion.yml/runs?per_page=50&event=workflow_dispatch"
+          request = Request(url, headers={
+              "Accept": "application/vnd.github+json",
+              "Authorization": "Bearer " + os.environ["GH_TOKEN"],
+              "X-GitHub-Api-Version": "2022-11-28",
+              "User-Agent": "openstrategist-hourly-collection-budget",
+          })
+          with urlopen(request, timeout=20) as response:
+              payload = json.load(response)
+          current_id = int(os.environ["CURRENT_RUN_ID"])
+          previous = [
+              item for item in payload.get("workflow_runs", [])
+              if item.get("id") != current_id and item.get("run_started_at")
+          ]
+          if previous:
+              latest = max(previous, key=lambda item: item["run_started_at"])
+              started = datetime.fromisoformat(latest["run_started_at"].replace("Z", "+00:00"))
+              next_allowed = started.timestamp() + 3600
+              delay = max(0, int(next_allowed - datetime.now(timezone.utc).timestamp()))
+              if delay:
+                  resume = datetime.fromtimestamp(next_allowed, timezone.utc).isoformat()
+                  print(f"Previous exact-source batch {latest['id']} started at {latest['run_started_at']}; waiting until {resume} to preserve the 120-request hourly budget.")
+                  with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+                      summary.write(f"Hourly API budget guard: waiting until {resume} after previous run {latest['id']}.\n")
+                  time.sleep(delay)
+              else:
+                  print("Hourly API budget guard: previous run is outside the 60-minute window.")
+          else:
+              print("Hourly API budget guard: no prior workflow_dispatch collection run found.")
+          PY
+
       - name: Check out protected Gateway orchestration
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
