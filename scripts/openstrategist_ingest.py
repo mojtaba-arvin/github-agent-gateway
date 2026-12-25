@@ -435,6 +435,7 @@ def allowlisted_repository_ids(collector_root: Path, destination_root: Path | No
 def _main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--collector-root", required=True, type=Path)
+    parser.add_argument("--destination-root", type=Path, help="Current OpenStrategist checkout containing the owner manifest and autonomy policy")
     parser.add_argument("--output-dir", required=True, type=Path)
     parser.add_argument("--summary-json", required=True, type=Path)
     parser.add_argument("--summary-markdown", required=True, type=Path)
@@ -464,11 +465,11 @@ def _main() -> int:
         exact_workflow_run_ids = parse_exact_ids(
             args.exact_workflow_run_ids, field="--exact-workflow-run-ids"
         )
-        allowed_repository_ids = allowlisted_repository_ids(args.collector_root)
+        allowed_repository_ids = allowlisted_repository_ids(args.collector_root, args.destination_root)
         if not exact_repository_ids:
             raise ValueError("exact source repository IDs are required; batch discovery is disabled")
-        if set(exact_repository_ids) != allowed_repository_ids:
-            raise ValueError("requested source repository IDs must exactly match the reviewed collector map")
+        if not set(exact_repository_ids).issubset(allowed_repository_ids):
+            raise ValueError("requested source repository IDs must be a subset of the reviewed project map and owner-policy allowlist")
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
 
@@ -521,12 +522,15 @@ def _main() -> int:
         )
         return 0 if summary["failed"] == 0 else 2
 
+    requested_ids = set(exact_repository_ids)
     selected = [
         repository for repository in repositories
-        if repository["repository_id"] in set(exact_repository_ids)
+        if repository["repository_id"] in requested_ids
     ]
-    if len(selected) != len(exact_repository_ids):
-        print("ERROR: one or more exact allowlisted repositories are not currently public and active in the Gateway App installation.", file=sys.stderr)
+    selected_ids = {repository["repository_id"] for repository in selected}
+    missing_live_ids = requested_ids - selected_ids
+    if (exact_object_numbers or exact_workflow_run_ids) and missing_live_ids:
+        print("ERROR: exact-object collection requires every requested repository to be currently eligible in the Gateway App inventory.", file=sys.stderr)
         return 2
     selected.sort(key=lambda item: (item["repository_id"], item["full_name"].lower()))
     args.output_dir.mkdir(parents=True, exist_ok=True)
@@ -536,6 +540,20 @@ def _main() -> int:
 
     results: list[dict[str, Any]] = []
     evidence_count = 0
+    for repository_id in sorted(missing_live_ids):
+        existing_candidate = (
+            args.existing_candidates_dir / f"{repository_id}.json"
+            if args.existing_candidates_dir else None
+        )
+        if existing_candidate is None or not existing_candidate.is_file():
+            results.append({
+                "repository_id": repository_id,
+                "full_name": "unavailable",
+                "status": "skipped",
+                "evidence_count": 0,
+                "coverage_gaps": 1,
+                "failure_code": "source_not_currently_eligible",
+            })
     for repository in selected:
         repository_id = repository["repository_id"]
         full_name = repository["full_name"]
@@ -659,9 +677,11 @@ def _main() -> int:
         "run_id": str(args.run_id),
         "run_attempt": str(args.run_attempt),
         "discovered": len(repositories),
+        "requested": len(exact_repository_ids),
         "selected": len(selected),
         "succeeded": sum(item["status"] == "collected" for item in results),
-        "failed": sum(item["status"] != "collected" for item in results),
+        "failed": sum(item["status"] in ("failed", "unavailable") for item in results),
+        "skipped": sum(item["status"] == "skipped" for item in results),
         "evidence_count": evidence_count,
         "results": results,
         "destination_repository": DESTINATION_REPOSITORY,
