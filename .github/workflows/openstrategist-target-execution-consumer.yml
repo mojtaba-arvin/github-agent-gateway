@@ -210,6 +210,19 @@ jobs:
               path.write_text(json.dumps(result,indent=2,sort_keys=True)+"\n",encoding="utf-8")
           PY
 
+      - name: Record failure before inspection
+        if: failure() && hashFiles('target-execution-result.json') == ''
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          Path("target-execution-result.json").write_text(json.dumps({
+              "status": "failed",
+              "reason": "workflow_failed_before_plan_inspection",
+              "target_repo_write_performed": False
+          },indent=2,sort_keys=True)+"\n",encoding="utf-8")
+          PY
+
       - name: Upload execution result
         if: always() && hashFiles('target-execution-result.json') != ''
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
