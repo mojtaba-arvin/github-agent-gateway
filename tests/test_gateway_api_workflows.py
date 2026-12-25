@@ -171,14 +171,14 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
 
     def test_preview_passes_reauthenticated_actor_login_to_gh023_validation(self):
         validate = self.preview.split("Validate the request contract and trusted actor",1)[1].split("Redact a private or unverified request",1)[0]
-        self.assertIn("ACTOR_LOGIN: ${{ github.event.issue.user.login }}", validate)
+        self.assertIn("ACTOR_LOGIN: ${{ steps.extract-request.outputs.actor_login }}", validate)
         self.assertIn('--actor-login "$ACTOR_LOGIN"', validate)
         cli = (ROOT / "gateway/api_cli.py").read_text(encoding="utf-8")
         self.assertIn('values["actor_login"] = args.actor_login', cli)
 
     def test_contract_validation_and_duplicate_admission_precede_app_token_minting(self):
         preview_order = (
-            "Extract the request without logging its contents",
+            "Extract and authenticate the exact source Issue without logging its contents",
             "Validate envelope, schema, and operation parameters",
             "Enforce visibility boundary before validation or dispatch",
             "Validate the request contract and trusted actor",
