@@ -183,7 +183,7 @@ Capability status is deliberately evidence-based. The catalog distinguishes live
 
 Evidence collected against the upstream maintainer's App or a particular consumer does not automatically qualify a new fork. Each operator must verify their own App, installation, trusted actor policy, Actions configuration, and target access by completing the [first safe request](docs/operator/fork-setup.md#7-run-a-first-safe-request).
 
-In particular, GH-018 Organization Projects v2 requires an Organization installation with the appropriate Organization Projects permission and still has live acceptance pending. GH-021 Bootstrap repository adoption has code and a defined contract, but live App-backed Preview/Apply acceptance remains pending. Consult the [capability catalog](docs/product/capabilities.md) for the current status rather than assuming availability.
+In particular, GH-018 Organization Projects v2 requires an Organization installation with the appropriate Organization Projects permission and still has live acceptance pending. GH-021 Bootstrap repository adoption has code and a defined contract, but live App-backed Preview/Apply acceptance remains pending. Consult the [capability catalog](docs/product/capabilities.md) for the current status rather than assuming availability. The specialized [OpenStrategist Gate 1 target-execution consumer](docs/architecture/openstrategist-target-execution-v1.2.md) is a separate owner-delegated v1.2 path; it is not a generic Gateway capability and remains bounded to the registered cohort and two explicit target actions.
 
 ## Maintainer-only Personal Projects workflow
 
@@ -191,7 +191,7 @@ The separate personal-account Projects v2 provisioner is a maintainer-only excep
 
 ## Development
 
-Python 3.12+; the core and tests use the Python standard library. Catalog changes should include tests for request validation, permission requirements, execution behavior, and relevant failure or replay cases.
+Python 3.12+. The core Gateway uses the Python standard library; the OpenStrategist Gate 1 execution consumer uses the pinned JSON Schema validation dependency in `requirements-target-execution.txt`. Catalog and consumer changes should include tests for request validation, permission requirements, execution behavior, and relevant failure or replay cases.
 
 ```bash
 python3 -m unittest discover -s tests -v
