@@ -62,7 +62,9 @@ class OpenStrategistDiscoveryWorkflowTests(unittest.TestCase):
 
     def test_ingestion_serializes_batches_to_respect_hourly_api_budget(self):
         workflow = INGESTION_WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn("permissions:\n  actions: read\n  contents: read", workflow)
+        self.assertIn("permissions:\n  contents: read", workflow)
+        self.assertIn("permission-actions: read", workflow)
+        self.assertIn("steps.actions-read-token.outputs.token", workflow)
         self.assertIn("Enforce the owner-portfolio hourly API budget", workflow)
         self.assertIn("actions/workflows/openstrategist-evidence-ingestion.yml/runs?per_page=50&event=workflow_dispatch", workflow)
         self.assertIn("time.sleep(delay)", workflow)
