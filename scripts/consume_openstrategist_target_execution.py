@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import fnmatch
 import hashlib
 import json
@@ -552,12 +553,49 @@ def delete_merged_branch(full_name: str, branch: str, token: str, cwd: Path) -> 
     raise ConsumerError("target_branch_delete_readback_failed")
 
 
+def verify_linked_issue_and_branch_policy(plan: dict[str, Any], branch: str,
+                                         token: str, cwd: Path,
+                                         allow_closed: bool) -> None:
+    target = plan["target_repository"]
+    payload = plan["target_action"]
+    linked = payload["linked_issue"]
+    issue = gh_api(f"repos/{target['full_name']}/issues/{linked['number']}", token, cwd)
+    need(issue.get("id") == linked["id"] and issue.get("title") == linked["expected_title"],
+         "linked_target_issue_identity_mismatch")
+    need(not issue.get("pull_request"), "linked_target_issue_is_pull_request")
+    labels = {item.get("name") for item in issue.get("labels", [])}
+    need(set(linked["expected_labels"]) <= labels, "linked_target_issue_labels_mismatch")
+    need(plan["project_id"] in (issue.get("body") or "")
+         and linked["project_marker"] in (issue.get("body") or ""),
+         "linked_target_issue_project_binding_missing")
+    need(issue.get("state") == "closed" if allow_closed else issue.get("state") == "open",
+         "linked_target_issue_state_mismatch")
+
+    policy_ref = payload["branch_policy_ref"]
+    policy = gh_api(f"repos/{target['full_name']}/contents/{quote(policy_ref, safe='/')}?ref={plan['base_sha']}",
+                    token, cwd)
+    raw = base64.b64decode(policy.get("content", ""))
+    need(sha256_bytes(raw) == payload["branch_policy_sha256"], "target_branch_policy_digest_mismatch")
+    policy_text = raw.decode("utf-8")
+    fence = chr(96) * 3
+    match = re.search(r"(?is)(?:branch names|branch naming).{0,800}?" + re.escape(fence) + r"regex\s*(.*?)" + re.escape(fence), policy_text)
+    if not match:
+        match = re.search(re.escape(fence) + r"regex\s*(.*?)" + re.escape(fence), policy_text, re.S)
+    need(match is not None, "target_branch_policy_regex_missing")
+    pattern = match.group(1).strip()
+    try:
+        valid = re.fullmatch(pattern, branch) is not None
+    except re.error as exc:
+        raise ConsumerError("target_branch_policy_regex_invalid") from exc
+    need(valid, "target_branch_name_violates_repository_policy")
+
+
 def execute_pull_request(plan: dict[str, Any], token: str, cwd: Path, write_state: dict[str, bool]) -> dict[str, Any]:
     target = plan["target_repository"]
     full_name = target["full_name"]
     required = verify_branch_protection(full_name, target["default_branch"], token, cwd)
-    suffix = plan["execution_id"].split(":")[-1][:12]
-    branch = f"gate1/{plan['project_id']}-{suffix}"
+    linked = plan["target_action"]["linked_issue"]
+    branch = f"{plan['target_action']['branch_type']}/issue-{linked['number']}-{plan['target_action']['branch_slug']}"
     marker = f"<!-- openstrategist-execution-id: {plan['execution_id']} -->"
     owner = full_name.split("/", 1)[0]
     existing = gh_api(f"repos/{full_name}/pulls?state=all&head={owner}:{quote(branch, safe='')}&per_page=20",
@@ -569,11 +607,14 @@ def execute_pull_request(plan: dict[str, Any], token: str, cwd: Path, write_stat
         pr = gh_api(f"repos/{full_name}/pulls/{matches[0]['number']}", token, cwd)
         need(pr.get("state") == "open" or pr.get("merged") is True,
              "target_execution_pr_closed_unmerged")
+        verify_linked_issue_and_branch_policy(plan, branch, token, cwd, allow_closed=pr.get("merged") is True)
         head_sha = pr.get("head", {}).get("sha")
     else:
+        verify_linked_issue_and_branch_policy(plan, branch, token, cwd, allow_closed=False)
         branch_ref = f"repos/{full_name}/git/ref/heads/{quote(branch, safe='')}"
         try:
             gh_api(branch_ref, token, cwd)
+            write_state["performed"] = True
             raise ConsumerError("target_execution_branch_exists_without_matching_pr")
         except ConsumerError as exc:
             if str(exc) != "command_failed:gh:1":
@@ -593,6 +634,7 @@ def execute_pull_request(plan: dict[str, Any], token: str, cwd: Path, write_stat
                body={"ref": f"refs/heads/{branch}", "sha": commit["sha"]})
         write_state["performed"] = True
         body = (plan["target_action"]["body"] + "\n\n"
+                f"Closes #{linked['number']}\n"
                 f"Project: {plan['project_id']}\nDecision: {plan['decision_record_ref']}\n"
                 f"Measurement contract: {plan['measurement_contract_ref']}\n"
                 f"Evidence ledger digest: {plan['evidence_ledger_digest']}\n"
