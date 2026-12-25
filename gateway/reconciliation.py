@@ -503,10 +503,23 @@ def _diagnose_release_workflow_published(
         or not isinstance(workflow_path, str) or not workflow_path.startswith(".github/workflows/")
         or not isinstance(artifact_name, str) or not artifact_name
         or not isinstance(expected_body, str) or not expected_body.strip()
-        or type(record.get("mutation_count")) is not int or record.get("mutation_count") != 3
-        or not re.fullmatch(r"[0-9a-f]{64}", str(record.get("mutation_evidence_sha256") or ""))
     ):
-        return _unresolved(ReasonCode.SEMANTIC_READBACK_UNVERIFIED.value, "Release request or mutation journal lacks exact immutable identity.")
+        return _unresolved(ReasonCode.SEMANTIC_READBACK_UNVERIFIED.value, "Release request lacks exact immutable identity.")
+    mutation_count = len(evidence)
+    stored_mutation_count = record.get("mutation_count")
+    if stored_mutation_count is not None and (
+        type(stored_mutation_count) is not int or stored_mutation_count != mutation_count
+    ):
+        return _unresolved(ReasonCode.SEMANTIC_READBACK_UNVERIFIED.value, "Stored mutation count does not match the terminal mutation journal.")
+    if mutation_count != 3:
+        return _unresolved(ReasonCode.SEMANTIC_READBACK_UNVERIFIED.value, "Release mutation journal is not the exact three-write tag, ref, and dispatch sequence.")
+    mutation_evidence_sha256 = mutation_evidence_digest(evidence)
+    stored_mutation_digest = str(record.get("mutation_evidence_sha256") or "")
+    if stored_mutation_digest and (
+        not re.fullmatch(r"[0-9a-f]{64}", stored_mutation_digest)
+        or stored_mutation_digest != mutation_evidence_sha256
+    ):
+        return _unresolved(ReasonCode.SEMANTIC_READBACK_UNVERIFIED.value, "Stored mutation evidence digest does not match the terminal mutation journal.")
     try:
         idempotency_key = release_workflow_idempotency_key(repository, params)
     except Exception:
@@ -712,8 +725,8 @@ def _diagnose_release_workflow_published(
             "tag_object_sha": tag_object_sha,
             "tag_target_sha": target_sha,
             "idempotency_key": idempotency_key,
-            "mutation_count": 3,
-            "mutation_evidence_sha256": str(record.get("mutation_evidence_sha256") or ""),
+            "mutation_count": mutation_count,
+            "mutation_evidence_sha256": mutation_evidence_sha256,
         },
         "retry_authorized": False,
     }
