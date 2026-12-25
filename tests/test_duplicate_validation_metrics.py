@@ -109,7 +109,7 @@ class DuplicateValidationMetricsTests(unittest.TestCase):
             step=workflow[start:end]
             self.assertIn('"workflow.dispatch"', step)
             self.assertIn('elif [[ "$OPERATION" == "workflow.dispatch" ]]; then', step)
-            self.assertIn(r'IDEMPOTENCY_QUERY="repo:${GITHUB_REPOSITORY} is:issue in:body \"gateway-request:v1\"', step)
+            self.assertIn(r'IDEMPOTENCY_QUERY="repo:${GITHUB_REPOSITORY} is:issue in:body \"${EXPECTED_REPOSITORY}\" \"${WORKFLOW}\" \"${TARGET_REF}\"', step)
 
     def test_preview_and_queue_admission_have_bounded_concurrency(self):
         root=Path(__file__).resolve().parents[1]
