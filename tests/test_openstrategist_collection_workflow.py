@@ -53,14 +53,14 @@ class OpenStrategistDiscoveryWorkflowTests(unittest.TestCase):
         self.assertIn("mojtaba-repository-automation[bot]", workflow)
         self.assertIn("requested.issubset(allowed)", workflow)
         self.assertIn("allowlisted_repository_ids(destination, destination)", workflow)
-        self.assertIn("exact_source_repository_ids is limited to 25 repositories per run", workflow)
+        self.assertIn("exact_source_repository_ids is limited to 5 repositories per run", workflow)
         self.assertIn("--destination-root", workflow)
         self.assertIn('OPENSTRATEGIST_MAX_PAGES: "1"', workflow)
         self.assertIn('--max-pages-per-endpoint "1"', workflow)
         self.assertIn("source/*/api-usage.json", workflow)
         self.assertIn("retention-days: 7", workflow)
 
-    def test_ingest_script_requires_exact_collector_map_repository_ids(self):
+    def test_ingest_script_requires_owner_policy_allowlist_ids(self):
         script = (ROOT / "scripts/openstrategist_ingest.py").read_text(encoding="utf-8")
         self.assertIn("allowlisted_repository_ids", script)
         self.assertIn("exact source repository IDs are required; batch discovery is disabled", script)
