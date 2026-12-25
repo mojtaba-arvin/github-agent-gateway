@@ -105,5 +105,59 @@ class PendingActionsCollectionTests(unittest.TestCase):
                 )
 
 
+    def test_canonical_issue_branch_without_suffix_is_indexed_and_links_open_pr(self):
+        issue = {
+            "number": 77,
+            "title": "canonical branch task",
+            "body": "",
+            "state": "OPEN",
+            "updatedAt": "2026-12-25T23:00:00Z",
+            "assignees": {"nodes": []},
+            "labels": {"nodes": []},
+        }
+        pull = {
+            "number": 10,
+            "headRefName": "fix/issue-77",
+            "headRefOid": "a" * 40,
+            "updatedAt": "2026-12-25T23:30:00Z",
+            "closingIssuesReferences": {"nodes": []},
+        }
+        ref = {
+            "name": "fix/issue-77",
+            "target": {
+                "oid": "a" * 40,
+                "committedDate": "2026-12-25T23:15:00Z",
+            },
+        }
+        snapshot = pending_actions.build_snapshot(
+            "example/project",
+            {"nameWithOwner": "example/project"},
+            [pull],
+            [issue],
+            [ref],
+            {"branches": True, "issues": True, "pull_requests": True},
+            generated_at="2026-12-26T00:00:00Z",
+        )
+        active = snapshot["active_issues"][0]
+        self.assertEqual(active["branches"][0]["name"], "fix/issue-77")
+        self.assertEqual(active["pull_requests"], [10])
+        self.assertEqual(active["relationship_status"], "matched")
+        self.assertEqual(active["claim_status"], "claimed")
+
+    def test_issue_branch_token_matches_canonical_recovery_legacy_and_claim_refs(self):
+        cases = {
+            "fix/issue-77": "77",
+            "test/issue-77": "77",
+            "fix/issue-77-recovery-1": "77",
+            "fix/issue-77-legacy-slug": "77",
+            "work/issue-77-execution": "77",
+            "fix/issue-770": "770",
+            "fix/issue-77x": None,
+        }
+        for branch, expected in cases.items():
+            with self.subTest(branch=branch):
+                match = pending_actions.ISSUE_BRANCH.search(branch)
+                self.assertEqual(match.group(1) if match else None, expected)
+
 if __name__ == "__main__":
     unittest.main()
