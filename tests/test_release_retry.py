@@ -126,6 +126,25 @@ class ReleaseRetryPredecessorTests(unittest.TestCase):
         with self.assertRaises(ReleaseRetryValidationError):
             self.verify(comments=comments)
 
+
+    def test_one_exact_expired_artifact_is_safe_but_usable_artifact_is_not(self):
+        self.evidence.update({
+            "artifact_count": 1,
+            "expired_artifact_count": 1,
+            "usable_artifact_count": 0,
+        })
+        result = self.verify()
+        self.assertEqual(result["artifact_count"], 1)
+        self.evidence["expired_artifact_count"] = 0
+        self.evidence["usable_artifact_count"] = 1
+        with self.assertRaises(ReleaseRetryValidationError):
+            self.verify()
+
+    def test_cancelled_tag_push_is_an_allowed_terminal_predecessor(self):
+        self.evidence["failed_run_conclusion"] = "cancelled"
+        result = self.verify()
+        self.assertEqual(result["failed_run_id"], 51736176345)
+
     def test_artifact_or_release_blocks_retry(self):
         self.evidence["artifact_count"] = 1
         with self.assertRaises(ReleaseRetryValidationError):
