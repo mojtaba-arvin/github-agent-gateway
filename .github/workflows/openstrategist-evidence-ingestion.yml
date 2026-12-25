@@ -22,7 +22,7 @@ on:
         required: true
         type: string
       exact_source_repository_ids:
-        description: JSON array of repository IDs that exactly matches the reviewed OpenStrategist collector map
+        description: JSON array of up to 5 repository IDs selected from the current owner-policy allowlist and explicit project mappings
         required: true
         type: string
 permissions:
@@ -137,15 +137,17 @@ jobs:
               raise SystemExit("the reviewed collector-map owner ID is invalid")
           if requester_id != owner_id or os.environ.get("GATEWAY_REQUESTER_LOGIN") != owner.get("login"):
               raise SystemExit("the Gateway request actor does not match the reviewed collector-map owner")
-          allowed = {
-              int(repository_id)
-              for project in mapping.get("projects", [])
-              for repository_id in project.get("repository_ids", [])
-          }
           requested = positive_integer_array(os.environ.get("EXACT_SOURCE_REPOSITORY_IDS", ""), "exact_source_repository_ids")
-          if requested != allowed:
-              raise SystemExit("requested repositories must exactly match the reviewed collector map")
-          print(f"Gateway authorization accepted for {len(requested)} exact allowlisted repository ID(s); persistence is disabled.")
+          if len(requested) > 5:
+              raise SystemExit("exact_source_repository_ids is limited to 5 repositories per run by the 120-request hourly budget")
+          from scripts.openstrategist_ingest import allowlisted_repository_ids
+          try:
+              allowed = allowlisted_repository_ids(destination, destination)
+          except (OSError, ValueError) as exc:
+              raise SystemExit(f"the current owner-policy collection scope is invalid: {type(exc).__name__}") from None
+          if not requested.issubset(allowed):
+              raise SystemExit("requested repositories must be a subset of the current owner-policy allowlist and explicit project mappings")
+          print(f"Gateway authorization accepted for {len(requested)} exact source ID(s) within {len(allowed)} policy-authorized IDs; unmapped sources remain provisional and persistence is disabled.")
           PY
 
       - name: Install pinned Gateway App and schema validation dependencies
@@ -170,6 +172,7 @@ jobs:
           set -euo pipefail
           python scripts/openstrategist_ingest.py \
             --collector-root "$GITHUB_WORKSPACE/openstrategist-source" \
+            --destination-root "$GITHUB_WORKSPACE/openstrategist-destination" \
             --existing-candidates-dir "$GITHUB_WORKSPACE/openstrategist-destination/data/source-candidates/github" \
             --existing-checkpoints-dir "$GITHUB_WORKSPACE/openstrategist-destination/data/ingestion/github/checkpoints" \
             --output-dir "$OUTPUT_DIR" \

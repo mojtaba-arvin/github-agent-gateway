@@ -73,18 +73,20 @@ class ExactRepositoryTokenTests(unittest.TestCase):
 class BatchSelectionTests(unittest.TestCase):
     def test_batches_rotate_without_starving_later_repositories(self):
         repositories = [{"repository_id": number} for number in range(1, 61)]
-        first = select_batch(repositories, run_number=1, batch_size=25)
-        second = select_batch(repositories, run_number=2, batch_size=25)
-        third = select_batch(repositories, run_number=3, batch_size=25)
-        self.assertEqual(len(first), 25)
-        self.assertEqual(len(second), 25)
-        self.assertEqual(len(third), 10)
-        self.assertEqual(len({item["repository_id"] for item in first + second + third}), 60)
-        self.assertEqual(select_batch(repositories, run_number=4, batch_size=25)[0]["repository_id"], 1)
+        first = select_batch(repositories, run_number=1, batch_size=5)
+        second = select_batch(repositories, run_number=2, batch_size=5)
+        third = select_batch(repositories, run_number=3, batch_size=5)
+        last = select_batch(repositories, run_number=12, batch_size=5)
+        self.assertEqual(len(first), 5)
+        self.assertEqual(len(second), 5)
+        self.assertEqual(len(third), 5)
+        self.assertEqual(len(last), 5)
+        self.assertEqual(len({item["repository_id"] for item in first + second + third + last}), 20)
+        self.assertEqual(select_batch(repositories, run_number=13, batch_size=5)[0]["repository_id"], 1)
 
     def test_batch_size_is_bounded(self):
         with self.assertRaises(ValueError):
-            select_batch([{"repository_id": 1}], run_number=1, batch_size=26)
+            select_batch([{"repository_id": 1}], run_number=1, batch_size=6)
 
 
 class CandidateAndCheckpointTests(unittest.TestCase):
@@ -303,6 +305,108 @@ class InboxSummaryTests(unittest.TestCase):
         self.assertIn("failed", rendered)
         self.assertNotIn("token", rendered.lower())
         self.assertNotIn("private-key", rendered.lower())
+
+
+class OwnerPortfolioAllowlistTests(unittest.TestCase):
+    def write_owner_scope(self, root: Path, *, manifest_owner_id: int = 6056661, policy_owner_id: int = 6056661):
+        manifest_dir = root / "data" / "portfolio"
+        policy_dir = root / "policies" / "autonomy" / "v1"
+        manifest_dir.mkdir(parents=True)
+        policy_dir.mkdir(parents=True)
+        manifest = {
+            "inventory_state": "complete",
+            "owner": {"github_user_id": manifest_owner_id, "login": "mojtaba-arvin"},
+            "repositories": [
+                {
+                    "repository_id": "1001", "full_name": "mojtaba-arvin/alpha",
+                    "owner": {"github_user_id": 6056661, "login": "mojtaba-arvin"},
+                    "access_scope": "owner", "visibility": "public", "archived": False,
+                    "disabled": False, "lifecycle_state": "active", "eligible_for_collection": True,
+                },
+                {
+                    "repository_id": "1002", "full_name": "mojtaba-arvin/private",
+                    "owner": {"github_user_id": 6056661, "login": "mojtaba-arvin"},
+                    "access_scope": "owner", "visibility": "private", "archived": False,
+                    "disabled": False, "lifecycle_state": "active", "eligible_for_collection": True,
+                },
+                {
+                    "repository_id": "1003", "full_name": "mojtaba-arvin/archived",
+                    "owner": {"github_user_id": 6056661, "login": "mojtaba-arvin"},
+                    "access_scope": "owner", "visibility": "public", "archived": True,
+                    "disabled": False, "lifecycle_state": "active", "eligible_for_collection": True,
+                },
+                {
+                    "repository_id": "1004", "full_name": "mojtaba-arvin/not-eligible",
+                    "owner": {"github_user_id": 6056661, "login": "mojtaba-arvin"},
+                    "access_scope": "owner", "visibility": "public", "archived": False,
+                    "disabled": False, "lifecycle_state": "active", "eligible_for_collection": False,
+                },
+            ],
+        }
+        policy = {
+            "status": "enabled",
+            "owner": {"github_user_id": policy_owner_id, "login": "mojtaba-arvin"},
+            "scope": {
+                "repository_selection": "owner_owned", "allowlist": [], "denylist": [],
+                "include_private": False, "include_archived": False, "require_verified_owner": True,
+            },
+            "operations": {"allowed": ["evidence.collect"]},
+        }
+        (manifest_dir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+        (policy_dir / "self-owned-pilot.json").write_text(json.dumps(policy), encoding="utf-8")
+
+    def test_owner_policy_selects_only_public_active_eligible_owner_repositories(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            self.write_owner_scope(root)
+            self.assertEqual(ingestion.owner_portfolio_repository_ids(root), {1001})
+
+    def test_allowlist_and_denylist_narrow_the_owner_portfolio(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            self.write_owner_scope(root)
+            policy_path = root / "policies" / "autonomy" / "v1" / "self-owned-pilot.json"
+            policy = json.loads(policy_path.read_text(encoding="utf-8"))
+            policy["scope"]["allowlist"] = ["mojtaba-arvin/alpha"]
+            policy["scope"]["denylist"] = ["mojtaba-arvin/alpha"]
+            policy_path.write_text(json.dumps(policy), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "no eligible source repositories"):
+                ingestion.owner_portfolio_repository_ids(root)
+
+    def test_owner_identity_mismatch_fails_closed(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            self.write_owner_scope(root, policy_owner_id=999)
+            with self.assertRaisesRegex(ValueError, "does not match"):
+                ingestion.owner_portfolio_repository_ids(root)
+
+    def test_incomplete_inventory_fails_closed(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            self.write_owner_scope(root)
+            path = root / "data" / "portfolio" / "manifest.json"
+            manifest = json.loads(path.read_text(encoding="utf-8"))
+            manifest["inventory_state"] = "partial"
+            path.write_text(json.dumps(manifest), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "must be complete"):
+                ingestion.owner_portfolio_repository_ids(root)
+
+    def test_requested_source_batch_must_be_a_subset_not_the_full_portfolio(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            collector = root / "collector"
+            destination = root / "destination"
+            self.write_owner_scope(destination)
+            mapping_path = destination / "data" / "projects" / "collector-map.json"
+            mapping_path.parent.mkdir(parents=True)
+            mapping = {
+                "projects": [{"project_id": "project-alpha", "repository_ids": ["1001"]}]
+            }
+            mapping_path.write_text(json.dumps(mapping), encoding="utf-8")
+            self.assertEqual(
+                ingestion.allowlisted_repository_ids(collector, destination),
+                {1001},
+            )
 
 
 if __name__ == "__main__":

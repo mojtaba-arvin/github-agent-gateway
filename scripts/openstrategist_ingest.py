@@ -41,7 +41,7 @@ try:
 except ModuleNotFoundError:
     from openstrategist_exact_objects import collect_exact_objects, parse_exact_ids
 
-MAX_BATCH_SIZE = 25
+MAX_BATCH_SIZE = 5
 DESTINATION_REPOSITORY = "mojtaba-arvin/openstrategist"
 EVIDENCE_ROOT = "data/ingestion/github"
 CANDIDATE_ROOT = "data/source-candidates/github"
@@ -305,9 +305,11 @@ def markdown_summary(summary: dict[str, Any]) -> str:
         "",
         f"- Gateway run: `{summary['run_id']}` (attempt {summary['run_attempt']})",
         f"- Public repositories discovered: {summary['discovered']}",
-        f"- Repositories selected in this batch: {summary['selected']}",
+        f"- Requested repository IDs: {summary.get('requested', summary['selected'])}",
+        f"- Currently eligible and selected: {summary['selected']}",
         f"- Successfully collected: {summary['succeeded']}",
         f"- Failed or unavailable: {summary['failed']}",
+        f"- Skipped because not currently eligible: {summary.get('skipped', 0)}",
         f"- Evidence records: {summary['evidence_count']}",
         "",
         "## Per-source result",
@@ -330,8 +332,96 @@ def markdown_summary(summary: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def allowlisted_repository_ids(collector_root: Path) -> set[int]:
-    mapping_path = collector_root / "data" / "projects" / "collector-map.json"
+def owner_portfolio_repository_ids(destination_root: Path) -> set[int]:
+    """Derive provisional-source scope from the current owner manifest and autonomy policy."""
+    manifest_path = destination_root / "data" / "portfolio" / "manifest.json"
+    policy_path = destination_root / "policies" / "autonomy" / "v1" / "self-owned-pilot.json"
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        policy = json.loads(policy_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ValueError("the current owner portfolio manifest or autonomy policy is unavailable or invalid") from exc
+
+    if not isinstance(manifest, dict) or not isinstance(policy, dict):
+        raise ValueError("the owner portfolio manifest or autonomy policy has an invalid shape")
+    owner = manifest.get("owner")
+    policy_owner = policy.get("owner")
+    scope = policy.get("scope")
+    operations = policy.get("operations")
+    if manifest.get("inventory_state") != "complete" or not isinstance(manifest.get("repositories"), list):
+        raise ValueError("the owner portfolio manifest must be complete")
+    if (
+        not isinstance(owner, dict)
+        or type(owner.get("github_user_id")) is not int
+        or not isinstance(owner.get("login"), str)
+        or not isinstance(policy_owner, dict)
+        or type(policy_owner.get("github_user_id")) is not int
+        or not isinstance(policy_owner.get("login"), str)
+        or not isinstance(scope, dict)
+    ):
+        raise ValueError("the owner portfolio identity or autonomy scope is invalid")
+    if owner["github_user_id"] != policy_owner["github_user_id"] or owner["login"].casefold() != policy_owner["login"].casefold():
+        raise ValueError("the portfolio owner does not match the autonomy policy owner")
+    if scope.get("repository_selection") != "owner_owned" or scope.get("include_private") is not False or scope.get("include_archived") is not False or scope.get("require_verified_owner") is not True:
+        raise ValueError("the autonomy policy does not authorize verified public owner-owned collection")
+    if policy.get("status") != "enabled" or not isinstance(operations, dict) or "evidence.collect" not in operations.get("allowed", []):
+        raise ValueError("the autonomy policy does not enable evidence collection")
+
+    allowlist = scope.get("allowlist", [])
+    denylist = scope.get("denylist", [])
+    if not isinstance(allowlist, list) or not all(isinstance(item, str) for item in allowlist):
+        raise ValueError("the autonomy policy allowlist is invalid")
+    if not isinstance(denylist, list) or not all(isinstance(item, str) for item in denylist):
+        raise ValueError("the autonomy policy denylist is invalid")
+
+    result: set[int] = set()
+    seen: set[int] = set()
+    for repository in manifest["repositories"]:
+        if not isinstance(repository, dict):
+            raise ValueError("the owner portfolio manifest contains an invalid repository entry")
+        raw_id = repository.get("repository_id")
+        if not isinstance(raw_id, str) or not raw_id.isdigit() or int(raw_id) <= 0:
+            raise ValueError("the owner portfolio manifest contains an invalid repository ID")
+        repository_id = int(raw_id)
+        if repository_id in seen:
+            raise ValueError("the owner portfolio manifest contains duplicate repository IDs")
+        seen.add(repository_id)
+        repository_owner = repository.get("owner")
+        if not isinstance(repository_owner, dict):
+            raise ValueError("the owner portfolio manifest contains an invalid repository owner")
+        if (
+            type(repository_owner.get("github_user_id")) is not int
+            or not isinstance(repository_owner.get("login"), str)
+            or repository_owner["github_user_id"] != owner["github_user_id"]
+            or repository_owner["login"].casefold() != owner["login"].casefold()
+        ):
+            raise ValueError("the owner portfolio manifest contains a repository with an unverified owner")
+        full_name = repository.get("full_name")
+        if not isinstance(full_name, str) or "/" not in full_name:
+            raise ValueError("the owner portfolio manifest contains an invalid public repository locator")
+        if (
+            repository.get("eligible_for_collection") is not True
+            or repository.get("access_scope") != "owner"
+            or repository.get("visibility") != "public"
+            or repository.get("archived") is not False
+            or repository.get("disabled") is not False
+            or repository.get("lifecycle_state") != "active"
+        ):
+            continue
+        if allowlist and full_name not in allowlist:
+            continue
+        if full_name in denylist:
+            continue
+        result.add(repository_id)
+    if not result:
+        raise ValueError("the current autonomy policy and owner manifest produce no eligible source repositories")
+    return result
+
+
+def allowlisted_repository_ids(collector_root: Path, destination_root: Path | None = None) -> set[int]:
+    """Union explicit project mappings with policy-authorized provisional owner sources."""
+    mapping_root = destination_root if destination_root is not None else collector_root
+    mapping_path = mapping_root / "data" / "projects" / "collector-map.json"
     try:
         mapping = json.loads(mapping_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
@@ -353,14 +443,17 @@ def allowlisted_repository_ids(collector_root: Path) -> set[int]:
             if repository_id <= 0 or repository_id in result:
                 raise ValueError("the reviewed collector map contains duplicate or invalid repository IDs")
             result.add(repository_id)
+    if destination_root is not None:
+        result.update(owner_portfolio_repository_ids(destination_root))
     if not result:
-        raise ValueError("the reviewed collector map has no allowlisted repository IDs")
+        raise ValueError("the reviewed collector map and owner policy have no allowlisted repository IDs")
     return result
 
 
 def _main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--collector-root", required=True, type=Path)
+    parser.add_argument("--destination-root", type=Path, help="Current OpenStrategist checkout containing the owner manifest and autonomy policy")
     parser.add_argument("--output-dir", required=True, type=Path)
     parser.add_argument("--summary-json", required=True, type=Path)
     parser.add_argument("--summary-markdown", required=True, type=Path)
@@ -382,7 +475,7 @@ def _main() -> int:
 
     try:
         exact_repository_ids = parse_exact_ids(
-            args.exact_source_repository_ids, field="--exact-source-repository-ids", maximum=25
+            args.exact_source_repository_ids, field="--exact-source-repository-ids", maximum=5
         )
         exact_object_numbers = parse_exact_ids(
             args.exact_object_numbers, field="--exact-object-numbers"
@@ -390,11 +483,11 @@ def _main() -> int:
         exact_workflow_run_ids = parse_exact_ids(
             args.exact_workflow_run_ids, field="--exact-workflow-run-ids"
         )
-        allowed_repository_ids = allowlisted_repository_ids(args.collector_root)
+        allowed_repository_ids = allowlisted_repository_ids(args.collector_root, args.destination_root)
         if not exact_repository_ids:
             raise ValueError("exact source repository IDs are required; batch discovery is disabled")
-        if set(exact_repository_ids) != allowed_repository_ids:
-            raise ValueError("requested source repository IDs must exactly match the reviewed collector map")
+        if not set(exact_repository_ids).issubset(allowed_repository_ids):
+            raise ValueError("requested source repository IDs must be a subset of the reviewed project map and owner-policy allowlist")
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
 
@@ -447,12 +540,15 @@ def _main() -> int:
         )
         return 0 if summary["failed"] == 0 else 2
 
+    requested_ids = set(exact_repository_ids)
     selected = [
         repository for repository in repositories
-        if repository["repository_id"] in set(exact_repository_ids)
+        if repository["repository_id"] in requested_ids
     ]
-    if len(selected) != len(exact_repository_ids):
-        print("ERROR: one or more exact allowlisted repositories are not currently public and active in the Gateway App installation.", file=sys.stderr)
+    selected_ids = {repository["repository_id"] for repository in selected}
+    missing_live_ids = requested_ids - selected_ids
+    if (exact_object_numbers or exact_workflow_run_ids) and missing_live_ids:
+        print("ERROR: exact-object collection requires every requested repository to be currently eligible in the Gateway App inventory.", file=sys.stderr)
         return 2
     selected.sort(key=lambda item: (item["repository_id"], item["full_name"].lower()))
     args.output_dir.mkdir(parents=True, exist_ok=True)
@@ -462,6 +558,20 @@ def _main() -> int:
 
     results: list[dict[str, Any]] = []
     evidence_count = 0
+    for repository_id in sorted(missing_live_ids):
+        existing_candidate = (
+            args.existing_candidates_dir / f"{repository_id}.json"
+            if args.existing_candidates_dir else None
+        )
+        if existing_candidate is None or not existing_candidate.is_file():
+            results.append({
+                "repository_id": repository_id,
+                "full_name": "unavailable",
+                "status": "skipped",
+                "evidence_count": 0,
+                "coverage_gaps": 1,
+                "failure_code": "source_not_currently_eligible",
+            })
     for repository in selected:
         repository_id = repository["repository_id"]
         full_name = repository["full_name"]
@@ -585,9 +695,11 @@ def _main() -> int:
         "run_id": str(args.run_id),
         "run_attempt": str(args.run_attempt),
         "discovered": len(repositories),
+        "requested": len(exact_repository_ids),
         "selected": len(selected),
         "succeeded": sum(item["status"] == "collected" for item in results),
-        "failed": sum(item["status"] != "collected" for item in results),
+        "failed": sum(item["status"] in ("failed", "unavailable") for item in results),
+        "skipped": sum(item["status"] == "skipped" for item in results),
         "evidence_count": evidence_count,
         "results": results,
         "destination_repository": DESTINATION_REPOSITORY,
