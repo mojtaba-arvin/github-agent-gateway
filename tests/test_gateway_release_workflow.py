@@ -43,6 +43,7 @@ class ReleaseWorkflowContractTests(unittest.TestCase):
         from gateway.api_executor import _verify_annotated_release_tag
 
         client = ReleaseWorkflowClient()
+        client.tag_exists = True
         with self.assertRaisesRegex(TaskError, "message or target commit"):
             _verify_annotated_release_tag(
                 client, "/repos/" + REPO, "v1.2.3", SHA, "different release message"
@@ -298,7 +299,7 @@ class ReleaseWorkflowRetryInventoryTests(unittest.TestCase):
                     }]
                 return super().paginate(path)
 
-        with patch("gateway.api_executor.time.monotonic", side_effect=[0, 1]):
+        with patch("gateway.api_executor.time.monotonic", side_effect=[0, 1, 2, 3]):
             with self.assertRaisesRegex(TaskError, "completed with failure"):
                 _release_workflow_artifact_inventory(
                     FailedTagPushClient(), make_request(), "token", 55,
