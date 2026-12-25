@@ -549,7 +549,7 @@ class GitHubClient:
         for _ in range(MAX_PAGES):
             page, headers = self.request("GET", next_path)
             if isinstance(page, dict):
-                collection = next((page[k] for k in ("jobs","workflow_runs","workflows","check_runs","environments","branch_policies","secrets","variables","milestones","releases","deployments","labels","tags","annotations","assets","artifacts","rulesets","comments") if isinstance(page.get(k),list)), None)
+                collection = next((page[k] for k in ("jobs","workflow_runs","workflows","check_runs","environments","branch_policies","secrets","variables","milestones","releases","deployments","labels","tags","annotations","assets","artifacts","rulesets","policies","comments") if isinstance(page.get(k),list)), None)
                 if collection is None:
                     raise TaskError("expected a paginated GitHub API collection")
                 page = collection
@@ -3295,6 +3295,44 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
         if query:
             resource_path += "?" + urllib.parse.urlencode(query, doseq=True)
         try:
+            if p["path"] == "/actions/policies":
+                data = client.paginate(resource_path)
+                return _result(op, "ok", {"method": method, "path": p["path"], "data": data})
+            if re.fullmatch(r"/actions/policies/[1-9][0-9]*", p["path"]):
+                if method == "GET":
+                    data = client.get(resource_path)
+                    if not isinstance(data, dict) or type(data.get("id")) is not int:
+                        raise TaskError("Actions policy read-back is incomplete or invalid")
+                    return _result(op, "ok", {"method": method, "path": p["path"], "data": data})
+                if method == "PUT":
+                    current = client.get(resource_path)
+                    if not isinstance(current, dict) or type(current.get("id")) is not int:
+                        raise TaskError("Actions policy update preflight is incomplete; refusing to write")
+                    current_digest = hashlib.sha256(json.dumps(current, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest()
+                    if p.get("expected_policy_sha256") != current_digest:
+                        raise TaskError("Actions policy changed since inspection; refusing stale update")
+                    response, _ = client.request("PUT", resource_path, p["body"])
+                    readback = client.get(resource_path)
+                    if not isinstance(readback, dict) or any(readback.get(key) != p["body"][key] for key in ("name", "enforcement", "conditions", "rules")):
+                        raise TaskError("Actions policy read-back did not match the requested policy")
+                    verified_fields = ["name", "enforcement", "conditions", "rules"]
+                    client.record_semantic_verification(resource_path, resource_path, verified_fields, readback)
+                    return _result(op, "ok", {"method": method, "path": p["path"], "response": response,
+                                             "readback": readback, "verified_fields": verified_fields,
+                                             "expected_policy_sha256": current_digest, "verified": True})
+            if p["path"] == "/actions/policies" and method == "POST":
+                response, _ = client.request("POST", resource_path, p["body"])
+                policy_id = response.get("id") if isinstance(response, dict) else None
+                if type(policy_id) is not int or policy_id <= 0:
+                    raise TaskError("Actions policy create response omitted a valid policy ID")
+                readback_path = repo + "/actions/policies/" + str(policy_id)
+                readback = client.get(readback_path)
+                if not isinstance(readback, dict) or any(readback.get(key) != p["body"][key] for key in ("name", "enforcement", "conditions", "rules")):
+                    raise TaskError("created Actions policy read-back did not match the requested policy")
+                verified_fields = ["id", "name", "enforcement", "conditions", "rules"]
+                client.record_semantic_verification(resource_path, readback_path, verified_fields, readback)
+                return _result(op, "ok", {"method": method, "path": p["path"], "response": response,
+                                         "readback": readback, "verified_fields": verified_fields, "verified": True})
             if p["path"] == "/actions/permissions/workflow":
                 if method == "GET":
                     data = client.get(resource_path)
