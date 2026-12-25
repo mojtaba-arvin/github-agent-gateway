@@ -380,13 +380,13 @@ For an existing repository with a schema-v2 bootstrap-manifest.json, route adopt
 
 The Gateway Child is a read-only planner for the three Gateway-owned files from the exact immutable Gateway commit pinned by Bootstrap. Bootstrap remains the composite parent and sole owner of the combined digest, conflict decision, target PR, and final manifest update.
 
-## Repository Auto-merge setting (GH-024)
+## Repository merge settings (GH-024)
 
-Use `rest.repository.auto_merge.update` only for the repository-level Auto-merge capability. This is separate from enabling Auto-merge on an individual pull request.
+Use `rest.repository.auto_merge.update` for repository-level merge settings. It always requires `allow_auto_merge` and may also set `delete_branch_on_merge`. This is separate from enabling Auto-merge on an individual pull request.
 
 Before submitting a request:
 
-1. Obtain explicit administrator authorization to enable repository-level Auto-merge on the exact named target. This request authorizes only `allow_auto_merge=true`; it does not authorize changing any other repository setting.
+1. Obtain explicit administrator authorization for the exact repository settings in the request. The operation may change only `allow_auto_merge` and, when supplied, `delete_branch_on_merge`.
 2. Qualify the configured Gateway instance and exact target through GH-022. Require the exact repository ID, public/private visibility match, App installation identity, and `administration:write` permission. A qualification for another repository or a read-only permission set is insufficient.
 3. Verify that the exact consumer-pinned Skill version documents GH-024. If the operation is absent from that immutable Skill pin, stop and complete a reviewed Skill/lock upgrade before mutation.
 4. Verify the deployed Gateway registry, strict request schema, handler, and current runtime SHA. Catalog documentation or a previous acceptance on a different target is not target permission evidence.
@@ -403,22 +403,21 @@ gateway-request:v1
     "repository": "OWNER/REPOSITORY"
   },
   "params": {
-    "allow_auto_merge": true
+    "allow_auto_merge": true,
+    "delete_branch_on_merge": true
   }
 }
 ```
 
-The `params` object contains only `allow_auto_merge: true`. Do not send `false`, extra fields, merge-method settings, rulesets, branch protections, required-check changes, review-policy changes, or merge-queue changes. The executor must verify the exact target identity and installation scope, update only the `allow_auto_merge` boolean, and return a terminal result correlated to the exact request ID and target.
+`allow_auto_merge` is required. `delete_branch_on_merge` is optional for backward compatibility. Each supplied value must be a strict boolean. The executor reads the exact target repository, patches only supplied fields whose values differ, then independently reads back every requested field. Omit `delete_branch_on_merge` when the request is intended to change only repository-level Auto-merge.
 
 Require all of the following before recording success:
 
 - A terminal `gateway-result:v1` for the exact request ID, with `status=ok`, operation `rest.repository.auto_merge.update`, exact target repository, and `data.verified=true`.
-- Independent read-back of the exact target repository metadata showing `allow_auto_merge=true`.
+- Independent read-back of the exact target repository metadata showing every requested value exactly.
 - Evidence that merge methods, rulesets, branch protections, required checks, review requirements, and merge-queue policy were not changed by this operation.
 
-Record `APPLIED_VERIFIED` only after both terminal result and independent read-back pass. Queue admission, preview success, workflow dispatch, or a result from a different target is not success. Missing `administration:write`, incompatible Skill pin, unknown installation, or unavailable read-back is `FORBIDDEN`/`BLOCKED`/`UNKNOWN` as appropriate; stop without a direct API, PAT, local CLI, or protection-bypass fallback.
-
-After repository-level Auto-merge is verified, each PR still requires its own separate per-PR Auto-merge action, supported merge method, exact-head checks, reviews, and all repository protections.
+Record `APPLIED_VERIFIED` only after both terminal result and independent read-back pass. Queue admission, preview success, workflow dispatch, or a result from a different target is not success. Missing `administration:write`, incompatible Skill pin, unknown installation identity, or mismatched read-back must fail closed.
 
 ## Guarded repository default-branch update (GH-026)
 
