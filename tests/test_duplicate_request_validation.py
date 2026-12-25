@@ -165,7 +165,7 @@ class DuplicateRequestValidationTests(unittest.TestCase):
         with self.assertRaises(DuplicateValidationError) as caught:
             validate_duplicate_request(
                 data, current_issue=10, request_id="current",
-                idempotency_key=IDEMPOTENCY_KEY, operation="workflow.dispatch",
+                idempotency_key=workflow_dispatch_idempotency_key(json.loads(envelope("another-request", operation="workflow.dispatch", apply=True).split("\n", 1)[1])), operation="workflow.dispatch",
                 target_repository="owner/repo",
             )
         self.assertEqual(caught.exception.code, "DUPLICATE_IDEMPOTENCY_KEY")
