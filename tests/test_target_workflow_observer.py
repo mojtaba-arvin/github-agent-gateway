@@ -790,7 +790,7 @@ class GatewayResultTerminalPublicationTests(unittest.TestCase):
     @patch("scripts.observe_target_workflows.paginate")
     @patch("scripts.observe_target_workflows.request", return_value=({"id": 123, "full_name": GATEWAY}, {}))
     def test_untrusted_bot_lookalike_is_not_accepted_as_gateway_result(self, request, paginate):
-        comment = {"id": 555, "user": {"id": observer.BOT_ID, "login": observer.BOT_LOGIN},
+        comment = {"id": 555, "user": {"id": 123456, "login": "untrusted-actions[bot]", "type": "Bot"},
                    "body": "gateway-result:v1\n\nRequest: " + REQUEST_ID}
         paginate.return_value = [comment]
         with self.assertRaisesRegex(ValueError, "missing or ambiguous"):
