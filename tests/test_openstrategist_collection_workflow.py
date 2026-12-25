@@ -67,7 +67,7 @@ class OpenStrategistDiscoveryWorkflowTests(unittest.TestCase):
         self.assertIn("actions/workflows/openstrategist-evidence-ingestion.yml/runs?per_page=50&event=workflow_dispatch", workflow)
         self.assertIn("time.sleep(delay)", workflow)
         self.assertIn("timeout-minutes: 90", workflow)
-        self.assertIn("group: openstrategist-evidence-ingestion", workflow)
+        self.assertIn("group: openstrategist-public-evidence-ingestion", workflow)
         self.assertIn("cancel-in-progress: false", workflow)
 
     def test_ingest_script_requires_owner_policy_allowlist_ids(self):
