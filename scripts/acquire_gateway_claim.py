@@ -222,6 +222,9 @@ def load_bootstrap_apply_retry_predecessor(
         reconciliation_documents = []
         queue_documents = []
         for comment in comments:
+            author = (comment.get("user") or {}).get("login") if isinstance(comment, dict) else None
+            if author != "mojtaba-repository-automation[bot]":
+                continue
             result = _parse_gateway_result_comment(comment)
             if result is not None:
                 result_documents.append(result)
@@ -429,10 +432,15 @@ def parse_request_body(body: str) -> dict:
 
 
 def claim_failure_outputs(error_code: str) -> dict[str, str]:
-    if error_code in {"RELEASE_RETRY_PREDECESSOR_NOT_AUTHORIZED", "BOOTSTRAP_RETRY_PREDECESSOR_NOT_AUTHORIZED"}:
+    if error_code == "RELEASE_RETRY_PREDECESSOR_NOT_AUTHORIZED":
         return {
             "error_category": "EXECUTOR_REJECTED",
             "error_summary": "The closed predecessor has no trusted safe-to-retry release receipt; no target mutation was attempted.",
+        }
+    if error_code == "BOOTSTRAP_RETRY_PREDECESSOR_NOT_AUTHORIZED":
+        return {
+            "error_category": "EXECUTOR_REJECTED",
+            "error_summary": "The closed Bootstrap Apply predecessor lacks an exact trusted no-target-mutation receipt; no target mutation was attempted.",
         }
     if error_code in {"RELEASE_RETRY_IDEMPOTENCY_CLAIM_MISSING", "RELEASE_RETRY_IDEMPOTENCY_CLAIM_MISMATCH"}:
         return {
@@ -486,7 +494,7 @@ def write_outputs(result: dict) -> None:
             lines.append(f"- Idempotency claim: {claim_state} ({result['idempotency_claim']['ref']})")
         else:
             lines.append("- Idempotency claim: not applicable")
-        lines.append("- Claims are durable tombstones; an authorized same-key release retry reuses the predecessor tombstone without replacing or releasing it.")
+        lines.append("- Claims are durable tombstones; an authorized predecessor-bound release or Bootstrap retry reuses the predecessor tombstone without replacing or releasing it.")
         with open(summary_path, "a", encoding="utf-8") as summary:
             summary.write("\n".join(lines) + "\n")
 
