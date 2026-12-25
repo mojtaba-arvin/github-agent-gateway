@@ -307,8 +307,8 @@ class FakeClient:
         if path.endswith("/git/ref/heads/main"):
             self.default_branch_reads+=1
             if self.default_branch_moved and self.default_branch_reads>1:
-                return {"object":{"sha":"c"*40}}
-            return {"object":{"sha":SHA}}
+                return {"object":{"type":"commit","sha":"c"*40}}
+            return {"object":{"type":"commit","sha":SHA}}
         if path.endswith("/git/ref/tags/v0.1.0"):
             return {"object":{"type":"commit","sha":SHA}}
         if path.endswith("/git/trees/"+SHA+"?recursive=1"):
