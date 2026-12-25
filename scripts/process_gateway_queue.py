@@ -286,7 +286,7 @@ def publish_reconciliation_resolution(token:str,owner:str,name:str,repository:st
         previous_terminal_status=str(record.get("terminal_status") or "RESULT_UNCONFIRMED")
         if previous_terminal_status!="SUCCESS":
             record["original_terminal_status"]=record.get("original_terminal_status") or previous_terminal_status
-        record["terminal_status"]="SUCCESS"
+        record["terminal_status"]="ok"
     due=str(record.get("reconciliation_due_at") or "")
     if not due:
         due=(datetime.now(timezone.utc)+timedelta(minutes=60)).replace(microsecond=0).isoformat().replace("+00:00","Z")
