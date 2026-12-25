@@ -492,19 +492,23 @@ def _diagnose_release_workflow_retry(
         return _unresolved(ReasonCode.REQUEST_IDENTITY_MISMATCH.value, "Queue marker idempotency key does not match the release request.")
 
     terminal_payload = record.get("terminal_result_payload")
+    terminal_status = record.get("terminal_status") or (result.get("status") if isinstance(result, dict) else None)
+    if terminal_status != "RESULT_UNCONFIRMED":
+        return _unresolved(ReasonCode.REQUEST_IDENTITY_MISMATCH.value, "Release predecessor is not a terminal unconfirmed result.")
     mutation_evidence = record.get("mutation_evidence")
     if not isinstance(mutation_evidence, list):
         mutation_evidence = _mutation_evidence(result)
     if not isinstance(mutation_evidence, list):
         mutation_evidence = _mutation_evidence(terminal_payload)
-    mutation_evidence = [item for item in mutation_evidence if isinstance(item, dict)]
+    if not isinstance(mutation_evidence, list) or any(not isinstance(item, dict) for item in mutation_evidence):
+        return _unresolved(ReasonCode.REACHABLE_PARTIAL_WRITE.value, "Release predecessor mutation evidence is incomplete.")
     repo_path = f"/repos/{repository}"
     expected_mutations = [f"{repo_path}/git/tags", f"{repo_path}/git/refs"]
     observed_mutations = [str(item.get("path") or "") for item in mutation_evidence]
     if (
         len(mutation_evidence) != 2
         or observed_mutations != expected_mutations
-        or any(item.get("method") != "POST" or item.get("accepted") is not True or item.get("outcome") != "accepted" for item in mutation_evidence)
+        or any(item.get("method") != "POST" or item.get("accepted") is not True or item.get("outcome") != "accepted" or item.get("http_status") != 201 for item in mutation_evidence)
     ):
         return _unresolved(
             ReasonCode.REACHABLE_PARTIAL_WRITE.value,
@@ -554,7 +558,7 @@ def _diagnose_release_workflow_retry(
         workflows_doc = read(f"{repo_path}/actions/workflows?per_page=100")
         workflows = workflows_doc.get("workflows") if isinstance(workflows_doc, dict) else None
         workflow_total = workflows_doc.get("total_count") if isinstance(workflows_doc, dict) else None
-        if not isinstance(workflows, list) or type(workflow_total) is not int or workflow_total != len(workflows) or workflow_total >= 100:
+        if not isinstance(workflows, list) or any(not isinstance(item, dict) for item in workflows) or type(workflow_total) is not int or workflow_total != len(workflows) or workflow_total >= 100:
             raise RuntimeError("workflow inventory is incomplete")
         matching_workflows = [
             item for item in workflows
@@ -615,7 +619,7 @@ def _diagnose_release_workflow_retry(
                 usable_artifact_count += 1
         releases_path = f"{repo_path}/releases?per_page=100"
         releases = read(releases_path)
-        if not isinstance(releases, list) or len(releases) >= 100:
+        if not isinstance(releases, list) or any(not isinstance(item, dict) for item in releases) or len(releases) >= 100:
             raise RuntimeError("release inventory is incomplete")
         matching_releases = [item for item in releases if isinstance(item, dict) and item.get("tag_name") == tag_name]
         draft_releases = [item for item in matching_releases if item.get("draft") is True]
