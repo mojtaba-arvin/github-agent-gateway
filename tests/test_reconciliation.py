@@ -344,6 +344,68 @@ class ReadOnlyReconciliationTests(unittest.TestCase):
         self.assertEqual(calls, [f"/repos/{self.repository}"])
 
 
+class BootstrapPreviewNoWriteDiagnosisTests(unittest.TestCase):
+    def _case(self, data_overrides=None, mutation_count=0):
+        request_id = "bootstrap-preview-no-write-01"
+        repository = "mojtaba-arvin/fashionresaleforge"
+        request = SimpleNamespace(
+            repository=repository,
+            operation="bootstrap.adoption",
+            params={
+                "contract_version": 1,
+                "operation": "template_update_preview",
+                "source_commit": "052716a23467266e4e081dc3482a72f58100dde3",
+            },
+        )
+        record = {
+            "request_id": request_id,
+            "request_digest": "a" * 64,
+            "repository": repository,
+            "operation": "bootstrap.adoption",
+            "mutation_count": mutation_count,
+            "terminal_result_comment_id": "8067254050",
+            "terminal_result_run": "https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/51790903005",
+        }
+        data = {
+            "adoption_status": "TEMPLATE_UPDATE_PREVIEW_FAILED",
+            "stage": "template_update_preview",
+            "no_writes": True,
+            "writes_performed": False,
+            "retryable": False,
+        }
+        data.update(data_overrides or {})
+        result = {
+            "status": "error",
+            "payload": {
+                "capability_id": "GH-021",
+                "operation": "bootstrap.adoption",
+                "repository": repository,
+                "request_id": request_id,
+                "status": "error",
+                "data": data,
+            },
+        }
+        return diagnose_read_only(request, record, result, lambda *_args: (_ for _ in ()).throw(AssertionError("Preview diagnosis must not need target reads")))
+
+    def test_explicit_no_write_preview_failure_resolves_without_replay(self):
+        decision = self._case()
+        self.assertEqual(decision["status"], "resolved")
+        self.assertEqual(decision["reason_code"], ReasonCode.NO_REACHABLE_CHANGE.value)
+        self.assertEqual(decision["resolution"], "no_target_mutation")
+        self.assertFalse(decision["retry_authorized"])
+        self.assertIn("no_writes=true", decision["evidence"]["read_only_observation"])
+
+    def test_preview_failure_without_explicit_no_write_proof_stays_unresolved(self):
+        decision = self._case({"writes_performed": None})
+        self.assertEqual(decision["status"], "unresolved")
+        self.assertFalse(decision["retry_authorized"])
+
+    def test_preview_failure_with_nonzero_mutations_stays_unresolved(self):
+        decision = self._case(mutation_count=1)
+        self.assertEqual(decision["status"], "unresolved")
+        self.assertFalse(decision["retry_authorized"])
+
+
 class UnsupportedMutationReconciliationTests(unittest.TestCase):
     def test_registered_mutation_families_without_verifiers_never_authorize_retry(self):
         unsupported = [
