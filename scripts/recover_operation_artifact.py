@@ -70,6 +70,31 @@ def parse_journal(path: Path) -> list[dict[str, Any]]:
     return records
 
 
+
+def download_mutation_journal(run_id: int, repository: str, artifact_name: str) -> tuple[list[dict[str, Any]], str]:
+    """Download, validate, and hash the exact journal before its temp directory is removed."""
+    with tempfile.TemporaryDirectory(prefix="gateway-operation-recovery-") as directory:
+        root = Path(directory).resolve()
+        subprocess.run(
+            ["gh", "run", "download", str(run_id), "--repo", repository,
+             "--name", artifact_name, "--dir", str(root)],
+            check=True, timeout=180, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
+        )
+        journal = root / "gateway-execution-journal.jsonl"
+        if not journal.exists():
+            candidates = list(root.rglob("gateway-execution-journal.jsonl"))
+            if len(candidates) != 1:
+                raise RecoveryJournalError("artifact must contain exactly one mutation journal")
+            journal = candidates[0]
+        if journal.is_symlink():
+            raise RecoveryJournalError("mutation journal artifact is missing or unsafe")
+        journal_resolved = journal.resolve()
+        if root not in journal_resolved.parents:
+            raise RecoveryJournalError("mutation journal path escaped the artifact directory")
+        records = parse_journal(journal)
+        artifact_sha256 = hashlib.sha256(journal.read_bytes()).hexdigest()
+    return records, artifact_sha256
+
 def semantic_readback_matches(token: str, target_repository: str, semantic: dict[str, Any]) -> bool:
     path = semantic.get("readback_path")
     fields = semantic.get("fields")
@@ -191,23 +216,7 @@ def main() -> int:
     if type(size) is not int or size <= 0 or size > MAX_ARTIFACT_BYTES:
         raise RecoveryJournalError("mutation journal artifact exceeds the compressed size limit")
 
-    with tempfile.TemporaryDirectory(prefix="gateway-operation-recovery-") as directory:
-        root = Path(directory).resolve()
-        subprocess.run(
-            ["gh", "run", "download", str(run_id), "--repo", repository,
-             "--name", artifact_name, "--dir", str(root)],
-            check=True, timeout=180, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
-        )
-        journal = root / "gateway-execution-journal.jsonl"
-        if not journal.exists():
-            candidates = list(root.rglob("gateway-execution-journal.jsonl"))
-            if len(candidates) != 1:
-                raise RecoveryJournalError("artifact must contain exactly one mutation journal")
-            journal = candidates[0]
-        journal_resolved = journal.resolve()
-        if root not in journal_resolved.parents:
-            raise RecoveryJournalError("mutation journal path escaped the artifact directory")
-        records = parse_journal(journal_resolved)
+    records, artifact_sha256 = download_mutation_journal(run_id, repository, artifact_name)
 
     identity = {
         "request_id": request_id,
@@ -258,7 +267,7 @@ def main() -> int:
         "target_repository": target_repository,
         "workflow_run_id": run_id,
         "artifact_id": artifact.get("id"),
-        "artifact_sha256": hashlib.sha256(journal_resolved.read_bytes()).hexdigest(),
+        "artifact_sha256": artifact_sha256,
         "mutation_count": len(recovered["plan"]["steps"]),
         "recovery": recovery,
         "semantic_rechecks": semantic_rechecks,
