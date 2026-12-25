@@ -344,6 +344,142 @@ class ReadOnlyReconciliationTests(unittest.TestCase):
         self.assertEqual(calls, [f"/repos/{self.repository}"])
 
 
+class UnsupportedMutationReconciliationTests(unittest.TestCase):
+    def test_registered_mutation_families_without_verifiers_never_authorize_retry(self):
+        unsupported = [
+            "rest.labels.create", "rest.labels.update", "rest.labels.delete",
+            "rest.tags.create", "rest.tags.delete",
+            "rest.releases.update", "rest.releases.publish", "rest.releases.delete",
+            "rest.releases.asset_upload", "rest.releases.asset_upload_from_artifact",
+            "rest.releases.publish_bundle",
+            "rest.deployments.create", "rest.deployment_statuses.create",
+            "rest.deployments.delete", "rest.deployments.cleanup",
+            "rest.environments.create", "rest.environments.delete",
+            "rest.repository.metadata.update", "rest.repository.auto_merge.update",
+            "rest.repository.merge_settings.update", "rest.repository.default_branch.update",
+            "repository.process_pause.set",
+        ]
+        for operation in unsupported:
+            with self.subTest(operation=operation):
+                request = SimpleNamespace(repository="owner/repo", operation=operation, params={})
+                record = {
+                    "request_id": "unverified-operation",
+                    "request_digest": "d" * 64,
+                    "repository": "owner/repo",
+                    "operation": operation,
+                    "terminal_status": "RESULT_UNCONFIRMED",
+                    "mutation_count": 1,
+                }
+                result = {"status": "RESULT_UNCONFIRMED", "payload": {
+                    "mutation_evidence": [{
+                        "method": "POST", "path": "/mutation", "accepted": True,
+                        "outcome": "accepted", "readbacks": [],
+                    }],
+                }}
+                calls = []
+                def read_public(repository, path):
+                    calls.append(path)
+                    return 200, {"private": False}
+                diagnosis = diagnose_read_only(request, record, result, read_public)
+                self.assertEqual(diagnosis["status"], "unresolved")
+                self.assertFalse(diagnosis["retry_authorized"])
+                self.assertEqual(calls, [])
+
+
+class ReleaseCreateReadbackDiagnosisTests(unittest.TestCase):
+    repository = "owner/repo"
+    tag_name = "v1.2.3"
+    target_sha = "a" * 40
+    tag_object_sha = "b" * 40
+
+    def request_and_record(self):
+        params = {
+            "tag_name": self.tag_name,
+            "name": self.tag_name,
+            "body": "## v1.2.3\nRelease notes",
+            "prerelease": False,
+            "draft": True,
+        }
+        request = SimpleNamespace(repository=self.repository, operation="rest.releases.create", params=params)
+        record = {
+            "request_id": "release-create-request",
+            "request_digest": "c" * 64,
+            "repository": self.repository,
+            "operation": "rest.releases.create",
+            "terminal_status": "RESULT_UNCONFIRMED",
+            "mutation_count": 1,
+        }
+        result = {
+            "status": "RESULT_UNCONFIRMED",
+            "payload": {"data": {"target_sha": self.target_sha, "id": 77}},
+        }
+        return request, record, result
+
+    def readback(self, overrides=None):
+        values = {
+            "/repos/owner/repo": (200, {"private": False}),
+            "/repos/owner/repo/releases/tags/v1.2.3": (200, {
+                "id": 77, "tag_name": self.tag_name, "name": self.tag_name,
+                "body": "## v1.2.3\nRelease notes", "draft": True, "prerelease": False,
+            }),
+            "/repos/owner/repo/git/ref/tags/v1.2.3": (200, {
+                "object": {"type": "tag", "sha": self.tag_object_sha},
+            }),
+            f"/repos/owner/repo/git/tags/{self.tag_object_sha}": (200, {
+                "tag": self.tag_name, "object": {"type": "commit", "sha": self.target_sha},
+            }),
+        }
+        values.update(overrides or {})
+        calls = []
+        def read_public(repository, path):
+            calls.append(path)
+            return values.get(path, (404, {}))
+        return read_public, calls
+
+    def test_exact_release_metadata_and_tag_target_resolve_creation(self):
+        request, record, result = self.request_and_record()
+        read_public, calls = self.readback()
+        diagnosis = diagnose_read_only(request, record, result, read_public)
+        self.assertEqual(diagnosis["status"], "resolved")
+        self.assertEqual(diagnosis["reason_code"], ReasonCode.SEMANTIC_POSTCONDITION_VERIFIED.value)
+        self.assertEqual(diagnosis["resolution"], "release_created")
+        self.assertFalse(diagnosis["retry_authorized"])
+        self.assertIn("/repos/owner/repo/releases/tags/v1.2.3", calls)
+        self.assertIn(f"/repos/owner/repo/git/tags/{self.tag_object_sha}", calls)
+        self.assertEqual(diagnosis["evidence"]["target_sha"], self.target_sha)
+
+    def test_release_metadata_mismatch_stays_unresolved(self):
+        request, record, result = self.request_and_record()
+        read_public, _ = self.readback({
+            "/repos/owner/repo/releases/tags/v1.2.3": (200, {
+                "id": 77, "tag_name": self.tag_name, "name": self.tag_name,
+                "body": "different notes", "draft": True, "prerelease": False,
+            }),
+        })
+        diagnosis = diagnose_read_only(request, record, result, read_public)
+        self.assertEqual(diagnosis["status"], "unresolved")
+        self.assertFalse(diagnosis["retry_authorized"])
+        self.assertIn("body", diagnosis["evidence"]["mismatched_fields"])
+
+    def test_missing_release_or_mismatched_tag_target_never_authorizes_replay(self):
+        request, record, result = self.request_and_record()
+        read_public, _ = self.readback({
+            "/repos/owner/repo/releases/tags/v1.2.3": (404, {}),
+        })
+        missing = diagnose_read_only(request, record, result, read_public)
+        self.assertEqual(missing["reason_code"], ReasonCode.READBACK_UNAVAILABLE.value)
+        self.assertFalse(missing["retry_authorized"])
+
+        read_public, _ = self.readback({
+            f"/repos/owner/repo/git/tags/{self.tag_object_sha}": (200, {
+                "tag": self.tag_name, "object": {"type": "commit", "sha": "d" * 40},
+            }),
+        })
+        mismatch = diagnose_read_only(request, record, result, read_public)
+        self.assertEqual(mismatch["status"], "unresolved")
+        self.assertFalse(mismatch["retry_authorized"])
+
+
 class ReleaseWorkflowSafeRetryDiagnosisTests(unittest.TestCase):
     def setUp(self):
         import json
