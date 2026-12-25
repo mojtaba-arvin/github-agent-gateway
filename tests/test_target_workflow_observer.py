@@ -743,13 +743,54 @@ class GatewayResultTerminalPublicationTests(unittest.TestCase):
         self.assertEqual(updated["data"]["plan_digest"], "c" * 64)
         self.assertEqual(updated["data"]["idempotency_key"], "template-update-v1:" + "d" * 64)
         body = patch_call.args[3]["body"]
+        self.assertIn("JSON result:\n{", body)
+        self.assertNotIn(chr(96) * 3 + "json", body)
         self.assertLess(body.index('"plan_digest"'), body.index('"plan"'))
         self.assertLess(body.index('"idempotency_key"'), body.index('"plan"'))
 
+    @patch("scripts.observe_target_workflows.request")
+    @patch("scripts.observe_target_workflows.paginate")
+    def test_github_actions_bot_result_author_is_accepted(self, paginate, request):
+        result = {
+            "operation": "workflow.dispatch",
+            "protocol_version": 1,
+            "repository": TARGET,
+            "request_id": REQUEST_ID,
+            "status": "dispatched",
+            "data": {"run_id": 123, "run_url": f"https://github.com/{TARGET}/actions/runs/123"},
+        }
+        comment = {
+            "id": 556,
+            "user": {"id": 41898282, "login": "github-actions[bot]", "type": "Bot"},
+            "body": "gateway-result:v1\n\nRequest: " + REQUEST_ID
+                + "\nStatus: dispatched\nJSON result:\n" + json.dumps(result),
+        }
+        paginate.return_value = [comment]
+        updated_body = ""
+        def fake_request(token, method, path, payload=None, **kwargs):
+            nonlocal updated_body
+            if method == "PATCH":
+                updated_body = payload["body"]
+                return None, {}
+            if method == "GET" and path == f"/repos/{GATEWAY}":
+                return {"id": 123, "full_name": GATEWAY}, {}
+            if method == "GET":
+                return {"body": updated_body}, {}
+            return None, {}
+        request.side_effect = fake_request
+        observer.update_gateway_result_target_outcome(
+            "gateway-token", GATEWAY, 7,
+            {"request_id": REQUEST_ID, "run_id": 123, "run_url": result["data"]["run_url"]},
+            "target_succeeded", "success",
+        )
+        self.assertIn("JSON result:\n{", updated_body)
+        self.assertNotIn(chr(96) * 3 + "json", updated_body)
+        self.assertIn(("github-actions[bot]", 41898282), observer.RESULT_BOT_IDENTITIES)
+
     @patch("scripts.observe_target_workflows.paginate")
     @patch("scripts.observe_target_workflows.request", return_value=({"id": 123, "full_name": GATEWAY}, {}))
-    def test_actions_bot_lookalike_is_not_accepted_as_gateway_result(self, request, paginate):
-        comment = {"id": 555, "user": {"id": observer.BOT_ID, "login": observer.BOT_LOGIN},
+    def test_untrusted_bot_lookalike_is_not_accepted_as_gateway_result(self, request, paginate):
+        comment = {"id": 555, "user": {"id": 123456, "login": "untrusted-actions[bot]", "type": "Bot"},
                    "body": "gateway-result:v1\n\nRequest: " + REQUEST_ID}
         paginate.return_value = [comment]
         with self.assertRaisesRegex(ValueError, "missing or ambiguous"):
