@@ -3224,17 +3224,6 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
                     "readback_attempts": readback_attempts,
                     "retry_authorized": False,
                 }, warning="GitHub accepted the workflow dispatch and returned a run ID, but exact run read-back remained unavailable after bounded polling. Do not redispatch; reconcile the target run read-only.")
-            if not isinstance(run, dict):
-                return _result(op, "result_unconfirmed", {
-                    "request_id": request.request_id,
-                    "repository": request.repository,
-                    "workflow_id": workflow_id,
-                    "workflow_path": workflow_path,
-                    "target_ref": ref,
-                    "run_id": run_id,
-                    "run_url": html_url,
-                    "retry_authorized": False,
-                }, warning="GitHub returned a run ID, but the run read-back was not an object. Do not redispatch; reconcile the target run read-only.")
             run_repository = str(((run.get("repository") or {}).get("full_name")) or "")
             run_path = str(run.get("path") or "").split("@", 1)[0]
             run_branch = run.get("head_branch")
