@@ -400,7 +400,7 @@ class DuplicateRequestValidationTests(unittest.TestCase):
         }
         repository = "mojtaba-arvin/github-repository-bootstrap"
         key = release_workflow_idempotency_key(repository, params)
-        old_body = "gateway-request:v1\\n" + json.dumps({
+        old_body = "gateway-request:v1\n" + json.dumps({
             "schema_version": 1, "request_id": "bootstrap-release-original",
             "operation": "rest.releases.publish_from_workflow",
             "target": {"repository": repository}, "params": params,
@@ -449,14 +449,14 @@ class DuplicateRequestValidationTests(unittest.TestCase):
             "body": old_body,
             "comments": {
                 "nodes": [{
-                    "body": "gateway-reconciliation:v1\\n" + json.dumps(receipt),
+                    "body": "gateway-reconciliation:v1\n" + json.dumps(receipt),
                     "author": {"login": "github-actions[bot]"},
                     "createdAt": "2026-12-25T06:10:00Z",
                 }],
                 "pageInfo": {"hasPreviousPage": False, "hasNextPage": False},
             },
         }
-        new_body = "gateway-request:v1\\n" + json.dumps({
+        new_body = "gateway-request:v1\n" + json.dumps({
             "schema_version": 1, "request_id": "bootstrap-release-retry",
             "operation": "rest.releases.publish_from_workflow",
             "target": {"repository": repository},
