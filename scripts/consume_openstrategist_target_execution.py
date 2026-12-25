@@ -374,8 +374,9 @@ def validate_openstrategist_state(plan: dict[str, Any], open_dir: Path,
              and plan["project_id"] in attribution.get("project_ids", [])
              and plan["project_id"] in evidence.get("bundle_project_ids", []),
              "evidence_not_attributed_to_exact_project")
-        need(str(source.get("resource_id")) in {expected_source_id, plan["target_repository"]["full_name"]},
-             "evidence_source_project_mismatch")
+        need(str(source.get("resource_id")) in {
+            expected_source_id, cohort_source, plan["target_repository"]["full_name"]
+        }, "evidence_source_project_mismatch")
         need(evidence_id not in superseded_ids, "evidence_record_superseded")
     proposal_upstream = proposal.get("upstream", {})
     proposal_evidence = proposal.get("input_evidence_ids", proposal_upstream.get("evidence_ids", []))
