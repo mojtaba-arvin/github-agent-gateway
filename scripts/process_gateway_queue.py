@@ -2324,7 +2324,7 @@ def main()->int:
             candidate,_headers=api(token,"GET",f"/repos/{owner}/{name}/issues/{int(issue_number)}")
             if isinstance(candidate,dict):
                 labels={item.get("name") for item in (candidate.get("labels") or []) if isinstance(item,dict)}
-                if has_reconciliation_label(labels) and "gateway-request" not in labels:
+                if (has_reconciliation_label(labels) or "gateway-result-unconfirmed" in labels) and "gateway-request" not in labels:
                     review_issues=[candidate]
         else:
             review_state="open" if scan_mode=="manual_review" else "all"
