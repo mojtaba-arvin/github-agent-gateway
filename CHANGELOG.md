@@ -6,7 +6,7 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ## [Unreleased]
 
-## [0.6.0] - 2026-12-25
+## [0.6.1] - 2026-12-25
 
 ### Added
 - Add the bounded OpenStrategist Gate 1 target-repository execution consumer with a versioned execution plan, least-privilege target tokens, a durable execution ledger, and strict evidence-path confinement.
@@ -23,6 +23,7 @@ The format follows the categories in the [Gateway product release policy](docs/p
 - Recover closed unconfirmed request receipts and publish their verified results without replaying potentially completed target mutations.
 - Require stable bounded workflow-run inventory snapshots before dispatch reconciliation can conclude success or authorize recovery.
 - Preserve explicit no-write Preview failures as nonterminal diagnostics and keep them out of Apply verification.
+- Install the pinned target-execution schema dependency before the complete tagged-commit test suite in the Gateway Product Release workflow, preventing release validation from failing on a missing `jsonschema` import.
 
 ## [0.5.0] - 2026-12-25
 
