@@ -103,11 +103,20 @@ jobs:
     needs: [pr-gate]
     runs-on: ubuntu-latest
     permissions:
-      statuses: write
+      contents: read
     steps:
+      - name: Mint Gateway App token for required PR gate status
+        id: gateway-token
+        uses: actions/create-github-app-token@v1
+        with:
+          app-id: ${{ secrets.GATEWAY_APP_ID }}
+          private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: github-agent-gateway
+          permission-statuses: write
       - name: Publish status derived from the PR gate result
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.gateway-token.outputs.token }}
           REPO: ${{ github.repository }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           GATE_RESULT: ${{ needs.pr-gate.result }}
