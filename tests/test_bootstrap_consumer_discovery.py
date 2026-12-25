@@ -161,6 +161,26 @@ class BootstrapConsumerDiscoveryTests(unittest.TestCase):
         )
         self.assertTrue(value["migration_required"])
         self.assertIsNone(value["bootstrap_version"])
+        self.assertEqual(value["update_policy"]["auto_merge"], "never")
+
+    def test_legacy_manifest_respects_an_explicit_valid_update_policy(self):
+        value = manifest("owner/legacy", schema=1)
+        value["update_policy"] = {
+            "contract_version": 1, "enabled": True, "auto_merge": "when_required_checks_pass",
+            "update_channels": ["compatible"], "require_required_checks": True,
+            "require_exact_preview_apply_binding": True,
+        }
+        result = classify_manifest(value, repository="owner/legacy", default_branch="main",
+            gateway_repository=GATEWAY, gateway_repository_id=GATEWAY_ID,
+            app_id=APP_ID, repository_id=10)
+        self.assertEqual(result["update_policy"], value["update_policy"])
+
+    def test_malformed_legacy_update_policy_is_not_enrolled(self):
+        value = manifest("owner/legacy", schema=1)
+        value["update_policy"] = {"contract_version": 1, "enabled": False}
+        self.assertIsNone(classify_manifest(value, repository="owner/legacy", default_branch="main",
+            gateway_repository=GATEWAY, gateway_repository_id=GATEWAY_ID,
+            app_id=APP_ID, repository_id=10))
 
     def test_rejects_wrong_repository_branch_or_unsupported_schema(self):
         for value, name, branch in (
