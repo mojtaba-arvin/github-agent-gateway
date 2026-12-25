@@ -96,7 +96,7 @@ Tokens are minted only after plan and decision validation and are scoped to one 
 | Purpose | Repository scope | Permissions |
 |---|---|---|
 | Read/record OpenStrategist authorization and persist the Execution Record through a protected PR | `mojtaba-arvin/openstrategist` only | Metadata:read, Actions:read, Contents:write, Pull requests:write |
-| Target PR action | Exactly the validated target repository | Metadata:read, Contents:write, Pull requests:write, Checks:read, Commit statuses:read, Actions:read, Administration:read |
+| Target PR action | Exactly the validated target repository | Metadata:read, Contents:write, Pull requests:write, Issues:read, Checks:read, Commit statuses:read, Actions:read, Administration:read |
 | Target issue close | Exactly the validated target repository | Metadata:read, Contents:read, Issues:write |
 
 No portfolio-wide target write token is used. Tokens, private keys, and raw credential-bearing responses must never be logged or persisted in plans, results, or Execution Records.
