@@ -275,7 +275,7 @@
             },
             "branch_policy_ref": {
               "type": "string",
-              "pattern": "^(AGENTS\\.md|docs/governance/branch-and-commit-policy\\.md)$"
+              "pattern": "^[A-Za-z0-9._/-]+\\.md$"
             },
             "branch_policy_sha256": {
               "type": "string",
