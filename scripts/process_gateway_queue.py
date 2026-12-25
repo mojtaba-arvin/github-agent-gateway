@@ -355,7 +355,7 @@ def record_rate_limit_metrics(status:int,headers:Any,detail:str)->None:
         name:normalized[header][:64] for name,header in allowed.items() if header in normalized
     }
 
-def api(token:str,method:str,path:str,payload:Any=None,*,use_actions_read_token:bool=True)->tuple[Any,dict[str,str]]:
+def api(token:str,method:str,path:str,payload:Any=None)->tuple[Any,dict[str,str]]:
     METRICS["api_calls"]+=1
     if method.upper()=="GET": METRICS["api_reads"]+=1
     else: METRICS["api_writes"]+=1
@@ -368,7 +368,8 @@ def api(token:str,method:str,path:str,payload:Any=None,*,use_actions_read_token:
     if gateway_repository: gateway_actions_prefixes.append(f"/repos/{gateway_repository}/actions/")
     if gateway_repository_id: gateway_actions_prefixes.append(f"/repositories/{gateway_repository_id}/actions/")
     request_path=path.split("?",1)[0]
-    if (use_actions_read_token and method.upper()=="GET"
+    if (os.environ.get("GATEWAY_FORCE_JOB_TOKEN_ACTIONS_READ") != "true"
+            and method.upper()=="GET"
             and any(request_path.startswith(prefix) for prefix in gateway_actions_prefixes)):
         actions_read_token=os.environ.get("GATEWAY_ACTIONS_READ_TOKEN","")
         if actions_read_token:
@@ -425,6 +426,19 @@ def api(token:str,method:str,path:str,payload:Any=None,*,use_actions_read_token:
             METRICS["api_errors"]+=1
             METRICS["transport_errors"]+=1
             raise
+def api_with_workflow_job_token(token:str,method:str,path:str,payload:Any=None)->tuple[Any,dict[str,str]]:
+    """Use the repository-scoped workflow token for one Actions read, bypassing the App token."""
+    previous=os.environ.get("GATEWAY_FORCE_JOB_TOKEN_ACTIONS_READ")
+    os.environ["GATEWAY_FORCE_JOB_TOKEN_ACTIONS_READ"]="true"
+    try:
+        return api(token,method,path,payload)
+    finally:
+        if previous is None:
+            os.environ.pop("GATEWAY_FORCE_JOB_TOKEN_ACTIONS_READ",None)
+        else:
+            os.environ["GATEWAY_FORCE_JOB_TOKEN_ACTIONS_READ"]=previous
+
+
 def next_page_path(link_header:str,repository:str,repository_id:str)->str|None:
     import re
     match=re.search(r'<([^>]+)>;\s*rel="next"',link_header or "")
@@ -694,7 +708,7 @@ def repository_queued_run_inventory(token:str,owner:str,name:str,now:int,cancel_
         runs=[]; total=None; pages_observed=0; pagination_complete=False
         total_consistent=True; duplicate_run_ids=False; seen_run_ids=set()
         for _ in range(MAX_WORKFLOW_RUN_PAGES):
-            payload,headers=api(token,"GET",path,use_actions_read_token=False)
+            payload,headers=api_with_workflow_job_token(token,"GET",path)
             page_runs=payload.get("workflow_runs") if isinstance(payload,dict) else None
             page_total=payload.get("total_count") if isinstance(payload,dict) else None
             if not isinstance(page_runs,list) or any(not isinstance(run,dict) for run in page_runs):
