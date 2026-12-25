@@ -152,6 +152,5 @@ jobs:
           BOOTSTRAP_ROLLOUT_SCOPE_EXPANDED: ${{ inputs.scope_expanded || 'false' }}
           BOOTSTRAP_ROLLOUT_MODE: ${{ inputs.mode || 'preview' }}
           BOOTSTRAP_ROLLOUT_APPLY_SCOPE_CONFIRMED: ${{ inputs.apply_scope_confirmed || 'false' }}
-          BOOTSTRAP_ROLLOUT_APPLY_SCOPE_CONFIRMED: ${{ inputs.apply_scope_confirmed || 'false' }}
         run: python scripts/run_bootstrap_consumer_rollout.py
 
