@@ -1002,6 +1002,28 @@ def _diagnose_workflow_dispatch_without_run_id(
             "The target workflow-run inventory is incomplete after the bounded pagination window.",
             {"exact_run_inventory": {"workflow_id": workflow_id, "observed_count": len(inventory), "total_count": total_count, "complete": False}},
         )
+    first_page_query = urllib.parse.urlencode({"event": "workflow_dispatch", "per_page": page_size, "page": 1})
+    first_page_status, first_page_readback = read_public(
+        repository,
+        f"/repos/{owner}/{name}/actions/workflows/{workflow_id}/runs?{first_page_query}",
+    )
+    first_page_ids = [item.get("id") for item in inventory[:page_size]]
+    reread_ids = (
+        [item.get("id") for item in first_page_readback.get("workflow_runs", [])]
+        if isinstance(first_page_readback, dict) and isinstance(first_page_readback.get("workflow_runs"), list)
+        else None
+    )
+    if (
+        first_page_status != 200
+        or not isinstance(first_page_readback, dict)
+        or first_page_readback.get("total_count") != total_count
+        or reread_ids != first_page_ids
+    ):
+        return _unresolved(
+            ReasonCode.UNMATCHED_WORKFLOW_DISPATCH.value,
+            "The target workflow-run inventory changed during verification; a stable complete snapshot could not be established.",
+            {"exact_run_inventory": {"workflow_id": workflow_id, "total_count": total_count, "complete": False, "stable": False}},
+        )
 
     matching = [
         run for run in inventory

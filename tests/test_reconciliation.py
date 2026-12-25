@@ -1127,6 +1127,36 @@ class ExactTerminalReconciliationTests(unittest.TestCase):
         self.assertEqual(forbidden["status"], "unresolved")
         self.assertEqual(forbidden["reason_code"], ReasonCode.UNMATCHED_WORKFLOW_DISPATCH.value)
 
+    def test_dispatch_without_run_id_fails_closed_when_inventory_changes_during_readback(self):
+        repository = "mojtaba-arvin/wardrobecommerceforge"
+        request_id = "bootstrap-init-dispatch-wardrobecommerceforge-20261225-02"
+        params = {"workflow": "initialize-template.yml", "ref": "main", "inputs": {},
+                  "request_id_input": "gateway_request_id"}
+        request = SimpleNamespace(repository=repository, operation="workflow.dispatch", params=params)
+        record = {"request_id": request_id, "request_digest": "e" * 64,
+                  "repository": repository, "operation": "workflow.dispatch",
+                  "terminal_at": "2000-01-01T00:00:00Z"}
+        result = {"status": "RESULT_UNCONFIRMED", "payload": {
+            "operation": "workflow.dispatch", "repository": repository, "request_id": request_id,
+            "data": {"request_id": request_id}, "mutation_evidence": [],
+        }}
+        runs_path = "/repos/mojtaba-arvin/wardrobecommerceforge/actions/workflows/456/runs?event=workflow_dispatch&per_page=100&page=1"
+        calls = {"runs": 0}
+        def read_public(repo, path):
+            if path == f"/repos/{repository}":
+                return 200, {"private": False, "default_branch": "main"}
+            if path == "/repos/mojtaba-arvin/wardrobecommerceforge/actions/workflows/initialize-template.yml":
+                return 200, {"id": 456, "path": ".github/workflows/initialize-template.yml"}
+            if path == runs_path:
+                calls["runs"] += 1
+                ids = [1] if calls["runs"] == 1 else [2]
+                return 200, {"total_count": 1, "workflow_runs": [{"id": ids[0]}]}
+            raise AssertionError(path)
+        decision = diagnose_read_only(request, record, result, read_public)
+        self.assertEqual(decision["status"], "unresolved")
+        self.assertEqual(decision["reason_code"], ReasonCode.UNMATCHED_WORKFLOW_DISPATCH.value)
+        self.assertIn("changed during verification", decision["reason"])
+
     def test_exact_workflow_dispatch_run_success_resolves_completed(self):
         repository = "mojtaba-arvin/ghif"
         request_id = "gateway-20261224-ghif-issue433-linux-baseline-rerun-02"
