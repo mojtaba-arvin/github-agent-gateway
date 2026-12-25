@@ -6150,7 +6150,7 @@ class ActionsExecutionPolicyExecutorTests(unittest.TestCase):
                     "body": self.policy_body(), "expected_policy_sha256": current_digest,
                     "query": {"per_page": 100},
                 }), "app-token")
-        self.assertEqual([call[0] for call in client.calls], ["GET", "GET"])
+        self.assertEqual([call[0] for call in client.calls], ["GET"])
 
     def test_policy_update_allows_adding_actor_without_removing_existing(self):
         current = self.PolicyClient().policy
