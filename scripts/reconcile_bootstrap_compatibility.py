@@ -437,8 +437,13 @@ def _component_manifest(manifest: dict[str, Any]) -> dict[str, Any]:
     return bootstrap
 
 
-def _is_additive_optional_schema_extension(old_schema: Any, new_schema: Any) -> bool:
-    """Accept only optional property/definition additions with every old contract unchanged."""
+def _is_additive_optional_schema_extension(
+    old_schema: Any,
+    new_schema: Any,
+    *,
+    allowed_enum_additions: dict[tuple[str, ...], set[str]] | None = None,
+) -> bool:
+    """Accept optional additions while preserving old constraints; allow only explicitly bound enum extensions."""
     if not isinstance(old_schema, dict) or not isinstance(new_schema, dict):
         return False
 
@@ -449,8 +454,9 @@ def _is_additive_optional_schema_extension(old_schema: Any, new_schema: Any) -> 
         "propertyNames",
         "patternProperties",
     }
+    allowed_enum_additions = allowed_enum_additions or {}
 
-    def compatible(old_value: Any, new_value: Any) -> bool:
+    def compatible(old_value: Any, new_value: Any, path: tuple[str, ...] = ()) -> bool:
         if isinstance(old_value, dict) and isinstance(new_value, dict):
             for key, old_child in old_value.items():
                 if key not in new_value:
@@ -466,9 +472,11 @@ def _is_additive_optional_schema_extension(old_schema: Any, new_schema: Any) -> 
                     ):
                         return False
                     for name, old_definition in old_map.items():
-                        if name not in new_map or not compatible(old_definition, new_map[name]):
+                        if name not in new_map or not compatible(
+                            old_definition, new_map[name], path + (key, name)
+                        ):
                             return False
-                elif not compatible(old_child, new_value[key]):
+                elif not compatible(old_child, new_value[key], path + (key,)):
                     return False
 
             for key, new_child in new_value.items():
@@ -482,7 +490,19 @@ def _is_additive_optional_schema_extension(old_schema: Any, new_schema: Any) -> 
             return True
 
         if isinstance(old_value, list) or isinstance(new_value, list):
-            return type(old_value) is type(new_value) and old_value == new_value
+            if type(old_value) is not type(new_value):
+                return False
+            allowed = allowed_enum_additions.get(path)
+            if allowed is not None:
+                return (
+                    isinstance(old_value, list)
+                    and isinstance(new_value, list)
+                    and len(old_value) == len(set(old_value))
+                    and len(new_value) == len(set(new_value))
+                    and set(old_value).issubset(new_value)
+                    and set(new_value) - set(old_value) == allowed
+                )
+            return old_value == new_value
         return type(old_value) is type(new_value) and old_value == new_value
 
     return compatible(old_schema, new_schema)
@@ -649,7 +669,16 @@ def classify_release_impact(baseline: dict[str, Any], target: dict[str, Any]) ->
             base_schema = (target.get("archive_schema_documents") or {}).get(migration.get("base_source_path"))
             if (
                 base_schema == old_schema
-                and _is_additive_optional_schema_extension(old_schema, new_schema)
+                and _is_additive_optional_schema_extension(
+                    old_schema,
+                    new_schema,
+                    allowed_enum_additions={
+                        (
+                            "$defs", "managed_path", "properties", "reconciliation",
+                            "properties", "migration_id", "enum",
+                        ): {"update-policy-v1"}
+                    },
+                )
             ):
                 protocol_migration_ids.add(migration_id)
             else:
