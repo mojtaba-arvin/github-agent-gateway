@@ -2459,16 +2459,15 @@ def _actions_policy_applies_to_workflow(policy: dict[str, Any], workflow_path: s
         return True
     include = workflow_condition.get("include", [])
     exclude = workflow_condition.get("exclude", [])
-    if not isinstance(include, list) or not isinstance(exclude, list):
+    if (not isinstance(include, list) or not isinstance(exclude, list)
+            or any(not isinstance(pattern, str) or not pattern for pattern in include + exclude)
+            or ("~ALL" in include and len(include) != 1)
+            or "~ALL" in exclude):
         return True
     included = not include or "~ALL" in include or any(
-        isinstance(pattern, str) and fnmatch.fnmatchcase(workflow_path, pattern)
-        for pattern in include
+        fnmatch.fnmatchcase(workflow_path, pattern) for pattern in include
     )
-    excluded = any(
-        isinstance(pattern, str) and fnmatch.fnmatchcase(workflow_path, pattern)
-        for pattern in exclude
-    )
+    excluded = any(fnmatch.fnmatchcase(workflow_path, pattern) for pattern in exclude)
     return included and not excluded
 
 
