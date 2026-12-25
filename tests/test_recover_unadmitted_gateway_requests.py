@@ -45,6 +45,9 @@ class UnadmittedGatewayRequestRecoveryTests(unittest.TestCase):
         admitted = [{"body": "gateway-queue:v1\n{}"}]
         self.assertEqual(recovery.should_recover_issue(issue(), admitted, NOW)[1],
                          "already_has_preview_or_lifecycle_marker")
+        previewed = [{"body": "gateway-preview:v1\nStatus: REJECTED"}]
+        self.assertEqual(recovery.should_recover_issue(issue(), previewed, NOW)[1],
+                         "already_has_preview_or_lifecycle_marker")
 
     def test_recovery_attempts_obey_backoff_and_escalate_at_limit(self):
         self.assertEqual(recovery.should_recover_issue(issue(), [recovery_comment(1, at=datetime.fromtimestamp(NOW - 60, timezone.utc).isoformat().replace("+00:00", "Z"))], NOW)[1],
