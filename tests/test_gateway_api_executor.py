@@ -1190,6 +1190,81 @@ class P0WorkflowExecutionTests(unittest.TestCase):
             for path in client.get_calls
         ))
 
+    def test_workflow_dispatch_waits_for_returned_run_details_readback(self):
+        class DelayedRunReadback(FakeClient):
+            def __init__(self):
+                super().__init__()
+                self.run_id_reads = 0
+
+            def get(self, path):
+                if path.endswith("/actions/runs/123"):
+                    self.run_id_reads += 1
+                    if self.run_id_reads <= 4:
+                        raise GitHubAPIError(404, "run is not visible yet")
+                return super().get(path)
+
+        client = DelayedRunReadback()
+        with patch("gateway.api_executor.GitHubClient", return_value=client), patch("gateway.api_executor.time.sleep") as sleep:
+            result = execute(request("workflow.dispatch", {
+                "workflow": "ci.yml", "ref": SHA, "inputs": {},
+                "request_id_input": "gateway_request_id"}), "app-token")
+
+        self.assertEqual(result["status"], "dispatched")
+        self.assertEqual(result["data"]["run_id"], 123)
+        self.assertEqual(client.run_id_reads, 5)
+        self.assertEqual(sleep.call_count, 4)
+
+    def test_workflow_dispatch_keeps_permanent_run_readback_404_unconfirmed(self):
+        class MissingRun(FakeClient):
+            def __init__(self):
+                super().__init__()
+                self.run_id_reads = 0
+
+            def get(self, path):
+                if path.endswith("/actions/runs/123"):
+                    self.run_id_reads += 1
+                    raise GitHubAPIError(404, "run not found")
+                return super().get(path)
+
+        client = MissingRun()
+        with patch("gateway.api_executor.GitHubClient", return_value=client), patch("gateway.api_executor.time.sleep") as sleep:
+            result = execute(request("workflow.dispatch", {
+                "workflow": "ci.yml", "ref": SHA, "inputs": {},
+                "request_id_input": "gateway_request_id"}), "app-token")
+
+        self.assertEqual(result["status"], "result_unconfirmed")
+        self.assertEqual(result["data"]["run_id"], 123)
+        self.assertEqual(result["data"]["readback_attempts"], 5)
+        self.assertFalse(result["data"]["retry_authorized"])
+        self.assertEqual(client.run_id_reads, 5)
+        self.assertEqual(sleep.call_count, 4)
+        dispatches = [call for call in client.calls if call[1].endswith("/actions/workflows/ci.yml/dispatches")]
+        self.assertEqual(len(dispatches), 1)
+
+    def test_workflow_dispatch_does_not_retry_non_404_run_readback_errors(self):
+        class ForbiddenRun(FakeClient):
+            def __init__(self):
+                super().__init__()
+                self.run_id_reads = 0
+
+            def get(self, path):
+                if path.endswith("/actions/runs/123"):
+                    self.run_id_reads += 1
+                    raise GitHubAPIError(403, "forbidden")
+                return super().get(path)
+
+        client = ForbiddenRun()
+        with patch("gateway.api_executor.GitHubClient", return_value=client), patch("gateway.api_executor.time.sleep") as sleep:
+            result = execute(request("workflow.dispatch", {
+                "workflow": "ci.yml", "ref": SHA, "inputs": {},
+                "request_id_input": "gateway_request_id"}), "app-token")
+
+        self.assertEqual(result["status"], "result_unconfirmed")
+        self.assertEqual(result["data"]["readback_attempts"], 1)
+        self.assertFalse(result["data"]["retry_authorized"])
+        self.assertEqual(client.run_id_reads, 1)
+        self.assertEqual(sleep.call_count, 0)
+
     @patch("gateway.api_executor.time.sleep")
     @patch("gateway.api_executor.GitHubClient", FakeClient)
     def test_workflow_dispatch_correlates_exact_run_id_from_response(self, _sleep):
