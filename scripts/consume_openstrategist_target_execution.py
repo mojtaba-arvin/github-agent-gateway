@@ -461,19 +461,72 @@ def gh_graphql(query: str, token: str, cwd: Path, variables: dict[str, Any]) -> 
 
 
 def check_runs_ready(full_name: str, head_sha: str, required: list[dict[str, Any]],
-                     token: str, cwd: Path) -> tuple[bool, list[dict[str, Any]]]:
+                     token: str, cwd: Path) -> tuple[bool, bool, list[dict[str, Any]]]:
     data = gh_api(f"repos/{full_name}/commits/{head_sha}/check-runs?per_page=100", token, cwd)
     runs = data.get("check_runs", [])
     summaries = []
     ready = True
+    failed = False
     for item in required:
         matches = [run for run in runs if run.get("name") == item["context"]]
         success = bool(matches) and all(run.get("status") == "completed" and run.get("conclusion") == "success"
                                         for run in matches)
+        check_failed = any(run.get("status") == "completed" and run.get("conclusion") not in {"success", "neutral", "skipped"}
+                           for run in matches)
         summaries.append({"name": item["context"], "status": "completed" if success else "pending",
-                          "conclusion": "success" if success else "pending"})
+                          "conclusion": "success" if success else ("failure" if check_failed else "pending")})
         ready = ready and success
-    return ready, summaries
+        failed = failed or check_failed
+    return ready, failed, summaries
+
+
+def wait_for_checks(full_name: str, head_sha: str, required: list[dict[str, Any]],
+                    token: str, cwd: Path, timeout: int = 1200) -> list[dict[str, Any]]:
+    deadline = time.monotonic() + timeout
+    latest: list[dict[str, Any]] = []
+    while time.monotonic() < deadline:
+        ready, failed, latest = check_runs_ready(full_name, head_sha, required, token, cwd)
+        if failed:
+            raise ConsumerError("target_required_check_failed")
+        if ready:
+            return latest
+        time.sleep(5)
+    raise ConsumerError("target_required_checks_timeout")
+
+
+def wait_for_review_threads(full_name: str, number: int, token: str,
+                            cwd: Path, timeout: int = 600) -> None:
+    query = """query($owner:String!,$name:String!,$number:Int!){
+      repository(owner:$owner,name:$name){pullRequest(number:$number){
+        reviewThreads(first:100){nodes{isResolved} pageInfo{hasNextPage}}
+      }}
+    }"""
+    owner, name = full_name.split("/", 1)
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        result = gh_graphql(query, token, cwd, {"owner": owner, "name": name, "number": number})
+        need(not result.get("errors"), "target_review_thread_query_failed")
+        threads = result.get("data", {}).get("repository", {}).get("pullRequest", {}).get("reviewThreads", {})
+        nodes = threads.get("nodes", [])
+        if threads.get("pageInfo", {}).get("hasNextPage") is False and all(
+            item.get("isResolved") is True for item in nodes
+        ):
+            return
+        time.sleep(5)
+    raise ConsumerError("target_pull_request_review_threads_unresolved")
+
+
+def delete_merged_branch(full_name: str, branch: str, token: str, cwd: Path) -> None:
+    ref = f"repos/{full_name}/git/refs/heads/{quote(branch, safe='')}"
+    try:
+        gh_api(ref, token, cwd, method="DELETE")
+    except ConsumerError:
+        pass
+    try:
+        gh_api(ref, token, cwd)
+    except ConsumerError:
+        return
+    raise ConsumerError("target_branch_delete_readback_failed")
 
 
 def execute_pull_request(plan: dict[str, Any], token: str, cwd: Path) -> dict[str, Any]:
@@ -489,9 +542,18 @@ def execute_pull_request(plan: dict[str, Any], token: str, cwd: Path) -> dict[st
     matches = [item for item in existing if marker in (item.get("body") or "")]
     need(len(matches) <= 1, "duplicate_target_execution_pull_request")
     if matches:
-        pr = matches[0]
+        pr = gh_api(f"repos/{full_name}/pulls/{matches[0]['number']}", token, cwd)
+        need(pr.get("state") == "open" or pr.get("merged") is True,
+             "target_execution_pr_closed_unmerged")
         head_sha = pr.get("head", {}).get("sha")
     else:
+        branch_ref = f"repos/{full_name}/git/ref/heads/{quote(branch, safe='')}"
+        try:
+            gh_api(branch_ref, token, cwd)
+            raise ConsumerError("target_execution_branch_exists_without_matching_pr")
+        except ConsumerError as exc:
+            if str(exc) != "command_failed:gh:1":
+                raise
         base_commit = gh_api(f"repos/{full_name}/git/commits/{plan['base_sha']}", token, cwd)
         entries = []
         for item in plan["target_action"]["files"]:
@@ -516,31 +578,48 @@ def execute_pull_request(plan: dict[str, Any], token: str, cwd: Path) -> dict[st
         head_sha = commit["sha"]
     need(isinstance(head_sha, str) and re.fullmatch(r"[0-9a-f]{40}", head_sha),
          "target_pull_request_head_sha_invalid")
-    ready, summaries = check_runs_ready(full_name, head_sha, required, token, cwd)
-    need(ready, "target_required_checks_not_successful")
-    query = """query($owner:String!,$name:String!,$number:Int!){
-      repository(owner:$owner,name:$name){pullRequest(number:$number){
-        reviewThreads(first:100){nodes{isResolved}}
-      }}
-    }"""
-    owner, name = full_name.split("/", 1)
-    review_data = gh_graphql(query, token, cwd, {"owner": owner, "name": name, "number": pr["number"]})
-    threads = review_data.get("data", {}).get("repository", {}).get("pullRequest", {}).get("reviewThreads", {}).get("nodes", [])
-    need(all(item.get("isResolved") is True for item in threads),
-         "target_pull_request_review_threads_unresolved")
+
+    if pr.get("merged") is True:
+        delete_merged_branch(full_name, branch, token, cwd)
+        return {"action": "pull_request.merge", "status": "completed",
+                "pull_request_number": pr["number"], "pull_request_url": pr["html_url"],
+                "head_sha": head_sha, "merge_sha": pr.get("merge_commit_sha"),
+                "changed_paths": [item["path"] for item in plan["target_action"]["files"]],
+                "checks": [{"name": item["context"], "status": "completed", "conclusion": "success"}
+                           for item in required],
+                "checks_passed": True, "branch": branch, "target_repo_write_performed": True,
+                "event_type": "pull_request_merged", "event_at": pr.get("merged_at"),
+                "stop_or_rollback_status": "completed"}
+
+    summaries = wait_for_checks(full_name, head_sha, required, token, cwd)
+    wait_for_review_threads(full_name, pr["number"], token, cwd)
     mutation = """mutation($id:ID!){enablePullRequestAutoMerge(input:{pullRequestId:$id,mergeMethod:SQUASH}){
       pullRequest{autoMergeRequest{enabledAt}}
     }}"""
-    gh_graphql(mutation, token, cwd, {"id": pr["node_id"]})
+    mutation_result = gh_graphql(mutation, token, cwd, {"id": pr["node_id"]})
+    need(not mutation_result.get("errors"), "target_auto_merge_enable_failed")
     pr_readback = gh_api(f"repos/{full_name}/pulls/{pr['number']}", token, cwd)
     need(pr_readback.get("auto_merge") is not None, "target_auto_merge_not_enabled")
+
+    deadline = time.monotonic() + 600
+    while time.monotonic() < deadline:
+        pr_readback = gh_api(f"repos/{full_name}/pulls/{pr['number']}", token, cwd)
+        if pr_readback.get("merged") is True:
+            delete_merged_branch(full_name, branch, token, cwd)
+            return {"action": "pull_request.merge", "status": "completed",
+                    "pull_request_number": pr["number"], "pull_request_url": pr["html_url"],
+                    "head_sha": head_sha, "merge_sha": pr_readback.get("merge_commit_sha"),
+                    "changed_paths": [item["path"] for item in plan["target_action"]["files"]],
+                    "checks": summaries, "checks_passed": True, "branch": branch,
+                    "target_repo_write_performed": True, "event_type": "pull_request_merged",
+                    "event_at": pr_readback.get("merged_at"), "stop_or_rollback_status": "completed"}
+        time.sleep(5)
     return {"action": "pull_request.create", "status": "pending", "pull_request_number": pr["number"],
             "pull_request_url": pr["html_url"], "head_sha": head_sha, "merge_sha": None,
             "changed_paths": [item["path"] for item in plan["target_action"]["files"]],
             "checks": summaries, "checks_passed": True, "branch": branch,
             "target_repo_write_performed": True, "event_type": "none",
             "stop_or_rollback_status": "auto_merge_enabled_pending"}
-
 
 def execute_issue_close(plan: dict[str, Any], token: str, cwd: Path) -> dict[str, Any]:
     target = plan["target_repository"]
