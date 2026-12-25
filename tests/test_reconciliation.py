@@ -406,6 +406,81 @@ class BootstrapPreviewNoWriteDiagnosisTests(unittest.TestCase):
         self.assertFalse(decision["retry_authorized"])
 
 
+class BootstrapApplyNoTargetMutationDiagnosisTests(unittest.TestCase):
+    def _case(self, proof_overrides=None):
+        request_id = "bootstrap-apply-no-target-mutation-01"
+        repository = "mojtaba-arvin/creatorsignalmesh"
+        request = SimpleNamespace(
+            repository=repository,
+            operation="bootstrap.adoption",
+            params={
+                "contract_version": 1,
+                "operation": "template_update_apply",
+                "source_commit": "876d8c1164c120be2a3c0fba8c6c67045ab32bc2",
+                "destination_base_sha": "b" * 40,
+                "plan_digest": "c" * 64,
+                "idempotency_key": "template-update-v1:" + "d" * 64,
+            },
+        )
+        proof = {
+            "verified": True,
+            "verifier_id": "gh021-no-target-mutation-v1",
+            "no_reachable_change": True,
+            "automatic_replay_allowed": False,
+            "retry_authorized": True,
+            "reachable_mutations": 0,
+            "readback_count": 1,
+            "evidence_sha256": "e" * 64,
+            "target_state_sha256": "f" * 64,
+            "observed_default_branch_sha": "b" * 40,
+        }
+        proof.update(proof_overrides or {})
+        result = {
+            "status": "error",
+            "capability_id": "GH-021",
+            "operation": "bootstrap.adoption",
+            "repository": repository,
+            "request_id": request_id,
+            "request_digest": "a" * 64,
+            "data": {
+                "adoption_status": "FAILED_NO_TARGET_MUTATION",
+                "source_commit": request.params["source_commit"],
+                "destination_base_sha": request.params["destination_base_sha"],
+                "plan_digest": request.params["plan_digest"],
+                "idempotency_key": request.params["idempotency_key"],
+                "no_writes": True,
+                "writes_performed": False,
+                "retry_authorized": True,
+                "reconciliation": proof,
+            },
+        }
+        record = {
+            "request_id": request_id,
+            "request_digest": "a" * 64,
+            "repository": repository,
+            "operation": "bootstrap.adoption",
+            "terminal_result_comment_id": "8074295311",
+            "terminal_result_run": "https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/51834439055",
+        }
+        return diagnose_read_only(
+            request, record, result,
+            lambda *_args: (_ for _ in ()).throw(AssertionError("No-target-mutation proof is self-contained")),
+        )
+
+    def test_exact_empty_mutation_proof_authorizes_one_predecessor_bound_retry(self):
+        decision = self._case()
+        self.assertEqual(decision["status"], "resolved")
+        self.assertEqual(decision["reason_code"], ReasonCode.NO_REACHABLE_CHANGE.value)
+        self.assertEqual(decision["resolution"], "no_target_mutation")
+        self.assertTrue(decision["retry_authorized"])
+        self.assertEqual(decision["evidence"]["target_mutation_count"], 0)
+
+    def test_incomplete_or_nonzero_mutation_proof_does_not_authorize_retry(self):
+        decision = self._case({"reachable_mutations": 1})
+        self.assertEqual(decision["status"], "unresolved")
+        self.assertFalse(decision["retry_authorized"])
+
+
 class UnsupportedMutationReconciliationTests(unittest.TestCase):
     def test_registered_mutation_families_without_verifiers_never_authorize_retry(self):
         unsupported = [
