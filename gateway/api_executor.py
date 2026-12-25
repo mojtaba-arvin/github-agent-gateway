@@ -3210,6 +3210,7 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
                         continue
                     break
                 except Exception as exc:
+                    readback_error = exc
                     break
             if not isinstance(run, dict):
                 return _result(op, "result_unconfirmed", {
