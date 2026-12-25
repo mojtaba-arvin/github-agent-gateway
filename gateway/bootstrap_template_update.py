@@ -571,8 +571,44 @@ def execute(
             if not isinstance(preview, dict):
                 raise TaskError("Bootstrap Template Update Preview returned an invalid result")
             if preview.get("status") != "READY":
+                error_codes = preview.get("error_codes")
+                error_code = preview.get("error_code")
+                if not isinstance(error_code, str) or not re.fullmatch(r"[A-Z0-9_]{2,80}", error_code):
+                    error_code = next(
+                        (item for item in error_codes
+                         if isinstance(item, str) and re.fullmatch(r"[A-Z0-9_]{2,80}", item)),
+                        None,
+                    ) if isinstance(error_codes, list) else None
+
+                # Conflict details are intentionally reduced to reason-code counts.
+                # Never copy destination paths, repository identities, or raw payloads
+                # into the installation-wide rollout diagnostic.
+                conflict_reasons: dict[str, int] = {}
+                conflicts = preview.get("conflicts")
+                if isinstance(conflicts, list):
+                    for conflict in conflicts[:200]:
+                        reason = conflict.get("reason") if isinstance(conflict, dict) else None
+                        if isinstance(reason, str) and re.fullmatch(r"[A-Z0-9_]{2,80}", reason):
+                            conflict_reasons[reason] = conflict_reasons.get(reason, 0) + 1
+                if error_code is None and conflict_reasons:
+                    error_code = (
+                        next(iter(conflict_reasons))
+                        if len(conflict_reasons) == 1
+                        else "DESTINATION_CONFLICTS"
+                    )
+                summary = preview.get("summary")
+                if not isinstance(summary, str) or not summary.strip():
+                    summary = ""
+                summary = " ".join(summary.split())[:180]
+                if conflict_reasons:
+                    reason_summary = ", ".join(
+                        f"{reason}={count}" for reason, count in sorted(conflict_reasons.items())
+                    )[:140]
+                    summary = f"Destination conflicts: {reason_summary}"
                 return _result("bootstrap.adoption", "error", {
                     "adoption_status": preview.get("status", "PREVIEW_FAILED"),
+                    "error_code": error_code,
+                    "summary": summary or None,
                     "template_update_mode": "preview" if mode == "template_update_preview" else "apply_preflight",
                     "repository": request.repository,
                     "source_commit": source_commit,
