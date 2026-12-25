@@ -1040,11 +1040,13 @@ class GatewayQueueRecordTests(unittest.TestCase):
                 api("control-plane-token", "GET", "/repos/mojtaba-arvin/github-agent-gateway/issues/9442")
                 api("control-plane-token", "GET", "/repos/mojtaba-arvin/resilient-delivery/actions/runs?per_page=20")
                 api("control-plane-token", "POST", "/repos/mojtaba-arvin/github-agent-gateway/actions/workflows/gateway-inbox-queue.yml/dispatches", {"ref": "main"})
+                api("control-plane-token", "GET", "/repos/mojtaba-arvin/github-agent-gateway/actions/runs?status=queued", use_actions_read_token=False)
 
             authorization = [request.get_header("Authorization") for request in requests]
             self.assertEqual(authorization, [
                 "Bearer gateway-actions-read",
                 "Bearer gateway-actions-read",
+                "Bearer control-plane-token",
                 "Bearer control-plane-token",
                 "Bearer control-plane-token",
                 "Bearer control-plane-token",
