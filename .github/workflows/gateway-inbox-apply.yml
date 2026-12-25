@@ -846,7 +846,7 @@ jobs:
         id: publish-result
         if: success() && steps.execute.outcome == 'success'
         env:
-          GH_TOKEN: ${{ steps.gateway-app-token.outputs.token || github.token }}
+          GH_TOKEN: ${{ github.token }}
           ISSUE_NUMBER: ${{ inputs.issue_number }}
           REQUEST_ID: ${{ inputs.request_id }}
           ACTOR_ID: ${{ inputs.actor_id }}
@@ -1101,7 +1101,7 @@ jobs:
         id: publish-failure
         if: failure() && steps.execute.outputs.error_category != 'RATE_LIMITED' && steps.target-visibility.outputs.private_target != 'true'
         env:
-          GH_TOKEN: ${{ steps.gateway-app-token.outputs.token || github.token }}
+          GH_TOKEN: ${{ github.token }}
           ISSUE_NUMBER: ${{ inputs.issue_number }}
           REQUEST_ID: ${{ inputs.request_id }}
           REQUEST_DIGEST: ${{ inputs.request_digest }}
@@ -1179,7 +1179,7 @@ jobs:
           steps.target-visibility.outputs.private_target != 'true' &&
           hashFiles('gateway-result.json') != ''
         env:
-          GH_TOKEN: ${{ steps.gateway-app-token.outputs.token || github.token }}
+          GH_TOKEN: ${{ github.token }}
           ISSUE_NUMBER: ${{ inputs.issue_number }}
           REQUEST_ID: ${{ inputs.request_id }}
           REQUEST_DIGEST: ${{ inputs.request_digest }}
