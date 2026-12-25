@@ -621,6 +621,8 @@ def _diagnose_release_workflow_retry(
         matching_releases = [item for item in releases if isinstance(item, dict) and item.get("tag_name") == tag_name]
         draft_releases = [item for item in matching_releases if item.get("draft") is True]
         published_releases = [item for item in matching_releases if item.get("draft") is False]
+        if any(type(item.get("draft")) is not bool for item in matching_releases):
+            raise ValueError("release draft/published state is not verifiable")
         if len(matching_releases) > 1 or len(draft_releases) > 0:
             evidence.update({
                 "release_count": len(published_releases),
