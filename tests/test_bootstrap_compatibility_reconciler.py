@@ -329,8 +329,8 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
         self.assertIn("7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a", contract_test)
         self.assertIn("Gateway child v0.4.1 at `7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a`", rendered[".github/agent-capabilities.md"])
         self.assertIn("Gateway child version 0.4.1 at 7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a", rendered["skills/github-agent-gateway/SKILL.md"])
-        self.assertIn("Gateway child v0.4.1 at 7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a", rendered[".github/agent-capabilities.md"])
-        self.assertIn("Gateway child v0.4.1 at 7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a", rendered["docs/product/capabilities.md"])
+        self.assertIn("Gateway child v0.4.1 at `7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a`", rendered[".github/agent-capabilities.md"])
+        self.assertIn("Gateway child version `0.4.1` at `7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a`", rendered["docs/product/capabilities.md"])
         self.assertIn("Gateway child v0.4.1 at 7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a", rendered["gateway/api_contract.py"])
         self.assertEqual(rendered["CHANGELOG.md"], original_changelog)
 
