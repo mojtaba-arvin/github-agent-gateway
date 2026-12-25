@@ -2505,7 +2505,7 @@ def _actions_policy_preflight(
 
 
 def _actions_policy_preserves_existing(current: dict[str, Any], desired_body: dict[str, Any]) -> None:
-    """Allow additive rule updates only; never remove or rewrite existing policy state."""
+    """Permit only additive event/actor allowlist changes; preserve every other rule."""
     for field in ("name", "enforcement", "conditions"):
         if current.get(field) != desired_body.get(field):
             raise TaskError(f"Actions policy update must preserve the existing {field}")
@@ -2513,10 +2513,33 @@ def _actions_policy_preserves_existing(current: dict[str, Any], desired_body: di
     desired_rules = desired_body.get("rules")
     if not isinstance(current_rules, list) or not isinstance(desired_rules, list):
         raise TaskError("Actions policy update requires complete existing and desired rule lists")
-    canonical = lambda rule: json.dumps(rule, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-    desired_rule_set = {canonical(rule) for rule in desired_rules}
-    if any(canonical(rule) not in desired_rule_set for rule in current_rules):
-        raise TaskError("Actions policy update must preserve every existing rule; removals and rewrites are not allowed")
+    current_by_type = {rule.get("type"): rule for rule in current_rules if isinstance(rule, dict)}
+    desired_by_type = {rule.get("type"): rule for rule in desired_rules if isinstance(rule, dict)}
+    if len(current_by_type) != len(current_rules) or len(desired_by_type) != len(desired_rules):
+        raise TaskError("Actions policy update requires well-formed unique rule types")
+    for rule_type, current_rule in current_by_type.items():
+        desired_rule = desired_by_type.get(rule_type)
+        if desired_rule is None:
+            raise TaskError("Actions policy update must preserve every existing rule")
+        current_parameters = current_rule.get("parameters")
+        desired_parameters = desired_rule.get("parameters")
+        if rule_type == "restrict_action_events":
+            current_events = current_parameters.get("allowed_events") if isinstance(current_parameters, dict) else None
+            desired_events = desired_parameters.get("allowed_events") if isinstance(desired_parameters, dict) else None
+            if (not isinstance(current_events, list) or not isinstance(desired_events, list)
+                    or not set(current_events).issubset(set(desired_events))):
+                raise TaskError("Actions policy update may add allowed events but cannot remove existing events")
+        elif rule_type == "restrict_actions_actors":
+            current_actors = current_parameters.get("allowed_actors") if isinstance(current_parameters, dict) else None
+            desired_actors = desired_parameters.get("allowed_actors") if isinstance(desired_parameters, dict) else None
+            if not isinstance(current_actors, list) or not isinstance(desired_actors, list):
+                raise TaskError("Actions policy actor update requires complete actor allowlists")
+            current_identities = {(item.get("type"), item.get("id")) for item in current_actors if isinstance(item, dict)}
+            desired_identities = {(item.get("type"), item.get("id")) for item in desired_actors if isinstance(item, dict)}
+            if len(current_identities) != len(current_actors) or not current_identities.issubset(desired_identities):
+                raise TaskError("Actions policy update may add allowed actors but cannot remove existing actors")
+        elif json.dumps(current_rule, sort_keys=True, separators=(",", ":"), ensure_ascii=False) != json.dumps(desired_rule, sort_keys=True, separators=(",", ":"), ensure_ascii=False):
+            raise TaskError("Actions policy update must preserve every unsupported or unrelated rule exactly")
 
 
 def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None = None, source_issue_number: int | None = None, actor_id: int | None = None, actor_login: str | None = None, gateway_token: str | None = None, target_app_id: int | None = None, target_installation_id: int | None = None, owner_standing_authorization: dict[str, Any] | None = None) -> dict[str, Any]:
