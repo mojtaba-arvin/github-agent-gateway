@@ -692,9 +692,9 @@
                     "const": "preview"
                   },
                   "source_commit": {
-                    "const": "7851d6633de8749b8567cd02bcc12e2fa36025fd",
-                    "description": "Exact immutable Bootstrap v1.0.5 release SHA used by the self-adoption engine and selected as the latest published source release.",
-                    "default": "7851d6633de8749b8567cd02bcc12e2fa36025fd"
+                    "const": "876d8c1164c120be2a3c0fba8c6c67045ab32bc2",
+                    "description": "Exact immutable Bootstrap v1.0.13 release SHA 876d8c1164c120be2a3c0fba8c6c67045ab32bc2, selected as the latest published prior source release for this self-adoption candidate.",
+                    "default": "876d8c1164c120be2a3c0fba8c6c67045ab32bc2"
                   },
                   "candidate_commit": {
                     "type": "string",
@@ -722,9 +722,9 @@
                     "const": "apply"
                   },
                   "source_commit": {
-                    "const": "7851d6633de8749b8567cd02bcc12e2fa36025fd",
-                    "description": "Exact immutable Bootstrap v1.0.5 release SHA used by the self-adoption engine and selected as the latest published source release.",
-                    "default": "7851d6633de8749b8567cd02bcc12e2fa36025fd"
+                    "const": "876d8c1164c120be2a3c0fba8c6c67045ab32bc2",
+                    "description": "Exact immutable Bootstrap v1.0.13 release SHA 876d8c1164c120be2a3c0fba8c6c67045ab32bc2, selected as the latest published prior source release for this self-adoption candidate.",
+                    "default": "876d8c1164c120be2a3c0fba8c6c67045ab32bc2"
                   },
                   "candidate_commit": {
                     "type": "string",
