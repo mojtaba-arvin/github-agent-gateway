@@ -412,6 +412,8 @@ def _validate_actions_policy_body(body: Any) -> None:
         if not isinstance(rule, dict) or set(rule) != {"type", "parameters"}:
             raise TaskError("each Actions policy rule must contain exactly type and parameters")
         rule_type, parameters = rule.get("type"), rule.get("parameters")
+        if not isinstance(rule_type, str):
+            raise TaskError("Actions policy rule type must be a string")
         if rule_type in seen:
             raise TaskError("Actions policy cannot contain duplicate rule types")
         seen.add(rule_type)
@@ -420,7 +422,7 @@ def _validate_actions_policy_body(body: Any) -> None:
                     or not isinstance(parameters.get("allowed_events"), list)
                     or not parameters["allowed_events"]
                     or len(parameters["allowed_events"]) > len(allowed_events)
-                    or any(event not in allowed_events for event in parameters["allowed_events"])
+                    or any(not isinstance(event, str) or event not in allowed_events for event in parameters["allowed_events"])
                     or len(set(parameters["allowed_events"])) != len(parameters["allowed_events"])):
                 raise TaskError("restrict_action_events requires a unique non-empty allowlist of supported events")
         elif rule_type == "restrict_actions_actors":
@@ -432,7 +434,7 @@ def _validate_actions_policy_body(body: Any) -> None:
             for actor in actors:
                 if (not isinstance(actor, dict) or set(actor) != {"id", "type"}
                         or type(actor.get("id")) is not int or actor["id"] <= 0
-                        or actor.get("type") not in {"User", "Bot", "Team", "BusinessTeam", "EnterpriseTeam", "IntegrationInstallation", "App", "RepositoryRole"}):
+                        or not isinstance(actor.get("type"), str) or actor.get("type") not in {"User", "Bot", "Team", "BusinessTeam", "EnterpriseTeam", "IntegrationInstallation", "App", "RepositoryRole"}):
                     raise TaskError("allowed_actors entries require a positive ID and supported actor type")
                 identity = (actor["type"], actor["id"])
                 if identity in seen_actors:
