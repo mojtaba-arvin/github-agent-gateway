@@ -156,9 +156,9 @@ def resolve_existing_claim(api, tag_name: str, expected_metadata: dict[str, str]
 
 def _parse_gateway_result_comment(comment: dict) -> dict | None:
     body = comment.get("body") if isinstance(comment, dict) else None
-    if not isinstance(body, str) or not body.startswith("gateway-result:v1\\n"):
+    if not isinstance(body, str) or not body.startswith("gateway-result:v1\n"):
         return None
-    match = re.search(r"JSON result:\\s*```json\\s*(\\{.*?\\})\\s*```", body, re.DOTALL)
+    match = re.search(r"JSON result:\s*```json\s*(\{.*?\})\s*```", body, re.DOTALL)
     if match is None:
         return None
     try:
