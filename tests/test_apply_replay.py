@@ -197,7 +197,7 @@ class WorkflowDispatchIdempotencyDuplicateTests(unittest.TestCase):
             "repository": {"issue": {"comments": {"nodes": [], "pageInfo": {"hasPreviousPage": False}}}},
             "requestMatches": {"issueCount": 0, "nodes": []},
             "idempotencyMatches": {"issueCount": 1, "nodes": [{
-                "number": 99, "body": "gateway-request:v1\\n" + json.dumps(previous_payload),
+                "number": 99, "body": "gateway-request:v1\n" + json.dumps(previous_payload),
             }]}, "rateLimit": {"cost": 1, "remaining": 4999}}}
         with self.assertRaises(DuplicateValidationError) as raised:
             validate_duplicate_request(response, current_issue=100, request_id="new-request",
