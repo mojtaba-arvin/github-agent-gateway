@@ -39,6 +39,8 @@ class OpenStrategistEvidencePersistenceWorkflowTests(unittest.TestCase):
         self.assertIn("github-token: ${{ github.token }}", workflow)
         self.assertIn("actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16", workflow)
         self.assertIn("openstrategist-ingestion/bundles", workflow)
+        self.assertIn('find "$BUNDLE_DIR" -type f -name \'*.json\' -print0', workflow)
+        self.assertIn('cp -- "$source_file" "$target_file"', workflow)
         self.assertIn("scripts/persist_evidence_bundles.py", workflow)
         self.assertIn("--input-dir", workflow)
         self.assertIn("--output-root data/ingestion/github", workflow)
