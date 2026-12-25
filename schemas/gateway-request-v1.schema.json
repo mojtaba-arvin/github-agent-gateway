@@ -141,9 +141,9 @@
                     "const": "preview"
                   },
                   "source_commit": {
-                    "const": "f15d9003f51495a3998a972b7306a77f71852492",
-                    "description": "Exact approved immutable Bootstrap v0.2.19 release commit for all new standard-agent initial-adoption Preview requests; the release manifest binds component version 0.2.19 to functional source commit 44d4d61b74093c154b88230bde60840739bf0626.",
-                    "default": "f15d9003f51495a3998a972b7306a77f71852492"
+                    "const": "ff348abf385b83321c51c683806499839613e701",
+                    "description": "Exact approved immutable Bootstrap 1.0.8 release commit for all new standard-agent initial-adoption Preview requests.",
+                    "default": "ff348abf385b83321c51c683806499839613e701"
                   },
                   "profile": {
                     "const": "standard-agent"
@@ -172,14 +172,15 @@
                   "source_commit": {
                     "type": "string",
                     "enum": [
+                      "ff348abf385b83321c51c683806499839613e701",
                       "f15d9003f51495a3998a972b7306a77f71852492",
                       "1b409e11345615b2a363d42bc8df2fd6697b01ea",
                       "55603992cf3fcc220fe5971596797dc6523fb47f",
                       "9c9ee1d4e5d7c2e9502c37b5c2a2d93808f3cc4e",
                       "5a970416f0ad503f5f91aca231ab87ec5e30e6cb"
                     ],
-                    "description": "Use immutable Bootstrap v0.2.19 for new Apply. Previous v0.2.18, v0.2.17 and v0.2.16 release commits and legacy v0.1.0-dev.19 are accepted only for already-bound Apply requests carrying exact READY Preview destination_base_sha, plan_digest, and idempotency_key.",
-                    "default": "f15d9003f51495a3998a972b7306a77f71852492"
+                    "description": "Use immutable Bootstrap 1.0.8 for new Apply. Previous Bootstrap v0.2.19 and earlier release commits are accepted only for already-bound Apply requests carrying exact READY Preview destination_base_sha, plan_digest, and idempotency_key.",
+                    "default": "ff348abf385b83321c51c683806499839613e701"
                   },
                   "profile": {
                     "const": "standard-agent"

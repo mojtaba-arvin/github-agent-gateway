@@ -7,6 +7,9 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ## [Unreleased]
 
+### Fixed
+- Advance GH-021 initial-adoption Preview/Apply to the verified Bootstrap 1.0.8 immutable release commit after the v0.2.19 source exposed a three-value Gateway contract unpacking regression. Preserve v0.2.19 and older revisions only for already-bound Apply requests.
+
 ## [0.3.12] - 2026-12-24
 
 ### Added
