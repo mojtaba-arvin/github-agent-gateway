@@ -158,6 +158,14 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
                 parse_request(make({"contract_version":1,"operation":"preview",
                     "source_commit":retired_source,"profile":"standard-agent"}))
 
+    def test_changelog_distinguishes_initial_adoption_from_existing_template_update(self):
+        changelog = (Path(__file__).resolve().parents[1] / "CHANGELOG.md").read_text()
+        self.assertIn("GH-021 initial adoption (destinations without a schema-v2 manifest)", changelog)
+        self.assertIn("Bootstrap v1.0.12 release commit `052716a23467266e4e081dc3482a72f58100dde3`", changelog)
+        self.assertIn("GH-021 existing-adopter Template Update (schema-v2 manifests)", changelog)
+        self.assertIn("Bootstrap v1.0.13 release commit `876d8c1164c120be2a3c0fba8c6c67045ab32bc2`", changelog)
+        self.assertNotIn("Promote GH-021 initial-adoption and existing-adopter Template Update to", changelog)
+
     def test_human_capability_catalog_matches_executable_bootstrap_pin(self):
         catalog = (Path(__file__).resolve().parents[1] / ".github" / "agent-capabilities.md").read_text()
         self.assertIn(f"`source_commit={SOURCE}`", catalog)
