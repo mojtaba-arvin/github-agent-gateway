@@ -338,6 +338,17 @@ class BootstrapReleaseImpactTests(unittest.TestCase):
                 "schema_version": {"const": 2},
                 "repository": {"type": "string", "maxLength": 128},
             },
+            "$defs": {
+                "managed_path": {
+                    "properties": {
+                        "reconciliation": {
+                            "properties": {
+                                "migration_id": {"enum": ["legacy-policy-v1", "legacy-workflow-v1"]},
+                            },
+                        },
+                    },
+                },
+            },
             "required": ["schema_version", "repository"],
         }
         old_schema = json.dumps(old_document, sort_keys=True).encode("utf-8")
@@ -366,27 +377,10 @@ class BootstrapReleaseImpactTests(unittest.TestCase):
         tightened["properties"]["repository"]["maxLength"] = 64
         breaking.append(("tightened constraint", tightened))
         unrelated_enum = copy.deepcopy(safe_document)
-        unrelated_enum["$defs"] = {
-            "managed_path": {
-                "properties": {
-                    "reconciliation": {
-                        "properties": {"migration_id": {"enum": ["legacy-v1"]}}
-                    }
-                }
-            }
-        }
         unrelated_enum["$defs"]["managed_path"]["properties"]["reconciliation"]["properties"]["migration_id"]["enum"].append("unregistered-v1")
         breaking.append(("unregistered migration enum addition", unrelated_enum))
         removed_migration = copy.deepcopy(safe_document)
-        removed_migration["$defs"] = {
-            "managed_path": {
-                "properties": {
-                    "reconciliation": {
-                        "properties": {"migration_id": {"enum": ["legacy-v1"]}}
-                    }
-                }
-            }
-        }
+        removed_migration["$defs"]["managed_path"]["properties"]["reconciliation"]["properties"]["migration_id"]["enum"] = ["legacy-policy-v1"]
         breaking.append(("migration enum removal", removed_migration))
 
         for label, document in breaking:
