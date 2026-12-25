@@ -429,7 +429,13 @@ def validate_openstrategist_state(plan: dict[str, Any], open_dir: Path,
         "schemas/strategic-pilot-case-v1.2.schema.json": sha256_bytes((open_dir / "schemas/strategic-pilot-case-v1.2.schema.json").read_bytes()),
         "scripts/execution_controller.py": sha256_bytes((open_dir / "scripts/execution_controller.py").read_bytes()),
         "scripts/project_registry.py": sha256_bytes((open_dir / "scripts/project_registry.py").read_bytes()),
+        "scripts/evidence_ledger_storage.py": sha256_bytes((open_dir / "scripts/evidence_ledger_storage.py").read_bytes()),
+        "scripts/autonomy_policy.py": sha256_bytes((open_dir / "scripts/autonomy_policy.py").read_bytes()),
         "schemas/project-registry-v1.schema.json": sha256_bytes((open_dir / "schemas/project-registry-v1.schema.json").read_bytes()),
+        "schemas/evidence-ledger-v1.schema.json": sha256_bytes((open_dir / "schemas/evidence-ledger-v1.schema.json").read_bytes()),
+        "__decision_records_listing__": canonical_sha256(sorted(path.name for path in (open_dir / "data/decision-records").glob("*.json"))),
+        **{path.relative_to(open_dir).as_posix(): sha256_bytes(path.read_bytes())
+           for path in sorted((open_dir / "data/decision-records").glob("*.json"))},
     }
     return {"cohort": cohort, "delegation": delegation, "project": project,
             "decision": decision, "proposal": proposal, "contract": contract,
@@ -787,9 +793,15 @@ def persist_openstrategist_update(open_dir: Path, open_token: str, ec: Any,
                                   case_path: Path) -> dict[str, Any]:
     run_command(["git", "fetch", "origin", "main"], open_dir, token=open_token)
     for relative, expected_digest in context["source_digests"].items():
-        current = run_command(["git", "show", f"origin/main:{relative}"], open_dir)
-        need(sha256_bytes(current.encode("utf-8")) == expected_digest,
-             "openstrategist_authorization_source_changed")
+        if relative == "__decision_records_listing__":
+            names = run_command(["git", "ls-tree", "-r", "--name-only", "origin/main", "data/decision-records"], open_dir).splitlines()
+            current_digest = canonical_sha256(sorted(Path(name).name for name in names if name.endswith(".json")))
+        elif relative.endswith(".gz"):
+            current_digest = run_command(["bash", "-lc", f"git show origin/main:{relative} | sha256sum | cut -d ' ' -f1"], open_dir)
+        else:
+            current = run_command(["git", "show", f"origin/main:{relative}"], open_dir)
+            current_digest = sha256_bytes(current.encode("utf-8"))
+        need(current_digest == expected_digest, "openstrategist_authorization_source_changed")
     branch = f"feat/gate1-execution-{record['execution_id'].split(':')[-1][:12]}"
     existing_prs = gh_api(
         f"repos/{OPENSTRATEGIST_REPO}/pulls?state=all&head=mojtaba-arvin:{quote(branch, safe='')}&per_page=20",
@@ -867,9 +879,15 @@ def main() -> int:
         context = validate_openstrategist_state(plan, open_dir, ec)
         run_command(["git", "fetch", "origin", "main"], open_dir, token=open_token)
         for relative, expected_digest in context["source_digests"].items():
-            current = run_command(["git", "show", f"origin/main:{relative}"], open_dir)
-            need(sha256_bytes(current.encode("utf-8")) == expected_digest,
-                 "openstrategist_authorization_source_changed")
+            if relative == "__decision_records_listing__":
+                names = run_command(["git", "ls-tree", "-r", "--name-only", "origin/main", "data/decision-records"], open_dir).splitlines()
+                current_digest = canonical_sha256(sorted(Path(name).name for name in names if name.endswith(".json")))
+            elif relative.endswith(".gz"):
+                current_digest = run_command(["bash", "-lc", f"git show origin/main:{relative} | sha256sum | cut -d ' ' -f1"], open_dir)
+            else:
+                current = run_command(["git", "show", f"origin/main:{relative}"], open_dir)
+                current_digest = sha256_bytes(current.encode("utf-8"))
+            need(current_digest == expected_digest, "openstrategist_authorization_source_changed")
         if args.phase == "inspect":
             output = Path(os.environ["GITHUB_OUTPUT"])
             with output.open("a", encoding="utf-8") as handle:
