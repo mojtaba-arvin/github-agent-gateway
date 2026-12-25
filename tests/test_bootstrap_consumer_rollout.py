@@ -169,6 +169,53 @@ class BootstrapConsumerRolloutTests(unittest.TestCase):
         self.assertNotIn("private/path", diagnostic)
 
 
+    def test_blocked_preview_diagnostic_preserves_sanitized_context(self):
+        repository = "owner/private-consumer"
+        result = {
+            "status": "error",
+            "data": {
+                "adoption_status": "BLOCKED",
+                "error_category": "COMPATIBILITY",
+                "stage": "preview",
+                "summary": "owner/private-consumer private/path token=secret",
+            },
+        }
+        diagnostic = rollout._rollout_result_diagnostic(result, repository, "preview")
+        self.assertIn("category=COMPATIBILITY", diagnostic)
+        self.assertIn("reported_stage=preview", diagnostic)
+        self.assertNotIn(repository, diagnostic)
+        self.assertNotIn("private/path", diagnostic)
+        self.assertNotIn("token=secret", diagnostic)
+
+
+    def test_record_preview_diagnostic_counts_nested_plan_reasons(self):
+        repository = "owner/private-consumer"
+        result = {
+            "status": "error",
+            "data": {
+                "adoption_status": "BLOCKED",
+                "plan": {
+                    "conflicts": [
+                        {"path": "private/path/one", "reason": "SOURCE_OWNERSHIP_RETIRED"},
+                        {"path": "private/path/two", "reason": "SOURCE_OWNERSHIP_RETIRED"},
+                    ],
+                    "gateway_child_validation": {
+                        "errors": ["GATEWAY_CHILD_MANIFEST_MISMATCH"],
+                    },
+                },
+            },
+        }
+        diagnostics = {}
+        diagnostic = rollout._record_rollout_diagnostic(
+            diagnostics, result, repository, "preview"
+        )
+        self.assertEqual(diagnostics, {diagnostic: 1})
+        self.assertIn("SOURCE_OWNERSHIP_RETIRED=2", diagnostic)
+        self.assertIn("GATEWAY_CHILD_MANIFEST_MISMATCH=1", diagnostic)
+        self.assertNotIn(repository, diagnostic)
+        self.assertNotIn("private/path", diagnostic)
+
+
     def test_template_source_pin_accepts_exact_primary_commit(self):
         status = rollout._template_source_pin_status(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT)
         self.assertEqual(status, {
