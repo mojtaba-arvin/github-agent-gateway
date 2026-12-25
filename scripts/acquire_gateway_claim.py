@@ -170,10 +170,10 @@ def _parse_gateway_result_comment(comment: dict) -> dict | None:
 
 def _parse_gateway_comment(comment: dict, marker: str) -> dict | None:
     body = comment.get("body") if isinstance(comment, dict) else None
-    if not isinstance(body, str) or not body.startswith(marker + "\\n"):
+    if not isinstance(body, str) or not body.startswith(marker + "\n"):
         return None
     try:
-        value = json.loads(body.split("\\n", 1)[1])
+        value = json.loads(body.split("\n", 1)[1])
     except (IndexError, json.JSONDecodeError):
         return None
     return value if isinstance(value, dict) else None
