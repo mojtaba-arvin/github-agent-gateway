@@ -387,6 +387,8 @@ def validate_openstrategist_state(plan: dict[str, Any], open_dir: Path,
     need(not errors, "strategic_pilot_case_schema_invalid")
     need(case.get("project", {}).get("project_id") == plan["project_id"],
          "case_project_binding_mismatch")
+    need(case.get("sampling", {}).get("public_repositories_only") is True,
+         "case_public_repository_scope_required")
     authorization = case.get("authorization", {})
     need(authorization.get("target_repo_write_allowed") is True
          and authorization.get("manual_owner_input_required") is False
@@ -421,6 +423,10 @@ def validate_openstrategist_state(plan: dict[str, Any], open_dir: Path,
         plan["decision_record_ref"]: sha256_bytes(decision_bytes),
         plan["proposal_ref"]: sha256_bytes(proposal_bytes),
         plan["case_record_ref"]: sha256_bytes(case_bytes),
+        "schemas/decision-record-v1.2.schema.json": sha256_bytes((open_dir / "schemas/decision-record-v1.2.schema.json").read_bytes()),
+        "schemas/execution-record-v1.2.schema.json": sha256_bytes((open_dir / "schemas/execution-record-v1.2.schema.json").read_bytes()),
+        "schemas/strategic-pilot-case-v1.2.schema.json": sha256_bytes((open_dir / "schemas/strategic-pilot-case-v1.2.schema.json").read_bytes()),
+        "scripts/execution_controller.py": sha256_bytes((open_dir / "scripts/execution_controller.py").read_bytes()),
     }
     return {"cohort": cohort, "delegation": delegation, "project": project,
             "decision": decision, "proposal": proposal, "contract": contract,
@@ -850,6 +856,11 @@ def main() -> int:
                                           expected_preflight_request_id, gateway_request_id)
         ec = import_execution_controller(open_dir)
         context = validate_openstrategist_state(plan, open_dir, ec)
+        run_command(["git", "fetch", "origin", "main"], open_dir, token=open_token)
+        for relative, expected_digest in context["source_digests"].items():
+            current = run_command(["git", "show", f"origin/main:{relative}"], open_dir)
+            need(sha256_bytes(current.encode("utf-8")) == expected_digest,
+                 "openstrategist_authorization_source_changed")
         if args.phase == "inspect":
             output = Path(os.environ["GITHUB_OUTPUT"])
             with output.open("a", encoding="utf-8") as handle:
