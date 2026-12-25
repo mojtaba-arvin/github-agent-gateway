@@ -1625,6 +1625,7 @@ class ExactTerminalReconciliationTests(unittest.TestCase):
 class ReleaseWorkflowPublishedResultDiagnosisTests(unittest.TestCase):
     def _case(self):
         from gateway.api_contract import release_workflow_idempotency_key
+        from gateway.reconciliation import mutation_evidence_digest
 
         repository = "mojtaba-arvin/github-agent-gateway"
         repo_path = f"/repos/{repository}"
@@ -1684,8 +1685,6 @@ class ReleaseWorkflowPublishedResultDiagnosisTests(unittest.TestCase):
             "terminal_result_comment_id": "8074550999",
             "terminal_result_run": f"https://github.com/{repository}/actions/runs/51836122749",
             "terminal_result_payload": {"mutation_evidence": evidence},
-            "mutation_count": 3,
-            "mutation_evidence_sha256": "f" * 64,
             "reconciliation_reason_code": ReasonCode.REACHABLE_PARTIAL_WRITE.value,
         }
         record["idempotency_key"] = release_workflow_idempotency_key(repository, params)
@@ -1776,6 +1775,11 @@ class ReleaseWorkflowPublishedResultDiagnosisTests(unittest.TestCase):
         self.assertEqual(decision["evidence"]["workflow_run_id"], 51836248988)
         self.assertEqual(decision["evidence"]["release_id"], 497650261)
         self.assertIn("release.asset.sha256_digests", decision["evidence"]["verified_fields"])
+        self.assertEqual(decision["evidence"]["mutation_count"], 3)
+        self.assertEqual(
+            decision["evidence"]["mutation_evidence_sha256"],
+            mutation_evidence_digest(result["payload"]["mutation_evidence"]),
+        )
 
     def test_conflicting_dispatch_correlation_remains_unresolved_and_never_authorizes_retry(self):
         request, record, result, responses, read_public = self._case()
@@ -1784,6 +1788,20 @@ class ReleaseWorkflowPublishedResultDiagnosisTests(unittest.TestCase):
         decision = diagnose_read_only(request, record, result, read_public)
         self.assertEqual(decision["status"], "unresolved")
         self.assertEqual(decision["reason_code"], ReasonCode.SEMANTIC_READBACK_UNVERIFIED.value)
+        self.assertFalse(decision["retry_authorized"])
+
+    def test_supplied_mutation_count_mismatch_fails_closed(self):
+        request, record, result, _responses, read_public = self._case()
+        record["mutation_count"] = 4
+        decision = diagnose_read_only(request, record, result, read_public)
+        self.assertEqual(decision["status"], "unresolved")
+        self.assertFalse(decision["retry_authorized"])
+
+    def test_supplied_mutation_digest_mismatch_fails_closed(self):
+        request, record, result, _responses, read_public = self._case()
+        record["mutation_evidence_sha256"] = "0" * 64
+        decision = diagnose_read_only(request, record, result, read_public)
+        self.assertEqual(decision["status"], "unresolved")
         self.assertFalse(decision["retry_authorized"])
 
     def test_missing_release_manifest_asset_remains_unresolved_without_replay(self):
@@ -1813,8 +1831,8 @@ class ReleaseWorkflowPublishedResultDiagnosisTests(unittest.TestCase):
                 "repository": record["repository"],
                 "operation": record["operation"],
                 "workflow_run": record["terminal_result_run"],
-                "mutation_count": 3,
-                "mutation_evidence_sha256": record["mutation_evidence_sha256"],
+                "mutation_count": diagnosis["evidence"]["mutation_count"],
+                "mutation_evidence_sha256": diagnosis["evidence"]["mutation_evidence_sha256"],
             },
         }
         old_notice = build_reconciliation_notice(
@@ -1836,7 +1854,7 @@ class ReleaseWorkflowPublishedResultDiagnosisTests(unittest.TestCase):
                 "mojtaba-arvin",
                 "github-agent-gateway",
                 request.repository,
-                {"number": 16428, "state": "closed", "labels": []},
+                {"number": 16428, "state": "closed", "labels": [{"name": "gateway-result-unconfirmed"}]},
                 {"id": 456},
                 record,
                 comments,
@@ -1844,6 +1862,14 @@ class ReleaseWorkflowPublishedResultDiagnosisTests(unittest.TestCase):
             )
 
         self.assertTrue(published)
+        self.assertEqual(record["mutation_count"], 3)
+        self.assertEqual(record["mutation_evidence_sha256"], diagnosis["evidence"]["mutation_evidence_sha256"])
+        self.assertEqual(record["terminal_status"], "SUCCESS")
+        self.assertEqual(record["original_terminal_status"], "RESULT_UNCONFIRMED")
+        self.assertTrue(any(
+            call[1] == "DELETE" and call[2].endswith("/issues/16428/labels/gateway-result-unconfirmed")
+            for call in api_calls
+        ))
         self.assertTrue(any(
             call[1] == "PATCH" and call[2].endswith("/issues/comments/123")
             for call in api_calls
