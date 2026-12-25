@@ -28,8 +28,8 @@ No PAT, second App registration, source-repository secret, destination writer to
 
 1. Gateway dispatches the workflow with the request ID, originating Issue, trusted requester identity, and exact repository IDs.
 2. The workflow validates those values against the reviewed collector map before source collection.
-3. The Gateway App inventories only the bounded installation metadata needed to resolve the exact repository IDs; inventory pagination is capped at one page per endpoint.
-4. The canonical collector reads only the exact allowlisted repository and caps every source endpoint at one page.
+3. The Gateway App inventories only the bounded installation metadata needed to resolve the exact repository IDs. Installation repositories are listed in 50-repository pages with a separate 20-page hard cap (up to 1,000 installed repositories); this inventory limit is independent of evidence endpoint limits.
+4. The canonical collector reads only the exact allowlisted repository and caps every source evidence endpoint at one page.
 5. Candidate and Evidence Bundle schemas are validated and the privacy audit runs before artifact publication.
 6. The workflow uploads short-lived evidence diagnostics and a sanitized per-repository `api-usage.json` artifact, then publishes a sanitized run summary to the Gateway Issue Inbox.
 
@@ -53,6 +53,7 @@ This inventory path is separate from evidence ingestion. It does not authorize e
 ## Current limitations
 
 - Collection is explicitly dispatched through Gateway; there is no scheduled evidence-ingestion run.
-- The approved scope is the exact repository IDs in the collector map and one page per endpoint.
+- The approved scope is the exact repository IDs in the collector map. Source evidence endpoints remain limited to one page each; installation inventory uses the separate 50-repository/20-page cap.
+- The 120-request hourly budget includes installation inventory and source collection requests; the Gateway guard remains fail-closed.
 - Destination persistence is disabled. A future write path requires a new owner-approved decision and a separate Gateway preflight.
 - Full-corpus strategic processing and decision proposals remain owned by OpenStrategist, not Gateway.
