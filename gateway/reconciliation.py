@@ -84,7 +84,8 @@ REASON_REQUIRED_EVIDENCE: dict[str, tuple[str, ...]] = {
         "tag_message_matches", "workflow_matches", "workflow_id", "run_count",
         "failed_run_id", "failed_run_event", "failed_run_status",
         "failed_run_conclusion", "failed_run_ref", "failed_run_head_sha",
-        "artifact_count", "release_count", "draft_count",
+        "artifact_name", "artifact_inventory_complete", "artifact_count",
+        "usable_artifact_count", "expired_artifact_count", "release_count", "draft_count",
     ),
 }
 
@@ -226,7 +227,7 @@ def build_reconciliation_notice(
         "resolution": str((diagnosis or {}).get("resolution") or ""),
         "close_reason": str((diagnosis or {}).get("close_reason") or ""),
         "retry_authorized": (diagnosis or {}).get("retry_authorized") is True,
-        "policy": str((diagnosis or {}).get("policy") or ("One retry is authorized only through retry_of_issue_number with the same semantic idempotency key; never recreate or retarget the immutable tag." if (diagnosis or {}).get("retry_authorized") is True else "Gateway request lifecycle is finalized; unresolved outcome is preserved for explicit future inspection; never replay an ambiguous mutation.")),
+        "policy": str((diagnosis or {}).get("policy") or ("Exact published release verified; predecessor is completed and no retry is authorized." if (diagnosis or {}).get("resolution") == "published" else ("One retry is authorized only through retry_of_issue_number with the same semantic idempotency key; never recreate or retarget the immutable tag." if (diagnosis or {}).get("retry_authorized") is True else "Gateway request lifecycle is finalized; unresolved outcome is preserved for explicit future inspection; never replay an ambiguous mutation."))),
     }
 
 
@@ -479,6 +480,7 @@ def _diagnose_release_workflow_retry(
         or not isinstance(target_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", target_sha)
         or not isinstance(tag_message, str) or not tag_message
         or not isinstance(workflow_path, str) or not workflow_path.startswith(".github/workflows/")
+        or not isinstance(artifact_name, str) or not artifact_name
     ):
         return _unresolved(ReasonCode.SEMANTIC_READBACK_UNVERIFIED.value, "Release request lacks exact tag, target, tag message, or workflow identity.")
     try:
@@ -522,6 +524,7 @@ def _diagnose_release_workflow_retry(
         "tag_name": tag_name,
         "target_sha": target_sha,
         "workflow_path": workflow_path,
+        "artifact_name": artifact_name,
         "mutation_count": len(mutation_evidence),
         "mutation_evidence_sha256": mutation_sha,
     }
@@ -578,7 +581,7 @@ def _diagnose_release_workflow_retry(
             or run.get("path") != workflow_path
             or run.get("event") != "push"
             or run.get("status") != "completed"
-            or run.get("conclusion") != "failure"
+            or run.get("conclusion") not in {"failure", "cancelled"}
             or run.get("ref") != f"refs/tags/{tag_name}"
             or run.get("head_branch") != tag_name
             or run.get("head_sha") != target_sha
@@ -589,19 +592,46 @@ def _diagnose_release_workflow_retry(
         artifacts_doc = read(f"{repo_path}/actions/runs/{run_id}/artifacts?per_page=100")
         artifacts = artifacts_doc.get("artifacts") if isinstance(artifacts_doc, dict) else None
         artifact_total = artifacts_doc.get("total_count") if isinstance(artifacts_doc, dict) else None
-        if not isinstance(artifacts, list) or type(artifact_total) is not int or artifact_total != len(artifacts):
+        if not isinstance(artifacts, list) or type(artifact_total) is not int or artifact_total != len(artifacts) or artifact_total >= 100:
             raise RuntimeError("artifact inventory is incomplete")
-        if artifact_total != 0:
-            raise ValueError("the failed workflow run already has an artifact")
+        if artifact_total > 1:
+            raise ValueError("failed workflow run has multiple artifacts and cannot be safely retried")
+        expired_artifact_count = 0
+        usable_artifact_count = 0
+        for artifact in artifacts:
+            if (
+                not isinstance(artifact, dict)
+                or artifact.get("name") != artifact_name
+                or type(artifact.get("expired")) is not bool
+                or type(artifact.get("size_in_bytes")) is not int
+                or artifact.get("size_in_bytes") <= 0
+            ):
+                raise ValueError("failed workflow artifact name, expiry, or size is not verifiable")
+            if artifact["expired"]:
+                expired_artifact_count += 1
+            else:
+                usable_artifact_count += 1
+        if usable_artifact_count:
+            raise ValueError("the failed workflow run has a usable distribution artifact")
 
-        releases = read(f"{repo_path}/releases?per_page=100")
+        releases_path = f"{repo_path}/releases?per_page=100"
+        releases = read(releases_path)
         if not isinstance(releases, list) or len(releases) >= 100:
             raise RuntimeError("release inventory is incomplete")
         matching_releases = [item for item in releases if isinstance(item, dict) and item.get("tag_name") == tag_name]
-        draft_count = sum(1 for item in matching_releases if item.get("draft") is True)
-        published_count = sum(1 for item in matching_releases if item.get("draft") is False)
-        if matching_releases:
-            raise ValueError("a draft or published release already exists for the tag")
+        draft_releases = [item for item in matching_releases if item.get("draft") is True]
+        published_releases = [item for item in matching_releases if item.get("draft") is False]
+        if len(matching_releases) > 1 or len(draft_releases) > 0:
+            evidence.update({
+                "release_count": len(published_releases),
+                "draft_count": len(draft_releases),
+                "artifact_count": artifact_total,
+                "artifact_inventory_complete": True,
+                "usable_artifact_count": usable_artifact_count,
+                "expired_artifact_count": expired_artifact_count,
+                "readback_path": releases_path,
+            })
+            raise ValueError("multiple releases or a draft release already exist for the tag")
 
         evidence.update({
             "tag_ref_sha": tag_ref_sha,
@@ -613,15 +643,62 @@ def _diagnose_release_workflow_retry(
             "failed_run_id": run_id,
             "failed_run_event": "push",
             "failed_run_status": "completed",
-            "failed_run_conclusion": "failure",
+            "failed_run_conclusion": run.get("conclusion"),
             "failed_run_ref": f"refs/tags/{tag_name}",
             "failed_run_head_sha": target_sha,
             "failed_run_url": str(run.get("html_url") or ""),
             "artifact_count": artifact_total,
-            "release_count": published_count,
-            "draft_count": draft_count,
-            "readback_path": runs_path,
+            "artifact_inventory_complete": True,
+            "usable_artifact_count": usable_artifact_count,
+            "expired_artifact_count": expired_artifact_count,
+            "release_count": len(published_releases),
+            "draft_count": len(draft_releases),
         })
+
+        if published_releases:
+            release = published_releases[0]
+            assets = release.get("assets")
+            if (
+                release.get("name") != tag_name
+                or release.get("body") != params.get("body")
+                or release.get("prerelease") is not ("-" in tag_name)
+                or not isinstance(assets, list)
+                or not assets
+                or len(assets) >= 100
+                or any(
+                    not isinstance(asset, dict)
+                    or asset.get("state") != "uploaded"
+                    or type(asset.get("size")) is not int
+                    or asset.get("size") <= 0
+                    or not isinstance(asset.get("name"), str)
+                    or not asset.get("name")
+                    or not isinstance(asset.get("digest"), str)
+                    or not asset.get("digest")
+                    for asset in assets
+                )
+            ):
+                raise ValueError("published release metadata or uploaded asset inventory does not match the request")
+            evidence.update({
+                "release_id": release.get("id"),
+                "release_url": str(release.get("html_url") or ""),
+                "release_asset_count": len(assets),
+                "release_metadata_matches": True,
+                "release_assets_complete": True,
+                "readback_path": releases_path,
+                "verified_fields": ["tag_name", "name", "body", "draft", "prerelease", "assets"],
+            })
+            return {
+                "status": "resolved",
+                "reason_code": ReasonCode.SEMANTIC_POSTCONDITION_VERIFIED.value,
+                "reason": "The exact release tag is already published with matching immutable metadata and a complete uploaded asset inventory.",
+                "resolution": "published",
+                "close_reason": "completed",
+                "retry_authorized": False,
+                "evidence": evidence,
+                "missing_evidence": [],
+            }
+
+        evidence["readback_path"] = runs_path
     except RuntimeError as exc:
         return _unresolved(ReasonCode.READBACK_UNAVAILABLE.value, f"Release read-only verification could not complete: {str(exc)[:180]}.", evidence)
     except (ValueError, TypeError, KeyError) as exc:
