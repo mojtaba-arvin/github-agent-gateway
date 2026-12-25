@@ -19,12 +19,14 @@ class OpenStrategistEvidencePersistenceWorkflowTests(unittest.TestCase):
             "gateway_requester_id",
             "gateway_requester_login",
             "source_artifact_run_id",
-            "source_artifact_attempt",
         ):
             self.assertIn(f"      {name}:", dispatch)
             match = re.search(rf"(?ms)^      {re.escape(name)}:\n(.*?)(?=^      [a-z_]+:|\\Z)", dispatch)
             self.assertIsNotNone(match, name)
             self.assertIn("required: true", match.group(1), name)
+        attempt_section = dispatch.split("      source_artifact_attempt:", 1)[1]
+        self.assertIn("required: true", attempt_section)
+        self.assertIn('default: "1"', attempt_section)
         self.assertIn("mojtaba-repository-automation[bot]", workflow)
         self.assertIn('".github/workflows/openstrategist-evidence-ingestion.yml"', workflow)
         self.assertIn('run.get("conclusion") != "success"', workflow)
