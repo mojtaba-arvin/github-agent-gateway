@@ -752,7 +752,7 @@
       "permission": "administration:read",
       "scope": "repository",
       "status": "registered_not_live_verified",
-      "official_docs": "https://docs.github.com/en/rest/actions/policies",
+      "official_docs": "https://docs.github.com/en/rest/actions/policies?apiVersion=2026-03-10",
       "notes": "List repository Actions execution policies; bounded pagination; App-backed acceptance pending."
     },
     {
@@ -763,7 +763,7 @@
       "permission": "administration:read",
       "scope": "repository",
       "status": "registered_not_live_verified",
-      "official_docs": "https://docs.github.com/en/rest/actions/policies",
+      "official_docs": "https://docs.github.com/en/rest/actions/policies?apiVersion=2026-03-10",
       "notes": "Read one exact repository Actions execution policy; App-backed acceptance pending."
     },
     {
@@ -774,7 +774,7 @@
       "permission": "administration:write",
       "scope": "repository",
       "status": "registered_not_live_verified",
-      "official_docs": "https://docs.github.com/en/rest/actions/policies",
+      "official_docs": "https://docs.github.com/en/rest/actions/policies?apiVersion=2026-03-10",
       "notes": "Create active policy scoped to exact workflow file paths only; supports restrict_action_events and restrict_actions_actors; read-back verified; App-backed acceptance pending."
     },
     {
@@ -785,7 +785,7 @@
       "permission": "administration:write",
       "scope": "repository",
       "status": "registered_not_live_verified",
-      "official_docs": "https://docs.github.com/en/rest/actions/policies",
+      "official_docs": "https://docs.github.com/en/rest/actions/policies?apiVersion=2026-03-10",
       "notes": "Update an exact policy only with expected_policy_sha256 matching the current read; exact workflow-path scope and full policy read-back required; App-backed acceptance pending."
     }
   ],
