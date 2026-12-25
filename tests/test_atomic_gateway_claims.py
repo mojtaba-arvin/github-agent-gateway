@@ -166,7 +166,7 @@ class ReleaseRetryClaimTests(unittest.TestCase):
     def test_predecessor_mismatch_or_missing_receipt_fails_closed(self):
         body, original_params = self._release_request()
         issue = {"state": "closed", "body": body}
-        comments = [{"user": {"login": "github-actions[bot]}, "body": "gateway-reconciliation:v1\n{}"}]
+        comments = [{"user": {"login": "github-actions[bot]"}, "body": "gateway-reconciliation:v1\n{}"}]
 
         def api(method, path, payload=None):
             if method == "GET" and path == "/issues/15167":
