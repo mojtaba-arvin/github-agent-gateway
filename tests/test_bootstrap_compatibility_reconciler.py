@@ -240,13 +240,13 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
         baseline_catalog = json.loads(files["docs/reference/gateway/github-app-capabilities.json"])
         baseline_capability = next(item for item in baseline_catalog["capabilities"] if item["id"] == "GH-021")
         baseline_template = baseline_capability["parameters"]["template_update"]
-        baseline_template["release_version"] = "0.2.23"
-        baseline_template["release_tag"] = "v0.2.23"
-        baseline_template["release_commit"] = "41b015994c617fd1921d79c96daf1fc04fef08c6"
-        baseline_template["preview"]["values"]["source_commit"] = "41b015994c617fd1921d79c96daf1fc04fef08c6"
-        baseline_template["apply"]["values"]["source_commit"] = "41b015994c617fd1921d79c96daf1fc04fef08c6"
+        baseline_template["release_version"] = "1.0.12"
+        baseline_template["release_tag"] = "v1.0.12"
+        baseline_template["release_commit"] = "052716a23467266e4e081dc3482a72f58100dde3"
+        baseline_template["preview"]["values"]["source_commit"] = "052716a23467266e4e081dc3482a72f58100dde3"
+        baseline_template["apply"]["values"]["source_commit"] = "052716a23467266e4e081dc3482a72f58100dde3"
         files["docs/reference/gateway/github-app-capabilities.json"] = json.dumps(baseline_catalog, indent=2, ensure_ascii=False) + "\n"
-        old_primary = "41b015994c617fd1921d79c96daf1fc04fef08c6"
+        old_primary = "052716a23467266e4e081dc3482a72f58100dde3"
         contract_test, assertion_count = re.subn(
             r'(assertEqual\(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, ")[0-9a-f]{40}("\))',
             rf'\g<1>{old_primary}\g<2>',
@@ -262,13 +262,8 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
             count=1,
         )
         self.assertEqual(queue_count, 1)
-        files["docs/product/capabilities.md"] = (
-            files["docs/product/capabilities.md"]
-            .replace("Bootstrap v1.0.0", "Bootstrap v0.2.23")
-            .replace("Bootstrap component version " + "\x60" + "1.0.0" + "\x60", "Bootstrap component version " + "\x60" + "0.2.23" + "\x60")
-            .replace("4aef0587d5adb5b06a1f2405c0f9f803ea65346d", old_primary)
-        )
-        files["VERSION"] = "0.3.5\n"
+        # The checked-in product and human catalogs already represent the v1.0.12 baseline.
+        files["VERSION"] = "0.5.0\n"
         original_version = files["VERSION"]
         original_target_skill = files["templates/target-agent-skill.json"]
         original_changelog = files["CHANGELOG.md"]
@@ -277,13 +272,15 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
         adoption = next(item for item in before_schema["allOf"] if item.get("if", {}).get("properties", {}).get("operation", {}).get("const") == "bootstrap.adoption")
         initial_adoption_preview = next(item for item in adoption["then"]["properties"]["params"]["oneOf"] if item.get("properties", {}).get("operation", {}).get("const") == "preview")
         initial_pin = initial_adoption_preview["properties"]["source_commit"]["const"]
+        baseline_template["gateway_child"] = {"gateway_version": "0.4.0", "gateway_ref": "1adf15e1a814099b07c9430b4a83ce0162de8e26"}
+        files["docs/reference/gateway/github-app-capabilities.json"] = json.dumps(baseline_catalog, indent=2, ensure_ascii=False) + "\n"
         release = {
-            "version": "0.2.25",
-            "tag": "v0.2.25",
+            "version": "1.0.13",
+            "tag": "v1.0.13",
             "release_commit": "5ee42534d48b3a4ce0ded5daf30e669754735dee",
             "functional_source_commit": "7d5c3fd57d4207b34ccaf002ae3140508101d24c",
             "descriptor_sha256": "1dec069e2274575ea10cb2f51688b8797b531c992f0b0174c4318dedabe718c1",
-            "gateway_child": {"gateway_version": "0.3.3", "gateway_ref": "8b0b156156411db9cc4ba964e71cbe420a0dc75a"},
+            "gateway_child": {"gateway_version": "0.4.1", "gateway_ref": "1111111111111111111111111111111111111111"},
             "manifest_schema_versions": [2],
         }
 
@@ -292,9 +289,10 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
         catalog = json.loads(rendered["docs/reference/gateway/github-app-capabilities.json"])
         capability = next(item for item in catalog["capabilities"] if item["id"] == "GH-021")
         template = capability["parameters"]["template_update"]
-        self.assertEqual(template["release_version"], "0.2.25")
+        self.assertEqual(template["release_version"], "1.0.13")
         self.assertEqual(template["release_commit"], "5ee42534d48b3a4ce0ded5daf30e669754735dee")
         self.assertEqual(template["functional_source_commit"], "7d5c3fd57d4207b34ccaf002ae3140508101d24c")
+        self.assertEqual(template["gateway_child"], {"gateway_version": "0.4.1", "gateway_ref": "1111111111111111111111111111111111111111"})
         self.assertEqual(template["preview"]["values"]["source_commit"], "5ee42534d48b3a4ce0ded5daf30e669754735dee")
         self.assertEqual(template["apply"]["values"]["source_commit"], "5ee42534d48b3a4ce0ded5daf30e669754735dee")
         self.assertIn(old_primary, template["accepted_source_commits"])
@@ -316,10 +314,10 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
         self.assertIn('BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT = "' + "5ee42534d48b3a4ce0ded5daf30e669754735dee" + '"', code)
         self.assertIn('"' + old_primary + '"', code)
         contract_test = rendered["tests/test_gateway_api_contract.py"]
-        self.assertIn('if "Immutable Bootstrap v0.2.25 release commit" in line', contract_test)
+        self.assertIn('if "Immutable Bootstrap v1.0.13 release commit" in line', contract_test)
         self.assertEqual(rendered["templates/target-agent-skill.json"], original_target_skill)
-        self.assertIn("Bootstrap 0.2.25", rendered["skills/github-agent-gateway/SKILL.md"])
-        self.assertIn("Bootstrap v0.2.25", rendered[".github/agent-capabilities.md"])
+        self.assertIn("Bootstrap 1.0.13", rendered["skills/github-agent-gateway/SKILL.md"])
+        self.assertIn("Bootstrap v1.0.13", rendered[".github/agent-capabilities.md"])
         self.assertEqual(rendered["CHANGELOG.md"], original_changelog)
 
 
@@ -332,8 +330,9 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
         updated = reconciler.update_test_contract(
             content,
             release,
-            "ff348abf385b83321c51c683806499839613e701",
+            "052716a23467266e4e081dc3482a72f58100dde3",
             [
+                "052716a23467266e4e081dc3482a72f58100dde3",
                 "ff348abf385b83321c51c683806499839613e701",
                 "73cb813f298f8d1a7a72ec80e6c1bf401ac341ff",
             ],
