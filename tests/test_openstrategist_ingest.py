@@ -305,5 +305,106 @@ class InboxSummaryTests(unittest.TestCase):
         self.assertNotIn("private-key", rendered.lower())
 
 
+class OwnerPortfolioAllowlistTests(unittest.TestCase):
+    def write_owner_scope(self, root: Path, *, manifest_owner_id: int = 6056661, policy_owner_id: int = 6056661):
+        manifest_dir = root / "data" / "portfolio"
+        policy_dir = root / "policies" / "autonomy" / "v1"
+        manifest_dir.mkdir(parents=True)
+        policy_dir.mkdir(parents=True)
+        manifest = {
+            "inventory_state": "complete",
+            "owner": {"github_user_id": manifest_owner_id, "login": "mojtaba-arvin"},
+            "repositories": [
+                {
+                    "repository_id": "1001", "full_name": "mojtaba-arvin/alpha",
+                    "owner": {"github_user_id": 6056661, "login": "mojtaba-arvin"},
+                    "access_scope": "owner", "visibility": "public", "archived": False,
+                    "disabled": False, "lifecycle_state": "active", "eligible_for_collection": True,
+                },
+                {
+                    "repository_id": "1002", "full_name": "mojtaba-arvin/private",
+                    "owner": {"github_user_id": 6056661, "login": "mojtaba-arvin"},
+                    "access_scope": "owner", "visibility": "private", "archived": False,
+                    "disabled": False, "lifecycle_state": "active", "eligible_for_collection": True,
+                },
+                {
+                    "repository_id": "1003", "full_name": "mojtaba-arvin/archived",
+                    "owner": {"github_user_id": 6056661, "login": "mojtaba-arvin"},
+                    "access_scope": "owner", "visibility": "public", "archived": True,
+                    "disabled": False, "lifecycle_state": "active", "eligible_for_collection": True,
+                },
+                {
+                    "repository_id": "1004", "full_name": "mojtaba-arvin/not-eligible",
+                    "owner": {"github_user_id": 6056661, "login": "mojtaba-arvin"},
+                    "access_scope": "owner", "visibility": "public", "archived": False,
+                    "disabled": False, "lifecycle_state": "active", "eligible_for_collection": False,
+                },
+            ],
+        }
+        policy = {
+            "status": "enabled",
+            "owner": {"github_user_id": policy_owner_id, "login": "mojtaba-arvin"},
+            "scope": {
+                "repository_selection": "owner_owned", "allowlist": [], "denylist": [],
+                "include_private": False, "include_archived": False, "require_verified_owner": True,
+            },
+            "operations": {"allowed": ["evidence.collect"]},
+        }
+        (manifest_dir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+        (policy_dir / "self-owned-pilot.json").write_text(json.dumps(policy), encoding="utf-8")
+
+    def test_owner_policy_selects_only_public_active_eligible_owner_repositories(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            self.write_owner_scope(root)
+            self.assertEqual(ingestion.owner_portfolio_repository_ids(root), {1001})
+
+    def test_allowlist_and_denylist_narrow_the_owner_portfolio(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            self.write_owner_scope(root)
+            policy_path = root / "policies" / "autonomy" / "v1" / "self-owned-pilot.json"
+            policy = json.loads(policy_path.read_text(encoding="utf-8"))
+            policy["scope"]["allowlist"] = ["mojtaba-arvin/alpha"]
+            policy["scope"]["denylist"] = ["mojtaba-arvin/alpha"]
+            policy_path.write_text(json.dumps(policy), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "no eligible source repositories"):
+                ingestion.owner_portfolio_repository_ids(root)
+
+    def test_owner_identity_mismatch_fails_closed(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            self.write_owner_scope(root, policy_owner_id=999)
+            with self.assertRaisesRegex(ValueError, "does not match"):
+                ingestion.owner_portfolio_repository_ids(root)
+
+    def test_incomplete_inventory_fails_closed(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            self.write_owner_scope(root)
+            path = root / "data" / "portfolio" / "manifest.json"
+            manifest = json.loads(path.read_text(encoding="utf-8"))
+            manifest["inventory_state"] = "partial"
+            path.write_text(json.dumps(manifest), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "must be complete"):
+                ingestion.owner_portfolio_repository_ids(root)
+
+    def test_requested_source_batch_must_be_a_subset_not_the_full_portfolio(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            collector = root / "collector"
+            destination = root / "destination"
+            (collector / "data" / "projects").mkdir(parents=True)
+            self.write_owner_scope(destination)
+            mapping = {
+                "projects": [{"project_id": "project-alpha", "repository_ids": ["1001"]}]
+            }
+            (collector / "data" / "projects" / "collector-map.json").write_text(json.dumps(mapping), encoding="utf-8")
+            self.assertEqual(
+                ingestion.allowlisted_repository_ids(collector, destination),
+                {1001},
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
