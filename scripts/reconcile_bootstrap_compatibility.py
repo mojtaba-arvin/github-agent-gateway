@@ -1041,13 +1041,21 @@ def update_test_contract(content: str, newest: dict[str, Any], old_sha: str,
     )
     if independence_count != 1 and "assertNotEqual(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT)" not in updated:
         raise ReconcileError("Cannot preserve independent self-adoption and Template Update source pins in contract tests")
+    initial_source = re.search(
+        r'assertEqual\(BOOTSTRAP_SOURCE_COMMIT, "([0-9a-f]{40})"\)',
+        updated,
+    )
+    if initial_source is None:
+        raise ReconcileError("Cannot locate the independent initial-adoption source pin in contract tests")
+    # The raw schema count includes initial-adoption fields when both workflows share one release commit.
+    expected_schema_count = 11 if newest["release_commit"] == initial_source.group(1) else 7
     updated, count = re.subn(
-        r"(schema_text\.count\(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT\), )11(\))",
-        r"\g<1>7\g<2>",
+        r"(schema_text\.count\(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT\), )\d+(\))",
+        rf"\g<1>{expected_schema_count}\g<2>",
         updated,
         count=1,
     )
-    if count != 1 and "schema_text.count(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT), 7)" not in updated:
+    if count != 1 and f"schema_text.count(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT), {expected_schema_count})" not in updated:
         raise ReconcileError("Cannot update the independent Template Update schema pin count")
     start = updated.find("expected_sources = [")
     if start < 0:
