@@ -354,14 +354,20 @@ def _result(operation: str, status: str, data: dict[str, Any]) -> dict[str, Any]
     return protocol_result(operation, status, data)
 
 
-def _call_with_template_update_source_compat(callback: Any, *args: Any, **kwargs: Any) -> Any:
+def _call_with_template_update_source_compat(
+    callback: Any,
+    *args: Any,
+    compat_source_commit: str | None = None,
+    **kwargs: Any,
+) -> Any:
     """Preserve the source-revision-specific Template Update tuple contract.
 
     Current approved consumers destructure all three values. Older approved
     consumers destructure only the Gateway identity and capability bases, so
     only those historical revisions receive the two-value compatibility view.
+    compat_source_commit is adapter-only metadata and is never forwarded to the Bootstrap callback.
     """
-    source_commit = kwargs.get("source_commit")
+    source_commit = compat_source_commit or kwargs.get("source_commit")
     if source_commit in BOOTSTRAP_TEMPLATE_UPDATE_THREE_VALUE_SOURCE_COMMITS:
         return callback(*args, **kwargs)
 
@@ -702,6 +708,7 @@ def execute(
                     github_api_client=client,
                     gateway_child_result=child_result,
                     commit_identity=commit_identity,
+                    compat_source_commit=source_commit,
                 )
             except Exception as exc:
                 failure = _adapter_error(exc, "template_update_apply")
