@@ -108,13 +108,13 @@ jobs:
               elif issue.get("state") != "open":
                   raise SystemExit("Gateway requests must be open Issues")
           body=issue.get("body") or ""
-          if not body.startswith("gateway-request:v1\\n"):
+          if not body.startswith("gateway-request:v1\n"):
               raise SystemExit("Gateway request envelope is missing")
           Path("gateway-request.txt").write_text(body,encoding="utf-8")
           with open(os.environ["GITHUB_OUTPUT"],"a",encoding="utf-8") as output:
-              output.write(f"issue_number={issue['number']}\\n")
-              output.write(f"actor_id={issue['user']['id']}\\n")
-              output.write(f"actor_login={issue['user']['login']}\\n")
+              output.write(f"issue_number={issue['number']}\n")
+              output.write(f"actor_id={issue['user']['id']}\n")
+              output.write(f"actor_login={issue['user']['login']}\n")
           PY
 
       - name: Validate envelope, schema, and operation parameters
