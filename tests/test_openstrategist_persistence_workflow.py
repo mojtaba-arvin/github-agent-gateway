@@ -19,9 +19,10 @@ class OpenStrategistEvidencePersistenceWorkflowTests(unittest.TestCase):
             "gateway_requester_login",
             "source_artifact_run_id",
             "source_artifact_attempt",
+            "tracking_issue_number",
         ):
             self.assertIn(f"      {name}:", dispatch)
-        self.assertGreaterEqual(dispatch.count("required: true"), 6)
+        self.assertGreaterEqual(dispatch.count("required: true"), 7)
         attempt_section = dispatch.split("      source_artifact_attempt:", 1)[1]
         self.assertIn('default: "1"', attempt_section)
         self.assertIn("mojtaba-repository-automation[bot]", workflow)
@@ -63,8 +64,33 @@ class OpenStrategistEvidencePersistenceWorkflowTests(unittest.TestCase):
         self.assertIn("--auto", workflow)
         self.assertIn("--squash", workflow)
         self.assertNotIn("git push origin main", workflow)
-        self.assertIn('branch="feat/issue-312-recovery-${GITHUB_RUN_ID}"', workflow)
+        self.assertIn('branch="feat/issue-${TRACKING_ISSUE_NUMBER}-recovery-${GITHUB_RUN_ID}"', workflow)
+        self.assertIn("Refs #${TRACKING_ISSUE_NUMBER}.", workflow)
+        self.assertNotIn("issue-312", workflow)
+        self.assertNotIn("Refs #312", workflow)
         self.assertIn('git commit -m "feat(evidence): persist gateway evidence bundles"', workflow)
+
+    def test_target_tracking_issue_is_open_feat_issue_with_gateway_marker_before_persist(self):
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("tracking_issue_number:", workflow)
+        self.assertIn("permission-issues: read", workflow)
+        self.assertIn("Validate OpenStrategist persistence tracking issue", workflow)
+        self.assertIn('issue.get("state") != "open"', workflow)
+        self.assertIn('"pull_request" in issue', workflow)
+        self.assertIn("gateway-evidence-persistence:v1", workflow)
+        self.assertIn('r"^feat\\([a-z0-9-]+\\):\\s+\\S"', workflow)
+        self.assertLess(
+            workflow.index("Validate Gateway identity and exact source artifact"),
+            workflow.index("Mint exact-destination Gateway issue-read token"),
+        )
+        self.assertLess(
+            workflow.index("Validate OpenStrategist persistence tracking issue"),
+            workflow.index("Mint exact-destination Gateway write token"),
+        )
+        self.assertLess(
+            workflow.index("Validate OpenStrategist persistence tracking issue"),
+            workflow.index("Open normal pull request for newly persisted bundles"),
+        )
 
     def test_idempotent_replay_does_not_create_branch_or_pr(self):
         workflow = WORKFLOW.read_text(encoding="utf-8")
