@@ -47,16 +47,15 @@ jobs:
       actions: read
       contents: read
     steps:
-      - name: Mint exact-destination Gateway write token
-        id: destination-write-token
+      - name: Mint exact-destination Gateway read token
+        id: destination-read-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
         with:
           client-id: ${{ vars.GATEWAY_APP_ID }}
           private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
           owner: mojtaba-arvin
           repositories: openstrategist
-          permission-contents: write
-          permission-pull-requests: write
+          permission-contents: read
 
       - name: Check out OpenStrategist destination
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -64,7 +63,7 @@ jobs:
           repository: mojtaba-arvin/openstrategist
           ref: main
           path: openstrategist-destination
-          token: ${{ steps.destination-write-token.outputs.token }}
+          token: ${{ steps.destination-read-token.outputs.token }}
           persist-credentials: false
 
       - name: Validate Gateway identity and exact source artifact
@@ -170,7 +169,33 @@ jobs:
           cat "$RUNNER_TEMP/persisted-bundles.json" >> "$GITHUB_STEP_SUMMARY"
           echo "report=$RUNNER_TEMP/persisted-bundles.json" >> "$GITHUB_OUTPUT"
 
+      - name: Stage newly persisted canonical bundles
+        id: stage
+        working-directory: openstrategist-destination
+        run: |
+          set -euo pipefail
+          git add data/ingestion/github
+          if git diff --cached --quiet; then
+            echo "has_changes=false" >> "$GITHUB_OUTPUT"
+            echo "All exact bundle bytes are already present; idempotent replay created no branch or PR." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "has_changes=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Mint exact-destination Gateway write token
+        id: destination-write-token
+        if: steps.stage.outputs.has_changes == 'true'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.GATEWAY_APP_ID }}
+          private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
+          owner: mojtaba-arvin
+          repositories: openstrategist
+          permission-contents: write
+          permission-pull-requests: write
+
       - name: Open normal pull request for newly persisted bundles
+        if: steps.stage.outputs.has_changes == 'true'
         working-directory: openstrategist-destination
         env:
           TARGET_WRITE_TOKEN: ${{ steps.destination-write-token.outputs.token }}
@@ -179,11 +204,6 @@ jobs:
           SOURCE_ARTIFACT_ATTEMPT: ${{ inputs.source_artifact_attempt }}
         run: |
           set -euo pipefail
-          git add data/ingestion/github
-          if git diff --cached --quiet; then
-            echo "All exact bundle bytes are already present; idempotent replay created no branch or PR." >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
           branch="feat/issue-312-source-bundles-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           git config user.name "mojtaba-repository-automation[bot]"
           git config user.email "6056661+mojtaba-repository-automation[bot]@users.noreply.github.com"
@@ -197,7 +217,7 @@ jobs:
           Persist the exact content-addressed Evidence Bundle bytes from Gateway ingestion run #${SOURCE_ARTIFACT_RUN_ID} (attempt ${SOURCE_ARTIFACT_ATTEMPT}) using the existing OpenStrategist persistence validator.
 
           - Exact source bytes are preserved; no JSON reserialization.
-          - Every bundle passes the Evidence Bundle schema, canonical digest, and privacy validation.
+          - Every bundle passes the Evidence Bundle contract, canonical digest, and privacy validation.
           - Only new canonical files are added; identical existing bytes are idempotent.
           - No source repository is written and no raw issue/PR text is persisted.
 
