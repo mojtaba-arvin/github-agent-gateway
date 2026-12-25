@@ -867,6 +867,7 @@ def render_updates(files: dict[str, str], releases: list[dict[str, Any]]) -> dic
     template = capability["parameters"]["template_update"]
     current = template.get("release_version")
     old_functional_source = template.get("functional_source_commit")
+    old_gateway_child = template.get("gateway_child")
     if not current:
         raise ReconcileError("GH-021 template_update.release_version must be initialized before automated reconciliation")
     current_version = semver(current)
@@ -881,6 +882,10 @@ def render_updates(files: dict[str, str], releases: list[dict[str, Any]]) -> dic
     template["release_commit"] = newest["release_commit"]
     template["functional_source_commit"] = newest["functional_source_commit"]
     template["descriptor_sha256"] = newest["descriptor_sha256"]
+    child = newest.get("gateway_child")
+    if not isinstance(child, dict) or not isinstance(child.get("gateway_version"), str) or not re.fullmatch(r"[0-9a-f]{40}", str(child.get("gateway_ref") or "")):
+        raise ReconcileError("Verified Bootstrap release has no qualified Gateway child pin")
+    template["gateway_child"] = {"gateway_version": child["gateway_version"], "gateway_ref": child["gateway_ref"]}
     for mode in ("preview", "apply"):
         template[mode]["values"]["source_commit"] = newest["release_commit"]
     template["accepted_source_commits"] = [newest["release_commit"], *[sha for sha in all_compat if sha != newest["release_commit"]]]
@@ -899,7 +904,7 @@ def render_updates(files: dict[str, str], releases: list[dict[str, Any]]) -> dic
         update_compatibility_discriminator(variant, newest["release_commit"])
         source["description"] = (
             f"Exact approved immutable Bootstrap {newest['version']} release commit {newest['release_commit']} for new existing-consumer Template Update requests; "
-            f"the release manifest binds functional source commit {newest['functional_source_commit']}. "
+            f"the release manifest binds functional source commit {newest['functional_source_commit']} and Gateway child v{child['gateway_version']} at {child['gateway_ref']}. "
             "Older immutable revisions are compatibility-only and require the exact existing PR binding for Preview or exact prior Preview bindings for Apply."
         )
 
@@ -925,6 +930,11 @@ def render_updates(files: dict[str, str], releases: list[dict[str, Any]]) -> dic
             f'"{old_functional_source}"',
             f'"{newest["functional_source_commit"]}"',
         )
+    if isinstance(old_gateway_child, dict):
+        files["tests/test_gateway_api_contract.py"] = files["tests/test_gateway_api_contract.py"].replace(
+            f"Gateway child version `{old_gateway_child['gateway_version']}`",
+            f"Gateway child version `{child['gateway_version']}`",
+        ).replace(old_gateway_child["gateway_ref"], child["gateway_ref"])
     files["tests/test_gateway_api_contract.py"], version_count = re.subn(
         r'("Bootstrap v)[0-9.]+(")',
         lambda match: f'{match.group(1)}{newest["version"]}{match.group(2)}',
@@ -980,10 +990,19 @@ def update_api_contract(content: str, newest: dict[str, Any], compatibility: lis
 
 
 def update_skill(content: str, newest: dict[str, Any], old_sha: str, old_version: str) -> str:
-    pattern = r"The primary source is the immutable Bootstrap v?[0-9.]+ release commit [0-9a-f]{40}; its release manifest pins component version [0-9.]+ to functional source commit [0-9a-f]{40}\."
+    pattern = (
+        r"The primary source is the immutable Bootstrap v?[0-9.]+ release commit [0-9a-f]{40}; "
+        r"its release manifest pins component version [0-9.]+ to functional source commit [0-9a-f]{40}"
+        r"(?: and Gateway child version [0-9.]+ at [0-9a-f]{40})?\."
+        r"(?: Keep the previous Bootstrap v?[0-9.]+ release commit [0-9a-f]{40} compatibility-only\.)?"
+    )
+    child = newest.get("gateway_child")
+    if not isinstance(child, dict):
+        raise ReconcileError("Verified Bootstrap release has no qualified Gateway child pin")
     replacement = (
         f"The primary source is the immutable Bootstrap {newest['version']} release commit {newest['release_commit']}; "
-        f"its release manifest pins component version {newest['version']} to functional source commit {newest['functional_source_commit']}. "
+        f"its release manifest pins component version {newest['version']} to functional source commit {newest['functional_source_commit']} "
+        f"and Gateway child version {child['gateway_version']} at {child['gateway_ref']}. "
         f"Keep the previous Bootstrap {old_version} release commit {old_sha} compatibility-only."
     )
     updated, count = re.subn(pattern, replacement, content, count=1)
@@ -993,12 +1012,20 @@ def update_skill(content: str, newest: dict[str, Any], old_sha: str, old_version
 
 
 def update_human_catalog(content: str, newest: dict[str, Any], old_sha: str, old_version: str) -> str:
-    pattern = r"Existing schema-v2 adopters use immutable Template Update release source `[0-9a-f]{40}` \(Bootstrap v[0-9.]+; release manifest binds component version [0-9.]+ to functional source `[0-9a-f]{40}`\);"
+    pattern = (
+        r"Existing schema-v2 adopters use immutable Template Update release source `[0-9a-f]{40}` "
+        r"\(Bootstrap v[0-9.]+; release manifest binds component version [0-9.]+ to functional source `[0-9a-f]{40}`"
+        r"(?: and Gateway child v[0-9.]+ at `[0-9a-f]{40}`)?\);"
+        r"(?: the previous Bootstrap v[0-9.]+ release (?:source|commit) `[0-9a-f]{40}` (?:is|remains) compatibility-only for already-bound work;)?"
+    )
+    child = newest.get("gateway_child")
+    if not isinstance(child, dict):
+        raise ReconcileError("Verified Bootstrap release has no qualified Gateway child pin")
     replacement = (
         f"Existing schema-v2 adopters use immutable Template Update release source `{newest['release_commit']}` "
         f"(Bootstrap v{newest['version']}; release manifest binds component version {newest['version']} "
-        f"to functional source `{newest['functional_source_commit']}`); the previous Bootstrap v{old_version} release commit "
-        f"`{old_sha}` remains compatibility-only for already-bound work;"
+        f"to functional source `{newest['functional_source_commit']}` and Gateway child v{child['gateway_version']} at `{child['gateway_ref']}`); "
+        f"the previous Bootstrap v{old_version} release commit `{old_sha}` remains compatibility-only for already-bound work;"
     )
     updated, count = re.subn(pattern, replacement, content, count=1)
     if count != 1:
@@ -1017,11 +1044,17 @@ def update_product_catalog(content: str, newest: dict[str, Any], old_sha: str, o
         r"Current primary Template Update source is the immutable Bootstrap v[0-9.]+ "
         r"release commit `[0-9a-f]{40}`; its release manifest binds Bootstrap component version "
         r"`[0-9.]+` to functional source `[0-9a-f]{40}`"
+        r"(?: and Gateway child version `[0-9.]+` at `[0-9a-f]{40}`)?"
+        r"(?:; the previous Bootstrap v[0-9.]+ release commit `[0-9a-f]{40}` (?:is|remains) compatibility-only for already-bound work)?"
     )
+    child = newest.get("gateway_child")
+    if not isinstance(child, dict):
+        raise ReconcileError("Verified Bootstrap release has no qualified Gateway child pin")
     replacement = (
         f"Current primary Template Update source is the immutable Bootstrap v{newest['version']} "
         f"release commit `{newest['release_commit']}`; its release manifest binds Bootstrap component version "
-        f"`{newest['version']}` to functional source `{newest['functional_source_commit']}`; "
+        f"`{newest['version']}` to functional source `{newest['functional_source_commit']}` "
+        f"and Gateway child version `{child['gateway_version']}` at `{child['gateway_ref']}`; "
         f"the previous Bootstrap v{old_version} release commit `{old_sha}` remains compatibility-only for already-bound work"
     )
     updated, count = re.subn(pattern, replacement, row, count=1)

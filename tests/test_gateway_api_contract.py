@@ -144,8 +144,8 @@ class GatewayRequestContractTests(unittest.TestCase):
             BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
             "Bootstrap v1.0.12",
             "1163a460bc52bfd97d8ee9ee6656fd1745c529f1",
-            "Gateway child version `0.3.3`",
-            "8b0b156156411db9cc4ba964e71cbe420a0dc75a",
+            "Gateway child version `0.4.0`",
+            "1adf15e1a814099b07c9430b4a83ce0162de8e26",
         ):
             self.assertIn(value, row)
 
@@ -156,6 +156,13 @@ class GatewayRequestContractTests(unittest.TestCase):
         )
         self.assertIn("1163a460bc52bfd97d8ee9ee6656fd1745c529f1", source_comment)
         self.assertIn("v1.0.8 remains compatibility-only", source_comment)
+        self.assertIn("Gateway child v0.4.0 at 1adf15e1a814099b07c9430b4a83ce0162de8e26", source_comment)
+        capability_catalog = json.loads((root / "docs/reference/gateway/github-app-capabilities.json").read_text(encoding="utf-8"))
+        capability = next(item for item in capability_catalog["capabilities"] if item["id"] == "GH-021")
+        self.assertEqual(capability["parameters"]["template_update"]["gateway_child"], {
+            "gateway_version": "0.4.0",
+            "gateway_ref": "1adf15e1a814099b07c9430b4a83ce0162de8e26",
+        })
 
     def test_gateway_failure_close_preserves_request_index_until_reconciliation(self):
         root = Path(__file__).resolve().parents[1]
