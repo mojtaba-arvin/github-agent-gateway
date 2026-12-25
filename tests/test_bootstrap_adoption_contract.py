@@ -248,7 +248,7 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
 
 
     def test_gh021_engines_share_current_release_pin_and_keep_initial_adoption_separate(self):
-        self.assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "052716a23467266e4e081dc3482a72f58100dde3")
+        self.assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "876d8c1164c120be2a3c0fba8c6c67045ab32bc2")
         self.assertIn("73cb813f298f8d1a7a72ec80e6c1bf401ac341ff", BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS)
         self.assertIn("ff348abf385b83321c51c683806499839613e701", BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS)
         self.assertIn("ff348abf385b83321c51c683806499839613e701", BOOTSTRAP_INITIAL_ADOPTION_APPLY_SOURCE_COMMITS)
@@ -268,7 +268,7 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
         self.assertNotEqual(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT)
         self.assertNotEqual(BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT)
         schema_text = (Path(__file__).resolve().parents[1] / "schemas/gateway-request-v1.schema.json").read_text(encoding="utf-8")
-        self.assertEqual(schema_text.count(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT), 11)
+        self.assertEqual(schema_text.count(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT), 7)
         self.assertEqual(schema_text.count("8d41897a096cb8377b26150914ca40a962114134"), 2)
 
 
@@ -495,6 +495,7 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
         preview = next(item for item in variants if item["properties"]["operation"]["const"] == "template_update_preview")
         apply = next(item for item in variants if item["properties"]["operation"]["const"] == "template_update_apply")
         expected_sources = [
+    "876d8c1164c120be2a3c0fba8c6c67045ab32bc2",
     "052716a23467266e4e081dc3482a72f58100dde3",
     "ff348abf385b83321c51c683806499839613e701",
     "73cb813f298f8d1a7a72ec80e6c1bf401ac341ff",
