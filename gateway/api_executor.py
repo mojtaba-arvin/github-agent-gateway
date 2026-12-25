@@ -3307,15 +3307,17 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
                     return _result(op, "ok", {"method": method, "path": p["path"], "data": data})
                 if method == "PUT":
                     current = client.get(resource_path, api_version=ACTIONS_POLICIES_API_VERSION)
-                    if not isinstance(current, dict) or type(current.get("id")) is not int:
-                        raise TaskError("Actions policy update preflight is incomplete; refusing to write")
+                    if (not isinstance(current, dict) or type(current.get("id")) is not int
+                            or current.get("source_type") != "Repository"):
+                        raise TaskError("Actions policy is inherited, not repository-owned, or incomplete; refusing to update it")
                     current_digest = hashlib.sha256(json.dumps(current, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest()
                     if p.get("expected_policy_sha256") != current_digest:
                         raise TaskError("Actions policy changed since inspection; refusing stale update")
                     response, _ = client.request("PUT", resource_path, p["body"], api_version=ACTIONS_POLICIES_API_VERSION)
                     readback = client.get(resource_path, api_version=ACTIONS_POLICIES_API_VERSION)
-                    if not isinstance(readback, dict) or any(readback.get(key) != p["body"][key] for key in ("name", "enforcement", "conditions", "rules")):
-                        raise TaskError("Actions policy read-back did not match the requested policy")
+                    if (not isinstance(readback, dict) or readback.get("source_type") != "Repository"
+                            or any(readback.get(key) != p["body"][key] for key in ("name", "enforcement", "conditions", "rules"))):
+                        raise TaskError("Actions policy read-back did not match the requested repository-owned policy")
                     verified_fields = ["name", "enforcement", "conditions", "rules"]
                     client.record_semantic_verification(resource_path, resource_path, verified_fields, readback)
                     return _result(op, "ok", {"method": method, "path": p["path"], "response": response,
@@ -3328,8 +3330,9 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
                     raise TaskError("Actions policy create response omitted a valid policy ID")
                 readback_path = repo + "/actions/policies/" + str(policy_id)
                 readback = client.get(readback_path, api_version=ACTIONS_POLICIES_API_VERSION)
-                if not isinstance(readback, dict) or any(readback.get(key) != p["body"][key] for key in ("name", "enforcement", "conditions", "rules")):
-                    raise TaskError("created Actions policy read-back did not match the requested policy")
+                if (not isinstance(readback, dict) or readback.get("source_type") != "Repository"
+                        or any(readback.get(key) != p["body"][key] for key in ("name", "enforcement", "conditions", "rules"))):
+                    raise TaskError("created Actions policy read-back did not match the requested repository-owned policy")
                 verified_fields = ["id", "name", "enforcement", "conditions", "rules"]
                 client.record_semantic_verification(resource_path, readback_path, verified_fields, readback)
                 return _result(op, "ok", {"method": method, "path": p["path"], "response": response,
