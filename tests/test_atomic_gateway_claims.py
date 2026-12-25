@@ -14,6 +14,7 @@ from scripts.acquire_gateway_claim import (
     acquire_claim,
     claim_tag_name,
     format_claim_message,
+    reuse_idempotency_claim,
     parse_claim_message,
     should_claim_idempotency,
     workflow_dispatch_idempotency_key,
@@ -286,6 +287,38 @@ class AtomicGatewayClaimTests(unittest.TestCase):
         self.assertIn(f"refs/tags/{claim_tag_name('request', REQUEST_ID)}", fake.refs)
         self.assertIn(f"refs/tags/{claim_tag_name('idempotency', IDEMPOTENCY_KEY)}", fake.refs)
 
+    def test_release_retry_reuses_predecessor_idempotency_tombstone_without_writing(self):
+        fake = FakeGitHub()
+        key = "release-workflow-v1:" + "e" * 64
+        predecessor = {
+            "issue_number": 15167,
+            "request_id": "bootstrap-release-original",
+            "request_digest": "a" * 64,
+        }
+        expected = {
+            "kind": "idempotency",
+            "key_sha256": hashlib.sha256(key.encode()).hexdigest(),
+            "issue_number": "15167",
+            "request_id_sha256": hashlib.sha256(predecessor["request_id"].encode()).hexdigest(),
+            "target_repository": "mojtaba-arvin/github-repository-bootstrap",
+            "operation": "rest.releases.publish_from_workflow",
+            "request_digest": predecessor["request_digest"],
+        }
+        tag = claim_tag_name("idempotency", key)
+        commit_sha = "b" * 40
+        fake.refs[f"refs/tags/{tag}"] = commit_sha
+        fake.commits[commit_sha] = {"message": format_claim_message("idempotency", key, expected)}
+
+        result = reuse_idempotency_claim(
+            fake, key=key, target_repository="mojtaba-arvin/github-repository-bootstrap",
+            operation="rest.releases.publish_from_workflow", predecessor=predecessor,
+        )
+        self.assertTrue(result["reused_existing_tombstone"])
+        self.assertEqual(result["predecessor_issue_number"], "15167")
+        self.assertEqual(result["commit_sha"], commit_sha)
+        self.assertEqual(fake.create_ref_calls, 0)
+        self.assertEqual(len(fake.commits), 1)
+
     def test_preview_does_not_claim_bootstrap_idempotency_key(self):
         preview = {
             "operation": "bootstrap.adoption",
@@ -306,14 +339,15 @@ class AtomicGatewayClaimTests(unittest.TestCase):
     def test_claim_token_is_gateway_scoped_and_least_privilege(self):
         root = Path(__file__).resolve().parents[1]
         workflow = (root / ".github/workflows/gateway-inbox-apply.yml").read_text(encoding="utf-8")
-        start = workflow.index("Mint Gateway-scoped contents-write claim token")
+        start = workflow.index("Mint Gateway-scoped claim token with predecessor issue read")
         end = workflow.index("Acquire atomic Gateway request and idempotency claims", start)
         claim_token_step = workflow[start:end]
         self.assertIn("owner: ${{ github.repository_owner }}", claim_token_step)
         self.assertIn("repositories: ${{ github.event.repository.name }}", claim_token_step)
         self.assertIn("permission-metadata: read", claim_token_step)
         self.assertIn("permission-contents: write", claim_token_step)
-        self.assertNotIn("permission-issues:", claim_token_step)
+        self.assertIn("permission-issues: read", claim_token_step)
+        self.assertNotIn("permission-issues: write", claim_token_step)
         self.assertNotIn("permission-actions:", claim_token_step)
 
     def test_apply_workflow_requires_claim_before_target_token_and_executor(self):
