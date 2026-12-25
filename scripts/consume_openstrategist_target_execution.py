@@ -920,6 +920,8 @@ def main() -> int:
     expected_preflight_request_id = os.environ["EXPECTED_PREFLIGHT_REQUEST_ID"]
     gateway_request_id = os.environ["GATEWAY_REQUEST_ID"]
     target_write_performed = False
+    write_state = {"performed": False}
+    plan = None
     try:
         plan, _, run = download_preflight(run_id, open_token, open_dir,
                                           expected_preflight_request_id, gateway_request_id)
@@ -947,7 +949,6 @@ def main() -> int:
 
         target_token = os.environ["TARGET_GH_TOKEN"]
         verify_target_repository(plan, target_token, open_dir)
-        write_state = {"performed": False}
         target_result = (execute_pull_request(plan, target_token, open_dir, write_state)
                          if plan["action"] == "pull_request.create"
                          else execute_issue_close(plan, target_token, open_dir, write_state))
@@ -970,8 +971,14 @@ def main() -> int:
         return 0
     except Exception as exc:
         code = str(exc) if isinstance(exc, ConsumerError) else f"consumer_error:{type(exc).__name__}"
-        write_result({"status": "blocked" if args.phase == "inspect" else "failed",
-                      "reason": code, "target_repo_write_performed": target_write_performed})
+        failure = {"status": "blocked" if args.phase == "inspect" else "failed",
+                   "reason": code,
+                   "target_repo_write_performed": target_write_performed or write_state["performed"]}
+        if plan:
+            failure.update({"execution_id": plan.get("execution_id"),
+                            "target_repository": plan.get("target_repository", {}).get("full_name"),
+                            "action": plan.get("action")})
+        write_result(failure)
         return 1
 
 
