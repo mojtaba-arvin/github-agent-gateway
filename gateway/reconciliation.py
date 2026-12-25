@@ -1175,6 +1175,86 @@ def diagnose_read_only(
     if (
         operation == "bootstrap.adoption"
         and params.get("operation") == "template_update_apply"
+        and payload.get("status") == "partial"
+        and data.get("adoption_status") == "PARTIAL"
+        and data.get("error_code") == "BOOTSTRAP_UNEXPECTED_EXCEPTION"
+        and data.get("stage") == "template_update_apply"
+        and data.get("source_commit") == "876d8c1164c120be2a3c0fba8c6c67045ab32bc2"
+        and "ValueError: not enough values to unpack (expected 3, got 2)" in str(data.get("summary") or "")
+        and isinstance(params.get("destination_base_sha"), str)
+        and SHA40_RE.fullmatch(params["destination_base_sha"])
+        and isinstance(params.get("plan_digest"), str)
+        and SHA256_RE.fullmatch(params["plan_digest"])
+        and isinstance(params.get("idempotency_key"), str)
+    ):
+        repository_status, repository_data = read_public(repository, f"/repos/{owner}/{name}")
+        default_branch = repository_data.get("default_branch") if repository_status == 200 and isinstance(repository_data, dict) else None
+        if not isinstance(default_branch, str) or not default_branch:
+            return _unresolved(reason_code, "The exact legacy Bootstrap Apply failure was recognized, but the target default branch could not be read.")
+        encoded_branch = urllib.parse.quote(default_branch, safe="")
+        ref_status, ref_data = read_public(repository, f"/repos/{owner}/{name}/git/ref/heads/{encoded_branch}")
+        observed_sha = ((ref_data.get("object") or {}).get("sha") if ref_status == 200 and isinstance(ref_data, dict) else None)
+        if observed_sha != params["destination_base_sha"]:
+            return _unresolved(reason_code, "The target default branch no longer matches the exact Preview base; the legacy Apply failure cannot be retried.")
+        evidence_document = {
+            "repository": repository,
+            "source_commit": data["source_commit"],
+            "destination_base_sha": params["destination_base_sha"],
+            "plan_digest": params["plan_digest"],
+            "idempotency_key": params["idempotency_key"],
+            "error_code": data["error_code"],
+            "error_signature": "ValueError:not-enough-values-expected-3-got-2",
+            "default_branch": default_branch,
+            "observed_default_branch_sha": observed_sha,
+            "reachable_mutations": 0,
+            "readback_count": 2,
+        }
+        evidence_sha256 = hashlib.sha256(
+            json.dumps(evidence_document, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        ).hexdigest()
+        proof = {
+            "verified": True,
+            "verifier_id": "gh021-v1013-apply-prewrite-v1",
+            "no_reachable_change": True,
+            "automatic_replay_allowed": False,
+            "retry_authorized": True,
+            "reachable_mutations": 0,
+            "readback_count": 2,
+            "evidence_sha256": evidence_sha256,
+            "target_state_sha256": hashlib.sha256(
+                f"{repository}:{default_branch}:{observed_sha}".encode("utf-8")
+            ).hexdigest(),
+            "observed_default_branch_sha": observed_sha,
+            "default_branch": default_branch,
+            "error_signature": evidence_document["error_signature"],
+        }
+        return {
+            "status": "resolved",
+            "reason_code": ReasonCode.NO_REACHABLE_CHANGE.value,
+            "reason": "The exact Bootstrap v1.0.13 Apply tuple-compatibility failure occurred before target writes; the default branch read-back still matches the immutable Preview base. One explicit predecessor-bound retry is authorized.",
+            "resolution": "no_target_mutation",
+            "close_reason": "not_planned",
+            "evidence": {
+                "request_id": request_id,
+                "request_digest": request_digest,
+                "repository": repository,
+                "operation": "bootstrap.adoption",
+                "source_commit": data.get("source_commit"),
+                "destination_base_sha": params.get("destination_base_sha"),
+                "plan_digest": params.get("plan_digest"),
+                "idempotency_key": params.get("idempotency_key"),
+                "target_mutation_count": 0,
+                "default_branch_readback_sha": observed_sha,
+                "mutation_evidence_sha256": evidence_sha256,
+                "reconciliation_proof": proof,
+                "terminal_result_comment_id": str(record.get("terminal_result_comment_id") or ""),
+                "workflow_run": str(record.get("terminal_result_run") or ""),
+            },
+            "retry_authorized": True,
+        }
+    if (
+        operation == "bootstrap.adoption"
+        and params.get("operation") == "template_update_apply"
         and payload.get("status") == "error"
         and data.get("adoption_status") == "FAILED_NO_TARGET_MUTATION"
         and data.get("no_writes") is True
@@ -1675,6 +1755,7 @@ NO_REACHABLE_CHANGE_VERIFIERS: dict[tuple[str, str], frozenset[str]] = {
     ("GH-021", "bootstrap.adoption"): frozenset({
         "gh021-blob-only-v1",
         "gh021-no-target-mutation-v1",
+        "gh021-v1013-apply-prewrite-v1",
     }),
 }
 
