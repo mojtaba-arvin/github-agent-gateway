@@ -3421,6 +3421,8 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
                     return _result(op, "ok", {"method": method, "path": p["path"], "data": data,
                                               "policy_sha256": policy_digest})
                 if method == "PUT":
+                    if query:
+                        raise TaskError("Actions policy updates do not accept caller-controlled query parameters")
                     current = client.get(resource_path, api_version=ACTIONS_POLICIES_API_VERSION)
                     if (not isinstance(current, dict) or type(current.get("id")) is not int
                             or current.get("source_type") != "Repository"):
@@ -3428,8 +3430,6 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
                     current_digest = hashlib.sha256(json.dumps(current, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest()
                     if p.get("expected_policy_sha256") != current_digest:
                         raise TaskError("Actions policy changed since inspection; refusing stale update")
-                    if query:
-                        raise TaskError("Actions policy updates do not accept caller-controlled query parameters")
                     existing_policies = client.paginate(repo + "/actions/policies?has_parents=true", api_version=ACTIONS_POLICIES_API_VERSION)
                     if not any(item.get("id") == current["id"] and item.get("source_type") == "Repository" for item in existing_policies):
                         raise TaskError("Actions policy inventory did not confirm the repository-owned policy; refusing update")
