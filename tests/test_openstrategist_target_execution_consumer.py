@@ -77,6 +77,8 @@ def make_plan(action: str = "pull_request.create") -> dict:
         "case_record_sha256": "f" * 64,
         "evidence_ledger_ref": "data/evidence-ledger/ledger.json",
         "evidence_ledger_digest": "1" * 64,
+        "execution_ledger_ref": "data/execution-ledger/executions.json",
+        "execution_ledger_digest": "4" * 64,
         "input_evidence_ids": ["evidence-1"],
         "hypothesis_ids": ["hypothesis-1"],
         "policy_id": "openstrategist-owner-portfolio-gate1",
@@ -212,8 +214,10 @@ class TargetExecutionValidationTests(unittest.TestCase):
             consumer.validate_action_payload(plan, decision, delegation)
 
     def test_data_path_traversal_is_rejected(self):
-        with self.assertRaises(consumer.ConsumerError):
-            consumer.safe_data_path(ROOT, "data/../secrets.json")
+        for path in ("data/../secrets.json", "data/../../outside.json"):
+            with self.subTest(path=path):
+                with self.assertRaises(consumer.ConsumerError):
+                    consumer.safe_data_path(ROOT, path)
 
 
     def test_schema_dependency_is_pinned_and_installed_in_ci_and_consumer(self):
