@@ -2097,29 +2097,51 @@ def _release_workflow_artifact_inventory(
         if retry_predecessor is not None:
             failed_run_id = retry_predecessor.get("failed_run_id")
             if type(failed_run_id) is not int or len(tag_pushes) != 1 or tag_pushes[0].get("id") != failed_run_id:
-                raise TaskError("retry may ignore only the exact predecessor failed tag-push run")
+                raise TaskError("retry may ignore only the exact predecessor tag-push run")
             if other_dispatches or unexpected_events:
                 raise TaskError("unexpected historical release workflow runs make retry ambiguous")
-            failed_run = client.get(f"{repo}/actions/runs/{failed_run_id}")
+            predecessor_run = client.get(f"{repo}/actions/runs/{failed_run_id}")
+            reuse_successful_artifact = retry_predecessor.get("reuse_successful_artifact") is True
             if (
-                not isinstance(failed_run, dict)
-                or failed_run.get("id") != failed_run_id
-                or failed_run.get("workflow_id") != workflow_id
-                or failed_run.get("path") != expected_run_path
-                or failed_run.get("event") != "push"
-                or failed_run.get("status") != "completed"
-                or failed_run.get("conclusion") not in {"failure", "cancelled"}
-                or failed_run.get("ref") != f"refs/tags/{tag_name}"
-                or failed_run.get("head_branch") != tag_name
-                or failed_run.get("head_sha") != target_sha
-                or failed_run.get("run_attempt") != 1
+                not isinstance(predecessor_run, dict)
+                or predecessor_run.get("id") != failed_run_id
+                or predecessor_run.get("workflow_id") != workflow_id
+                or predecessor_run.get("path") != expected_run_path
+                or predecessor_run.get("event") != "push"
+                or predecessor_run.get("status") != "completed"
+                or predecessor_run.get("head_branch") != tag_name
+                or predecessor_run.get("head_sha") != target_sha
+                or predecessor_run.get("run_attempt") != 1
             ):
-                raise TaskError("predecessor failed tag-push run no longer matches its verified receipt")
-            failed_artifacts = client.paginate(f"{repo}/actions/runs/{failed_run_id}/artifacts")
+                raise TaskError("predecessor tag-push run no longer matches its verified receipt")
+            predecessor_artifacts = client.paginate(f"{repo}/actions/runs/{failed_run_id}/artifacts")
+            if reuse_successful_artifact:
+                expected_artifact_id = retry_predecessor.get("artifact_id")
+                expected_artifact_size = retry_predecessor.get("artifact_size_in_bytes")
+                if (
+                    predecessor_run.get("conclusion") != "success"
+                    or not isinstance(predecessor_artifacts, list)
+                    or len(predecessor_artifacts) != 1
+                    or type(expected_artifact_id) is not int or expected_artifact_id <= 0
+                    or type(expected_artifact_size) is not int or expected_artifact_size <= 0
+                ):
+                    raise TaskError("successful predecessor run or reusable artifact inventory is not exact")
+                artifact = predecessor_artifacts[0]
+                if (
+                    not isinstance(artifact, dict)
+                    or artifact.get("id") != expected_artifact_id
+                    or artifact.get("name") != request.params.get("artifact_name")
+                    or artifact.get("expired") is not False
+                    or artifact.get("size_in_bytes") != expected_artifact_size
+                ):
+                    raise TaskError("predecessor successful-run artifact changed after reconciliation")
+                return predecessor_run
+            if predecessor_run.get("conclusion") not in {"failure", "cancelled"}:
+                raise TaskError("predecessor tag-push run is not the verified failed or cancelled run")
             expected_artifact_count = retry_predecessor.get("artifact_count")
-            if not isinstance(failed_artifacts, list) or len(failed_artifacts) != expected_artifact_count:
+            if not isinstance(predecessor_artifacts, list) or len(predecessor_artifacts) != expected_artifact_count:
                 raise TaskError("predecessor failed-run artifact inventory changed after reconciliation")
-            for artifact in failed_artifacts:
+            for artifact in predecessor_artifacts:
                 if (
                     not isinstance(artifact, dict)
                     or type(artifact.get("id")) is not int or artifact.get("id") <= 0
@@ -2205,7 +2227,7 @@ def _release_workflow_artifact_inventory(
     if (not isinstance(run, dict) or run.get("head_sha") != target_sha
             or run.get("head_branch") != tag_name or run.get("workflow_id") != workflow_id
             or run.get("event") not in {"push", "workflow_dispatch"}
-            or run.get("ref") != f"refs/tags/{tag_name}" or run.get("run_attempt") != 1
+            or run.get("run_attempt") != 1
             or run.get("path") != expected_run_path
             or run.get("status") != "completed" or run.get("conclusion") != "success"):
         raise TaskError("release workflow run failed exact tag, source, workflow, event, or completion read-back")
@@ -2271,6 +2293,7 @@ def _release_workflow_artifact_inventory(
         "tag_input": request.params.get("tag_input", "tag"),
         "retry_of_issue_number": request.params.get("retry_of_issue_number"),
         "ignored_failed_tag_push_run_id": retry_predecessor.get("failed_run_id") if retry_predecessor else None,
+        "reused_successful_tag_push_run": bool(retry_predecessor and retry_predecessor.get("reuse_successful_artifact") is True),
         "idempotency_claim_reused": retry_predecessor is not None,
         "asset_count": len(assets), "total_size": total_size,
     }

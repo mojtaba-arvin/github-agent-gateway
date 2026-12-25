@@ -493,8 +493,19 @@ def _diagnose_release_workflow_retry(
 
     terminal_payload = record.get("terminal_result_payload")
     terminal_status = record.get("terminal_status") or (result.get("status") if isinstance(result, dict) else None)
-    if terminal_status != "RESULT_UNCONFIRMED":
-        return _unresolved(ReasonCode.REQUEST_IDENTITY_MISMATCH.value, "Release predecessor is not a terminal unconfirmed result.")
+    if terminal_status not in {"RESULT_UNCONFIRMED", "failed"}:
+        return _unresolved(ReasonCode.REQUEST_IDENTITY_MISMATCH.value, "Release predecessor is not an eligible terminal result.")
+    predecessor_result = terminal_payload if isinstance(terminal_payload, dict) else {}
+    if terminal_status == "failed" and (
+        predecessor_result.get("error_category") != "EXECUTOR_REJECTED"
+        or predecessor_result.get("executor_outcome") != "failure"
+        or predecessor_result.get("stage") != "execution"
+        or predecessor_result.get("retryable") is not False
+    ):
+        return _unresolved(
+            ReasonCode.REQUEST_IDENTITY_MISMATCH.value,
+            "Failed release predecessor is not an exact non-retryable executor rejection at the execution stage.",
+        )
     mutation_evidence = record.get("mutation_evidence")
     if not isinstance(mutation_evidence, list):
         mutation_evidence = _mutation_evidence(result)
@@ -505,14 +516,24 @@ def _diagnose_release_workflow_retry(
     repo_path = f"/repos/{repository}"
     expected_mutations = [f"{repo_path}/git/tags", f"{repo_path}/git/refs"]
     observed_mutations = [str(item.get("path") or "") for item in mutation_evidence]
-    if (
-        len(mutation_evidence) != 2
-        or observed_mutations != expected_mutations
-        or any(item.get("method") != "POST" or item.get("accepted") is not True or item.get("outcome") != "accepted" or item.get("http_status") != 201 for item in mutation_evidence)
-    ):
+    if terminal_status == "failed" and mutation_evidence:
         return _unresolved(
             ReasonCode.REACHABLE_PARTIAL_WRITE.value,
-            "The predecessor does not contain exactly the accepted annotated-tag and tag-ref writes required for this retry classification.",
+            "A failed executor predecessor is eligible for artifact reuse only when it proves zero target mutations.",
+            {"mutation_count": len(mutation_evidence), "mutation_evidence_sha256": mutation_evidence_digest(mutation_evidence)},
+        )
+    if not mutation_evidence:
+        mutation_mode = "no_target_mutations"
+    elif (
+        len(mutation_evidence) == 2
+        and observed_mutations == expected_mutations
+        and all(item.get("method") == "POST" and item.get("accepted") is True and item.get("outcome") == "accepted" and item.get("http_status") == 201 for item in mutation_evidence)
+    ):
+        mutation_mode = "tag_and_ref_created"
+    else:
+        return _unresolved(
+            ReasonCode.REACHABLE_PARTIAL_WRITE.value,
+            "The predecessor mutation evidence is neither empty nor the exact accepted annotated-tag and tag-ref write pair.",
             {"mutation_count": len(mutation_evidence), "mutation_evidence_sha256": mutation_evidence_digest(mutation_evidence)},
         )
     mutation_sha = mutation_evidence_digest(mutation_evidence)
@@ -532,6 +553,12 @@ def _diagnose_release_workflow_retry(
         "artifact_name": artifact_name,
         "mutation_count": len(mutation_evidence),
         "mutation_evidence_sha256": mutation_sha,
+        "mutation_mode": mutation_mode,
+        "predecessor_terminal_status": terminal_status,
+        "predecessor_error_category": predecessor_result.get("error_category"),
+        "predecessor_executor_outcome": predecessor_result.get("executor_outcome"),
+        "predecessor_stage": predecessor_result.get("stage"),
+        "predecessor_retryable": predecessor_result.get("retryable"),
     }
     try:
         tag_ref_path = f"{repo_path}/git/ref/tags/{urllib.parse.quote(tag_name, safe='/')}"
@@ -586,21 +613,20 @@ def _diagnose_release_workflow_retry(
             or run.get("path") != workflow_path
             or run.get("event") != "push"
             or run.get("status") != "completed"
-            or run.get("conclusion") not in {"failure", "cancelled"}
-            or run.get("ref") != f"refs/tags/{tag_name}"
+            or run.get("conclusion") not in {"failure", "cancelled", "success"}
             or run.get("head_branch") != tag_name
             or run.get("head_sha") != target_sha
             or type(run.get("run_attempt")) is not int
             or run.get("run_attempt") != 1
         ):
-            raise ValueError("the unique tag-push workflow run is not the exact terminal failed run")
+            raise ValueError("the unique tag-push workflow run is not the exact terminal run")
         artifacts_doc = read(f"{repo_path}/actions/runs/{run_id}/artifacts?per_page=100")
         artifacts = artifacts_doc.get("artifacts") if isinstance(artifacts_doc, dict) else None
         artifact_total = artifacts_doc.get("total_count") if isinstance(artifacts_doc, dict) else None
         if not isinstance(artifacts, list) or type(artifact_total) is not int or artifact_total != len(artifacts) or artifact_total >= 100:
             raise RuntimeError("artifact inventory is incomplete")
         if artifact_total > 1:
-            raise ValueError("failed workflow run has multiple artifacts and cannot be safely retried")
+            raise ValueError("tag-push workflow run has multiple artifacts and cannot be safely retried")
         expired_artifact_count = 0
         usable_artifact_count = 0
         for artifact in artifacts:
@@ -612,7 +638,7 @@ def _diagnose_release_workflow_retry(
                 or type(artifact.get("size_in_bytes")) is not int
                 or artifact.get("size_in_bytes") <= 0
             ):
-                raise ValueError("failed workflow artifact name, expiry, or size is not verifiable")
+                raise ValueError("tag-push workflow artifact name, expiry, or size is not verifiable")
             if artifact["expired"]:
                 expired_artifact_count += 1
             else:
@@ -638,6 +664,22 @@ def _diagnose_release_workflow_retry(
             })
             raise ValueError("multiple releases or a draft release already exist for the tag")
 
+        retry_mode = "published" if published_releases else "rerun_failed_workflow"
+        if not published_releases:
+            if run.get("conclusion") == "success":
+                if terminal_status != "failed":
+                    raise ValueError("successful artifact reuse is limited to a failed pre-mutation executor attempt")
+                if mutation_mode != "no_target_mutations":
+                    raise ValueError("successful artifact reuse requires a predecessor with no target mutations")
+                if artifact_total != 1 or usable_artifact_count != 1 or expired_artifact_count != 0:
+                    raise ValueError("successful tag-push run must have exactly one unexpired distribution artifact")
+                retry_mode = "reuse_successful_artifact"
+            elif run.get("conclusion") in {"failure", "cancelled"}:
+                if usable_artifact_count:
+                    raise ValueError("failed workflow run has a usable distribution artifact")
+            else:
+                raise ValueError("tag-push workflow conclusion is not eligible for retry")
+        exact_artifact = artifacts[0] if artifact_total == 1 else {}
         evidence.update({
             "tag_ref_sha": tag_ref_sha,
             "tag_target_sha": target_sha,
@@ -645,15 +687,19 @@ def _diagnose_release_workflow_retry(
             "workflow_matches": True,
             "workflow_id": workflow_id,
             "run_count": 1,
+            "retry_mode": retry_mode,
             "failed_run_id": run_id,
             "failed_run_event": "push",
             "failed_run_status": "completed",
             "failed_run_conclusion": run.get("conclusion"),
             "failed_run_ref": f"refs/tags/{tag_name}",
+            "failed_run_head_branch": tag_name,
             "failed_run_head_sha": target_sha,
             "failed_run_url": str(run.get("html_url") or ""),
             "artifact_count": artifact_total,
             "artifact_inventory_complete": True,
+            "artifact_id": exact_artifact.get("id") if exact_artifact else None,
+            "artifact_size_in_bytes": exact_artifact.get("size_in_bytes") if exact_artifact else None,
             "usable_artifact_count": usable_artifact_count,
             "expired_artifact_count": expired_artifact_count,
             "release_count": len(published_releases),
@@ -707,8 +753,6 @@ def _diagnose_release_workflow_retry(
                 "missing_evidence": [],
             }
 
-        if usable_artifact_count:
-            raise ValueError("the failed workflow run has a usable distribution artifact")
         evidence["readback_path"] = runs_path
     except RuntimeError as exc:
         return _unresolved(ReasonCode.READBACK_UNAVAILABLE.value, f"Release read-only verification could not complete: {str(exc)[:180]}.", evidence)
@@ -718,7 +762,11 @@ def _diagnose_release_workflow_retry(
     return {
         "status": "resolved",
         "reason_code": ReasonCode.RELEASE_WORKFLOW_SAFE_TO_RETRY.value,
-        "reason": "The immutable annotated tag matches the requested commit and tag message; exactly one terminal failed-or-cancelled tag-push run is verified; no usable artifact, draft, or published release exists. One workflow_dispatch retry may reuse this tag and the existing semantic idempotency claim.",
+        "reason": (
+            "The immutable annotated tag matches the requested commit and tag message; the exact successful tag-push run has one unexpired artifact; the predecessor made no target mutations and no draft or published release exists. One retry may reuse this artifact and the existing semantic idempotency claim."
+            if retry_mode == "reuse_successful_artifact"
+            else "The immutable annotated tag matches the requested commit and tag message; exactly one terminal failed-or-cancelled tag-push run is verified; no usable artifact, draft, or published release exists. One workflow_dispatch retry may reuse this tag and the existing semantic idempotency claim."
+        ),
         "resolution": "safe_to_retry",
         "close_reason": "not_planned",
         "retry_authorized": True,

@@ -1406,6 +1406,29 @@ class GatewayQueueRecordTests(unittest.TestCase):
         self.assertEqual(updated["status"],"failed")
         self.assertEqual(updated["terminal_status"],"failed")
 
+    def test_failed_executor_result_preserves_sanitized_retry_diagnosis_metadata(self):
+        body = "\n".join([
+            "gateway-result:v1", "", "Request: release-pre-mutation-failure",
+            "Status: failed",
+            "Workflow run: https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/51767433074",
+            "Error category: EXECUTOR_REJECTED",
+            "Executor outcome: failure",
+            "Stage: execution",
+            "Retryable: false",
+            "Mutation evidence: []",
+        ])
+        updated = terminal_record(
+            {"status": "dispatching", "request_id": "release-pre-mutation-failure"},
+            [{"id": 517, "user": {"login": "github-actions[bot]"}, "body": body}],
+        )
+        self.assertEqual(updated["terminal_status"], "failed")
+        payload = updated["terminal_result_payload"]
+        self.assertEqual(payload["mutation_evidence"], [])
+        self.assertEqual(payload["error_category"], "EXECUTOR_REJECTED")
+        self.assertEqual(payload["executor_outcome"], "failure")
+        self.assertEqual(payload["stage"], "execution")
+        self.assertIs(payload["retryable"], False)
+
     def test_repeated_reconciliation_is_idempotent(self):
         record={"status":"dispatching","request_id":"gateway-test"}
         comments=[{"id":21,"user":{"login":"github-actions[bot]"},"created_at":"2026-12-11T09:00:00Z",

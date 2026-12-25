@@ -148,6 +148,47 @@ class ReleaseRetryPredecessorTests(unittest.TestCase):
         with self.assertRaises(ReleaseRetryValidationError):
             self.verify()
 
+    def test_successful_tag_push_artifact_can_be_reused_after_no_mutation_failure(self):
+        self.evidence.update({
+            "retry_mode": "reuse_successful_artifact",
+            "failed_run_conclusion": "success",
+            "failed_run_head_branch": "v1.0.9",
+            "artifact_count": 1,
+            "expired_artifact_count": 0,
+            "usable_artifact_count": 1,
+            "artifact_id": 900,
+            "artifact_size_in_bytes": 2048,
+            "mutation_mode": "no_target_mutations",
+            "mutation_count": 0,
+            "mutation_evidence_sha256": "a" * 64,
+            "predecessor_terminal_status": "failed",
+            "predecessor_error_category": "EXECUTOR_REJECTED",
+            "predecessor_executor_outcome": "failure",
+            "predecessor_stage": "execution",
+            "predecessor_retryable": False,
+        })
+        result = self.verify()
+        self.assertTrue(result["reuse_successful_artifact"])
+        self.assertEqual(result["artifact_id"], 900)
+        self.assertEqual(result["artifact_size_in_bytes"], 2048)
+
+    def test_successful_artifact_reuse_rejects_any_predecessor_mutation(self):
+        self.evidence.update({
+            "retry_mode": "reuse_successful_artifact",
+            "failed_run_conclusion": "success",
+            "failed_run_head_branch": "v1.0.9",
+            "artifact_count": 1,
+            "expired_artifact_count": 0,
+            "usable_artifact_count": 1,
+            "artifact_id": 900,
+            "artifact_size_in_bytes": 2048,
+            "mutation_mode": "no_target_mutations",
+            "mutation_count": 1,
+            "mutation_evidence_sha256": "a" * 64,
+        })
+        with self.assertRaises(ReleaseRetryValidationError):
+            self.verify()
+
     def test_cancelled_tag_push_is_an_allowed_terminal_predecessor(self):
         self.evidence["failed_run_conclusion"] = "cancelled"
         result = self.verify()
