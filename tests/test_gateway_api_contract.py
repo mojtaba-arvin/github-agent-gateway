@@ -1921,6 +1921,30 @@ class BootstrapTemplateUpdateContractTests(unittest.TestCase):
         self.assertEqual(required_permissions_for_request(request), expected)
         self.assertTrue(request.spec.high_risk)
 
+    def test_template_update_apply_accepts_only_positive_retry_predecessor_number(self):
+        request = self.make_request(
+            "template_update_apply",
+            destination_base_sha="b" * 40,
+            plan_digest="c" * 64,
+            idempotency_key=self.idempotency_key("b" * 40, "c" * 64),
+            retry_of_issue_number=16395,
+        )
+        self.assertEqual(request.params["retry_of_issue_number"], 16395)
+        self.assertIn("retry_of_issue_number", request.spec.optional)
+        self.assertEqual(
+            request.permissions,
+            {"contents": "write", "workflows": "write", "issues": "write", "pull_requests": "write"},
+        )
+        for invalid in (0, -1, True, "16395"):
+            with self.subTest(invalid=invalid), self.assertRaises(TaskError):
+                self.make_request(
+                    "template_update_apply",
+                    destination_base_sha="b" * 40,
+                    plan_digest="c" * 64,
+                    idempotency_key=self.idempotency_key("b" * 40, "c" * 64),
+                    retry_of_issue_number=invalid,
+                )
+
     def test_template_update_apply_rejects_bad_key_and_unknown_fields(self):
         with self.assertRaises(TaskError):
             self.make_request(
