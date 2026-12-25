@@ -6174,3 +6174,19 @@ class ActionsExecutionPolicyExecutorTests(unittest.TestCase):
         }}]
         with self.assertRaisesRegex(TaskError, "cannot remove existing actors"):
             _actions_policy_preserves_existing(current, desired)
+
+
+    def test_policy_update_rejects_malformed_existing_rules(self):
+        current = self.PolicyClient().policy
+        current["rules"] = [{"type": {"unexpected": "object"}, "parameters": {}}]
+        with self.assertRaisesRegex(TaskError, "well-formed unique rule types"):
+            _actions_policy_preserves_existing(current, self.policy_body())
+
+    def test_policy_overlap_preflight_fails_closed_on_malformed_existing_scope(self):
+        malformed = {
+            "id": 101, "source_type": "Repository", "name": "Malformed policy",
+            "conditions": {"workflow_path": {"include": [None], "exclude": []}},
+            "rules": [],
+        }
+        with self.assertRaisesRegex(TaskError, "overlaps"):
+            _actions_policy_preflight([malformed], self.policy_body())
