@@ -5,6 +5,8 @@ Never log repository names or private/internal consumer identities.
 """
 from __future__ import annotations
 
+# Preview diagnostics explain readiness; they never authorize apply or widen scope.
+
 import json
 import os
 import re
