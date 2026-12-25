@@ -27,7 +27,7 @@ class BootstrapRolloutWorkflowDispatchContractTests(unittest.TestCase):
                 self.assertIn("        type: string", workflow)
             self.assertIn('cron: "*/15 * * * *"', workflow)
 
-    def test_consumer_rollout_schedules_apply_and_keeps_manual_preview_controls(self):
+    def test_consumer_rollout_schedules_preview_and_keeps_manual_apply_controls(self):
         workflow = (ROOT / ".github/workflows/bootstrap-consumer-rollout.yml").read_text(encoding="utf-8")
         self.assertIn("schedule:", workflow)
         self.assertIn('cron: "*/15 * * * *"', workflow)
@@ -36,7 +36,14 @@ class BootstrapRolloutWorkflowDispatchContractTests(unittest.TestCase):
         self.assertIn("if: github.event_name == 'schedule' || inputs.scope_expanded == true", workflow)
         self.assertIn("mode:", workflow)
         self.assertIn("apply_scope_confirmed:", workflow)
-        self.assertIn("github.event_name == 'schedule' && 'apply'", workflow)
+        self.assertIn("github.event_name == 'schedule' && 'preview'", workflow)
+        for name in ("source_issue_number", "actor_id", "actor_login"):
+            self.assertIn(f"      {name}:", workflow)
+        self.assertIn("GATEWAY_SOURCE_ISSUE_NUMBER: ${{ inputs.source_issue_number || '' }}", workflow)
+        self.assertIn("GATEWAY_ACTOR_ID: ${{ inputs.actor_id || '' }}", workflow)
+        self.assertIn("GATEWAY_ACTOR_LOGIN: ${{ inputs.actor_login || '' }}", workflow)
+        self.assertNotIn("GATEWAY_ACTOR_ID: ${{ github.actor_id }}", workflow)
+        self.assertNotIn("GATEWAY_ACTOR_LOGIN: ${{ github.actor }}", workflow)
 
     def test_discovery_and_classification_remain_read_only(self):
         for relative in WORKFLOWS:
