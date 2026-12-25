@@ -18,7 +18,7 @@ Every gateway-reconciliation:v1 notice carries a stable reason_code, a determini
 | CONFLICTING_TERMINAL_RESULTS | More than one incompatible terminal result exists for the same request. | Preserve all comments and require owner reconciliation. |
 | NO_REACHABLE_CHANGE | Authoritative read-only evidence proves no requested reachable mutation occurred. | Close as not planned; a future attempt requires a new request and admission. |
 | SEMANTIC_POSTCONDITION_VERIFIED | Exact target read-back proves the requested postcondition. | Close as completed. |
-| RELEASE_WORKFLOW_SAFE_TO_RETRY | The exact annotated release tag, one terminal failed tag-push run, and absence of artifacts/releases/drafts are verified. | Close the predecessor as not planned with `retry_authorized=true`; allow one explicit new request with `retry_of_issue_number` and the same semantic idempotency key. |
+| RELEASE_WORKFLOW_SAFE_TO_RETRY | The exact annotated release tag, one terminal failed-or-cancelled tag-push run, a complete artifact-name/expiry inventory with no usable artifact, and absence of releases/drafts are verified. | Close the predecessor as not planned with `retry_authorized=true`; allow one explicit new request with `retry_of_issue_number` and the same semantic idempotency key. |
 
 ## Read-only verifier registry
 
@@ -52,11 +52,12 @@ The `RELEASE_WORKFLOW_SAFE_TO_RETRY` verifier is intentionally narrower than ord
 - The predecessor Issue is closed and its immutable request identity/digest match the trusted queue record and result.
 - The only accepted writes are creation of the annotated tag object and its tag ref; no workflow-dispatch mutation was attempted by the predecessor.
 - The existing annotated tag has the exact requested name, message, and target commit SHA.
-- Exactly one active workflow matches the requested path, and exactly one run exists for the tag: a completed, failed `push` run for the exact tag ref, source SHA, workflow ID/path, and first attempt.
-- The failed run has zero artifacts, and the target has no draft or published release for the tag.
+- Exactly one active workflow matches the requested path, and exactly one run exists for the tag: a completed, failed or cancelled `push` run for the exact tag ref, source SHA, workflow ID/path, and first attempt.
+- The failed run has no usable distribution artifact: the inventory is complete, contains at most one artifact with the exact requested name, and any present artifact is expired. The target has no draft or published release for the tag.
 - A trusted, closed `gateway-reconciliation:v1` receipt records `reason_code=RELEASE_WORKFLOW_SAFE_TO_RETRY`, `resolution=safe_to_retry`, `evidence_complete=true`, and `retry_authorized=true`.
 
 The authorized follow-up is a distinct Gateway request with a new request ID and body digest, `retry_of_issue_number` pointing to the predecessor, and the identical semantic release idempotency key. Preview, claim admission, and execution independently validate the receipt. Claim admission reads and reuses the predecessor's existing idempotency tombstone; it never creates a second tombstone. Execution verifies the same annotated tag and workflow identity, ignores only the exact predecessor failed tag-push run, and dispatches at most one `workflow_dispatch` correlated to the new request. An exact correlated retry run is reused; multiple runs, an existing artifact/release/draft, a changed tag, an unreadable receipt, or any mismatch fails closed. No other reconciliation reason code authorizes replay.
+If the exact published release already exists with matching tag/name/body/prerelease metadata and a complete uploaded asset inventory, reconciliation returns `SEMANTIC_POSTCONDITION_VERIFIED` with `resolution=published` and closes the predecessor as completed without authorizing retry. A draft, partial asset inventory, or unknown release state remains unresolved.
 
 ## Resolution rules
 
