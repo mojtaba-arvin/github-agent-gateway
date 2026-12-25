@@ -628,7 +628,7 @@ def execute_issue_close(plan: dict[str, Any], token: str, cwd: Path) -> dict[str
     issue = gh_api(endpoint, token, cwd)
     need(issue.get("id") == payload["issue_id"] and issue.get("title") == payload["expected_title"],
          "target_issue_identity_mismatch")
-    need(issue.get("state") == "open" and not issue.get("pull_request"), "target_issue_not_open_issue")
+    need(not issue.get("pull_request"), "target_issue_is_pull_request")
     labels = {item.get("name") for item in issue.get("labels", [])}
     need(set(payload["expected_labels"]) <= labels, "target_issue_labels_mismatch")
     need(plan["project_id"] in (issue.get("body") or "")
@@ -637,6 +637,18 @@ def execute_issue_close(plan: dict[str, Any], token: str, cwd: Path) -> dict[str
     marker = f"<!-- openstrategist-execution-id: {plan['execution_id']} -->"
     comments = gh_api(f"{endpoint}/comments?per_page=100", token, cwd)
     existing = [item for item in comments if marker in (item.get("body") or "")]
+    if issue.get("state") == "closed":
+        need(existing and issue.get("state_reason") == payload["state_reason"],
+             "target_issue_closed_without_matching_execution")
+        return {"action": "issue.update", "status": "completed", "issue_number": payload["issue_number"],
+                "issue_url": issue.get("html_url"), "head_sha": None, "merge_sha": None,
+                "changed_paths": [], "checks": [
+                    {"name": "issue-identity", "status": "completed", "conclusion": "success"},
+                    {"name": "issue-close-readback", "status": "completed", "conclusion": "success"}
+                ], "checks_passed": True, "target_repo_write_performed": True,
+                "event_type": "issue_state_change", "event_at": issue.get("closed_at") or utc_now(),
+                "stop_or_rollback_status": "completed"}
+    need(issue.get("state") == "open", "target_issue_not_open")
     if not existing:
         gh_api(f"{endpoint}/comments", token, cwd, method="POST",
                body={"body": f"Owner-delegated Gate 1 action executed under {plan['decision_record_ref']}. "
@@ -652,9 +664,8 @@ def execute_issue_close(plan: dict[str, Any], token: str, cwd: Path) -> dict[str
                 {"name": "issue-identity", "status": "completed", "conclusion": "success"},
                 {"name": "issue-close-readback", "status": "completed", "conclusion": "success"}
             ], "checks_passed": True, "target_repo_write_performed": True,
-            "event_type": "issue_state_change", "event_at": utc_now(),
+            "event_type": "issue_state_change", "event_at": readback.get("closed_at") or utc_now(),
             "stop_or_rollback_status": "completed"}
-
 
 def build_execution_record(plan: dict[str, Any], context: dict[str, Any],
                            target_result: dict[str, Any], actor: dict[str, Any]) -> dict[str, Any]:
