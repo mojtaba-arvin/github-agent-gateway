@@ -984,3 +984,18 @@ class ReleaseWorkflowArtifactContractTests(unittest.TestCase):
             workflow.index("Upload release provenance artifact"),
             workflow.index("Create or verify GitHub Release"),
         )
+
+
+    def test_product_release_workflow_installs_pinned_test_dependency_before_full_suite(self):
+        root = Path(__file__).resolve().parents[1]
+        workflow = (root / ".github" / "workflows" / "gateway-product-release.yml").read_text(encoding="utf-8")
+        requirements = (root / "requirements-target-execution.txt").read_text(encoding="utf-8")
+        self.assertIn("jsonschema==4.23.0", requirements)
+        self.assertIn(
+            "python -m pip install --disable-pip-version-check -r requirements-target-execution.txt",
+            workflow,
+        )
+        self.assertLess(
+            workflow.index("Install pinned target-execution schema dependency"),
+            workflow.index("Run complete test suite on the tagged commit"),
+        )
