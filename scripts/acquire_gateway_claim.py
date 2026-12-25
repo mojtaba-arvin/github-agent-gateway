@@ -24,6 +24,7 @@ if str(ROOT) not in sys.path:
 
 from gateway.api_contract import release_workflow_idempotency_key, workflow_dispatch_idempotency_key
 from gateway.release_retry import ReleaseRetryValidationError, verify_release_retry_predecessor
+from gateway.reconciliation import is_verified_no_reachable_change
 from gateway.mutation_lifecycle import (
     begin_mutation, finish_mutation, mutation_evidence_scope,
     mutation_evidence_summary, record_readback,
@@ -47,7 +48,7 @@ def sha256_text(value: str) -> str:
 
 
 def claim_tag_name(kind: str, key: str) -> str:
-    if kind not in {"request", "idempotency"}:
+    if kind not in {"request", "idempotency", "bootstrap-retry"}:
         raise ClaimError("CLAIM_KIND_INVALID")
     return f"gateway-claims-{kind}-{sha256_text(key)}"
 
@@ -151,6 +152,109 @@ def resolve_existing_claim(api, tag_name: str, expected_metadata: dict[str, str]
         }
     raise ClaimError('CLAIM_ALREADY_HELD')
 
+
+
+def _parse_gateway_comment(comment: dict, marker: str) -> dict | None:
+    body = comment.get("body") if isinstance(comment, dict) else None
+    if not isinstance(body, str) or not body.startswith(marker + "\\n"):
+        return None
+    try:
+        value = json.loads(body.split("\\n", 1)[1])
+    except (IndexError, json.JSONDecodeError):
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def load_bootstrap_apply_retry_predecessor(
+    api,
+    issue_number: int,
+    target_repository: str,
+    request: dict,
+) -> dict:
+    """Authorize one exact retry only after a trusted no-target-mutation receipt."""
+    if type(issue_number) is not int or issue_number <= 0:
+        raise ClaimError("BOOTSTRAP_RETRY_PREDECESSOR_NOT_AUTHORIZED")
+    try:
+        _, issue = api("GET", f"/issues/{issue_number}")
+        _, comments = api("GET", f"/issues/{issue_number}/comments?per_page=100")
+        if (
+            not isinstance(issue, dict)
+            or issue.get("state") != "closed"
+            or not isinstance(comments, list)
+            or len(comments) >= 100
+        ):
+            raise ClaimError("BOOTSTRAP_RETRY_PREDECESSOR_NOT_AUTHORIZED")
+        predecessor_request = parse_request_body(str(issue.get("body") or ""))
+        predecessor_params = predecessor_request.get("params") or {}
+        current_params = request.get("params") or {}
+        if (
+            predecessor_request.get("operation") != "bootstrap.adoption"
+            or request.get("operation") != "bootstrap.adoption"
+            or predecessor_params.get("operation") != "template_update_apply"
+            or current_params.get("operation") != "template_update_apply"
+            or (predecessor_request.get("target") or {}).get("repository") != target_repository
+            or (request.get("target") or {}).get("repository") != target_repository
+            or predecessor_params.get("source_commit") != current_params.get("source_commit")
+            or predecessor_params.get("destination_base_sha") != current_params.get("destination_base_sha")
+            or predecessor_params.get("plan_digest") != current_params.get("plan_digest")
+            or predecessor_params.get("idempotency_key") != current_params.get("idempotency_key")
+            or predecessor_params.get("retry_of_issue_number") is not None
+        ):
+            raise ClaimError("BOOTSTRAP_RETRY_PREDECESSOR_NOT_AUTHORIZED")
+
+        result_documents = []
+        reconciliation_documents = []
+        for comment in comments:
+            result = _parse_gateway_comment(comment, "gateway-result:v1")
+            if result is not None:
+                result_documents.append(result)
+            reconciliation = _parse_gateway_comment(comment, "gateway-reconciliation:v1")
+            if reconciliation is not None:
+                reconciliation_documents.append(reconciliation)
+        if not result_documents or not reconciliation_documents:
+            raise ClaimError("BOOTSTRAP_RETRY_PREDECESSOR_NOT_AUTHORIZED")
+        result_comment = result_documents[-1]
+        reconciliation = reconciliation_documents[-1]
+        result_data = result_comment.get("data") if isinstance(result_comment.get("data"), dict) else {}
+        proof = result_data.get("reconciliation")
+        if (
+            result_comment.get("status") != "error"
+            or result_comment.get("capability_id") != "GH-021"
+            or result_comment.get("operation") != "bootstrap.adoption"
+            or result_comment.get("repository") != target_repository
+            or result_data.get("adoption_status") != "FAILED_NO_TARGET_MUTATION"
+            or result_data.get("source_commit") != current_params.get("source_commit")
+            or result_data.get("destination_base_sha") != current_params.get("destination_base_sha")
+            or result_data.get("plan_digest") != current_params.get("plan_digest")
+            or result_data.get("idempotency_key") != current_params.get("idempotency_key")
+            or result_data.get("no_writes") is not True
+            or result_data.get("writes_performed") is not False
+            or result_data.get("retry_authorized") is not True
+            or not is_verified_no_reachable_change("GH-021", "bootstrap.adoption", result_data)
+            or reconciliation.get("status") != "resolved"
+            or reconciliation.get("reason_code") != "NO_REACHABLE_CHANGE"
+            or reconciliation.get("resolution") != "no_target_mutation"
+            or reconciliation.get("retry_authorized") is not True
+            or reconciliation.get("evidence_complete") is not True
+            or reconciliation.get("issue_number") != issue_number
+            or reconciliation.get("repository") != target_repository
+            or reconciliation.get("operation") != "bootstrap.adoption"
+            or reconciliation.get("request_id") != result_comment.get("request_id")
+            or reconciliation.get("request_digest") != result_comment.get("request_digest")
+            or not isinstance(proof, dict)
+        ):
+            raise ClaimError("BOOTSTRAP_RETRY_PREDECESSOR_NOT_AUTHORIZED")
+        return {
+            "issue_number": issue_number,
+            "request_id": str(result_comment.get("request_id") or ""),
+            "request_digest": str(result_comment.get("request_digest") or ""),
+            "source_commit": current_params.get("source_commit"),
+            "destination_base_sha": current_params.get("destination_base_sha"),
+            "plan_digest": current_params.get("plan_digest"),
+            "idempotency_key": current_params.get("idempotency_key"),
+        }
+    except (GitHubAPIError, KeyError, TypeError, ValueError, IndexError) as error:
+        raise ClaimError("BOOTSTRAP_RETRY_PREDECESSOR_NOT_AUTHORIZED") from error
 
 
 def load_release_retry_predecessor(api, issue_number: int, target_repository: str, idempotency_key: str) -> dict:
