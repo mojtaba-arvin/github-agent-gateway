@@ -2446,6 +2446,79 @@ def _publish_release_from_workflow(client: GitHubClient, request: GatewayRequest
     })
 
 
+
+def _actions_policy_applies_to_workflow(policy: dict[str, Any], workflow_path: str) -> bool:
+    """Fail closed when an existing policy's workflow scope is broad or malformed."""
+    conditions = policy.get("conditions")
+    if not isinstance(conditions, dict):
+        return True
+    workflow_condition = conditions.get("workflow_path")
+    if workflow_condition is None:
+        return True
+    if not isinstance(workflow_condition, dict):
+        return True
+    include = workflow_condition.get("include", [])
+    exclude = workflow_condition.get("exclude", [])
+    if not isinstance(include, list) or not isinstance(exclude, list):
+        return True
+    included = not include or "~ALL" in include or any(
+        isinstance(pattern, str) and fnmatch.fnmatchcase(workflow_path, pattern)
+        for pattern in include
+    )
+    excluded = any(
+        isinstance(pattern, str) and fnmatch.fnmatchcase(workflow_path, pattern)
+        for pattern in exclude
+    )
+    return included and not excluded
+
+
+def _actions_policy_preflight(
+    existing_policies: list[dict[str, Any]],
+    desired_body: dict[str, Any],
+    *,
+    current_policy_id: int | None = None,
+) -> None:
+    """Reject duplicate names and path overlaps, including inherited policies."""
+    if not isinstance(existing_policies, list):
+        raise TaskError("Actions policy inventory is incomplete; refusing policy mutation")
+    desired_paths = desired_body["conditions"]["workflow_path"]["include"]
+    for existing in existing_policies:
+        if not isinstance(existing, dict) or type(existing.get("id")) is not int:
+            raise TaskError("Actions policy inventory contains an incomplete policy; refusing mutation")
+        if existing["id"] == current_policy_id:
+            continue
+        if existing.get("name") == desired_body["name"]:
+            raise TaskError("An Actions policy with this name already exists; refusing a duplicate policy")
+        overlapping_paths = [
+            path for path in desired_paths
+            if _actions_policy_applies_to_workflow(existing, path)
+        ]
+        if overlapping_paths:
+            source_type = existing.get("source_type")
+            if source_type != "Repository":
+                raise TaskError(
+                    "A higher-level Actions policy overlaps the target workflow; repository policy cannot override it"
+                )
+            raise TaskError(
+                "An existing repository Actions policy overlaps the target workflow; update that policy instead of creating an ambiguous duplicate"
+            )
+
+
+def _actions_policy_preserves_existing(current: dict[str, Any], desired_body: dict[str, Any]) -> None:
+    """Allow additive rule updates only; never remove or rewrite existing policy state."""
+    for field in ("name", "enforcement", "conditions"):
+        if current.get(field) != desired_body.get(field):
+            raise TaskError(f"Actions policy update must preserve the existing {field}")
+    current_rules = current.get("rules")
+    desired_rules = desired_body.get("rules")
+    if not isinstance(current_rules, list) or not isinstance(desired_rules, list):
+        raise TaskError("Actions policy update requires complete existing and desired rule lists")
+    canonical = lambda rule: json.dumps(rule, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    desired_rule_set = {canonical(rule) for rule in desired_rules}
+    if any(canonical(rule) not in desired_rule_set for rule in current_rules):
+        raise TaskError("Actions policy update must preserve every existing rule; removals and rewrites are not allowed")
+
+
 def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None = None, source_issue_number: int | None = None, actor_id: int | None = None, actor_login: str | None = None, gateway_token: str | None = None, target_app_id: int | None = None, target_installation_id: int | None = None, owner_standing_authorization: dict[str, Any] | None = None) -> dict[str, Any]:
     client = client or GitHubClient(token)
     p = request.params
@@ -3297,7 +3370,9 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
             resource_path += "?" + urllib.parse.urlencode(query, doseq=True)
         try:
             if p["path"] == "/actions/policies" and method == "GET":
-                data = client.paginate(resource_path, api_version=ACTIONS_POLICIES_API_VERSION)
+                if query:
+                    raise TaskError("Actions policy inventory always includes inherited policies; caller-controlled query parameters are not supported")
+                data = client.paginate(resource_path + "?has_parents=true", api_version=ACTIONS_POLICIES_API_VERSION)
                 return _result(op, "ok", {"method": method, "path": p["path"], "data": data})
             if re.fullmatch(r"/actions/policies/[1-9][0-9]*", p["path"]):
                 if method == "GET":
@@ -3315,6 +3390,13 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
                     current_digest = hashlib.sha256(json.dumps(current, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest()
                     if p.get("expected_policy_sha256") != current_digest:
                         raise TaskError("Actions policy changed since inspection; refusing stale update")
+                    if query:
+                        raise TaskError("Actions policy updates do not accept caller-controlled query parameters")
+                    existing_policies = client.paginate(repo + "/actions/policies?has_parents=true", api_version=ACTIONS_POLICIES_API_VERSION)
+                    if not any(item.get("id") == current["id"] and item.get("source_type") == "Repository" for item in existing_policies):
+                        raise TaskError("Actions policy inventory did not confirm the repository-owned policy; refusing update")
+                    _actions_policy_preflight(existing_policies, p["body"], current_policy_id=current["id"])
+                    _actions_policy_preserves_existing(current, p["body"])
                     response, _ = client.request("PUT", resource_path, p["body"], api_version=ACTIONS_POLICIES_API_VERSION)
                     readback = client.get(resource_path, api_version=ACTIONS_POLICIES_API_VERSION)
                     if (not isinstance(readback, dict) or readback.get("source_type") != "Repository"
@@ -3328,6 +3410,10 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
                                              "policy_sha256": hashlib.sha256(json.dumps(readback, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest(),
                                              "verified": True})
             if p["path"] == "/actions/policies" and method == "POST":
+                if query:
+                    raise TaskError("Actions policy creation does not accept caller-controlled query parameters")
+                existing_policies = client.paginate(repo + "/actions/policies?has_parents=true", api_version=ACTIONS_POLICIES_API_VERSION)
+                _actions_policy_preflight(existing_policies, p["body"])
                 response, _ = client.request("POST", resource_path, p["body"], api_version=ACTIONS_POLICIES_API_VERSION)
                 policy_id = response.get("id") if isinstance(response, dict) else None
                 if type(policy_id) is not int or policy_id <= 0:
