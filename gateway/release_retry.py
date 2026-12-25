@@ -136,6 +136,7 @@ def verify_release_retry_predecessor(
         "tag_name": params.get("tag_name"),
         "target_sha": params.get("target_sha"),
         "workflow_path": params.get("workflow_path"),
+        "artifact_name": params.get("artifact_name"),
     }
     for field, expected in expected_fields.items():
         if evidence.get(field) != expected:
@@ -148,14 +149,23 @@ def verify_release_retry_predecessor(
         raise ReleaseRetryValidationError("predecessor does not identify exactly one tag-push run")
     if evidence.get("failed_run_event") != "push" or evidence.get("failed_run_status") != "completed":
         raise ReleaseRetryValidationError("predecessor tag-push run is not terminal")
-    if evidence.get("failed_run_conclusion") != "failure":
-        raise ReleaseRetryValidationError("predecessor tag-push run was not a verified failure")
+    if evidence.get("failed_run_conclusion") not in {"failure", "cancelled"}:
+        raise ReleaseRetryValidationError("predecessor tag-push run was not a verified terminal failure or cancellation")
     if evidence.get("failed_run_ref") != f"refs/tags/{params.get('tag_name')}":
         raise ReleaseRetryValidationError("predecessor failed run ref does not match the release tag")
     if evidence.get("failed_run_head_sha") != params.get("target_sha"):
         raise ReleaseRetryValidationError("predecessor failed run SHA does not match the release target")
-    if evidence.get("artifact_count") != 0 or evidence.get("release_count") != 0 or evidence.get("draft_count") != 0:
-        raise ReleaseRetryValidationError("predecessor already has an artifact, release, or draft")
+    artifact_count = evidence.get("artifact_count")
+    expired_artifact_count = evidence.get("expired_artifact_count")
+    if (
+        evidence.get("artifact_inventory_complete") is not True
+        or type(artifact_count) is not int or artifact_count < 0 or artifact_count > 1
+        or type(expired_artifact_count) is not int or expired_artifact_count != artifact_count
+        or evidence.get("usable_artifact_count") != 0
+    ):
+        raise ReleaseRetryValidationError("predecessor artifact inventory is incomplete or contains a usable artifact")
+    if evidence.get("release_count") != 0 or evidence.get("draft_count") != 0:
+        raise ReleaseRetryValidationError("predecessor already has a published or draft release")
     workflow_id = evidence.get("workflow_id")
     failed_run_id = evidence.get("failed_run_id")
     if type(workflow_id) is not int or workflow_id <= 0 or type(failed_run_id) is not int or failed_run_id <= 0:
@@ -177,6 +187,10 @@ def verify_release_retry_predecessor(
         "workflow_path": params["workflow_path"],
         "failed_run_id": failed_run_id,
         "tag_ref_sha": tag_ref_sha,
+        "artifact_name": params["artifact_name"],
+        "artifact_count": artifact_count,
+        "expired_artifact_count": expired_artifact_count,
+        "usable_artifact_count": 0,
         "reconciliation_key": str(receipt.get("reconciliation_key") or ""),
         "reconciliation_comment_id": source_comment.get("id") or source_comment.get("databaseId") or "",
     }
