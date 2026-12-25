@@ -902,7 +902,7 @@ jobs:
               f"Gateway App: {app_slug}[bot]\n"
               f"Atomic claim evidence: {os.environ.get('CLAIM_MUTATION_COUNT','0')} writes; sha256={os.environ.get('CLAIM_MUTATION_EVIDENCE_SHA256','')}\n"
               f"Status: {result.get('status','unknown')}\n"
-              f"Workflow run: {os.environ['RUN_URL']}\n\nJSON result:\n" + "```json\n" + rendered + "\n```")
+              f"Workflow run: {os.environ['RUN_URL']}\n\nJSON result:\n" + rendered)
           Path("gateway-comment.txt").write_text(body,encoding="utf-8")
           PY
           gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -F body="$(cat gateway-comment.txt)"
@@ -1229,7 +1229,7 @@ jobs:
               +'Status: '+str(status)+'\n'
               +'Workflow run: '+os.environ['RUN_URL']+'\n\n'
               +'The primary result publisher failed after the executor completed. This comment republishes the exact preserved, sanitized executor result; the target executor was not rerun.\n\n'
-              +'JSON result:\n```json\n'+rendered+'\n```\n\n'+marker)
+              +'JSON result:\n'+rendered+'\n\n'+marker)
           if len(matches)>1:
               raise SystemExit('multiple recovery markers exist for this request; refusing to infer an authoritative publication')
           if matches:
