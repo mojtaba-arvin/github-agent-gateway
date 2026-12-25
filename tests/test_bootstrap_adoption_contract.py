@@ -113,7 +113,7 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
                 "source_commit":"a"*40,"profile":"standard-agent"}))
 
     def test_exact_consumer_bootstrap_pin_is_accepted_and_main_pin_rejected(self):
-        self.assertEqual(SOURCE, "ff348abf385b83321c51c683806499839613e701")
+        self.assertEqual(SOURCE, "052716a23467266e4e081dc3482a72f58100dde3")
         self.assertEqual(BOOTSTRAP_PREVIOUS_RELEASE_SOURCE_COMMIT, "1b409e11345615b2a363d42bc8df2fd6697b01ea")
         self.assertEqual(BOOTSTRAP_OLDER_RELEASE_SOURCE_COMMIT, "55603992cf3fcc220fe5971596797dc6523fb47f")
         self.assertEqual(BOOTSTRAP_THIRD_RELEASE_SOURCE_COMMIT, "9c9ee1d4e5d7c2e9502c37b5c2a2d93808f3cc4e")
@@ -161,7 +161,7 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
     def test_human_capability_catalog_matches_executable_bootstrap_pin(self):
         catalog = (Path(__file__).resolve().parents[1] / ".github" / "agent-capabilities.md").read_text()
         self.assertIn(f"`source_commit={SOURCE}`", catalog)
-        self.assertIn(f"immutable Bootstrap 1.0.8 release commit `{SOURCE}`", catalog)
+        self.assertIn(f"immutable Bootstrap v1.0.12 release commit `{SOURCE}`", catalog)
         self.assertIn(f"prior Bootstrap v0.2.18 release commit `{BOOTSTRAP_PREVIOUS_RELEASE_SOURCE_COMMIT}`", catalog)
         self.assertIn(f"prior Bootstrap v0.2.17 release commit `{BOOTSTRAP_OLDER_RELEASE_SOURCE_COMMIT}`", catalog)
         self.assertIn(f"prior Bootstrap v0.2.16 release commit `{BOOTSTRAP_THIRD_RELEASE_SOURCE_COMMIT}`", catalog)
@@ -186,7 +186,7 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
         variants = schema["allOf"][0]["then"]["properties"]["params"]["oneOf"]
         self.assertEqual(variants[0]["properties"]["source_commit"]["const"], SOURCE)
         self.assertEqual(variants[1]["properties"]["source_commit"]["default"], SOURCE)
-        self.assertEqual(set(variants[1]["properties"]["source_commit"]["enum"]), {SOURCE, BOOTSTRAP_INITIAL_ADOPTION_PREVIOUS_SOURCE_COMMIT, BOOTSTRAP_PREVIOUS_RELEASE_SOURCE_COMMIT, BOOTSTRAP_OLDER_RELEASE_SOURCE_COMMIT, BOOTSTRAP_THIRD_RELEASE_SOURCE_COMMIT, BOOTSTRAP_LEGACY_SOURCE_COMMIT})
+        self.assertEqual(set(variants[1]["properties"]["source_commit"]["enum"]), {SOURCE, "ff348abf385b83321c51c683806499839613e701", BOOTSTRAP_INITIAL_ADOPTION_PREVIOUS_SOURCE_COMMIT, BOOTSTRAP_PREVIOUS_RELEASE_SOURCE_COMMIT, BOOTSTRAP_OLDER_RELEASE_SOURCE_COMMIT, BOOTSTRAP_THIRD_RELEASE_SOURCE_COMMIT, BOOTSTRAP_LEGACY_SOURCE_COMMIT})
 
 
     def test_self_adoption_preview_is_read_only_and_target_bound(self):
@@ -248,8 +248,10 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
 
 
     def test_gh021_engines_share_current_release_pin_and_keep_initial_adoption_separate(self):
-        self.assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "ff348abf385b83321c51c683806499839613e701")
+        self.assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "052716a23467266e4e081dc3482a72f58100dde3")
         self.assertIn("73cb813f298f8d1a7a72ec80e6c1bf401ac341ff", BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS)
+        self.assertIn("ff348abf385b83321c51c683806499839613e701", BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS)
+        self.assertIn("ff348abf385b83321c51c683806499839613e701", BOOTSTRAP_INITIAL_ADOPTION_APPLY_SOURCE_COMMITS)
         self.assertIn("8b6f06de5f2eff53c1d1ed139a394e072af20885", BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS)
         self.assertIn("f15d9003f51495a3998a972b7306a77f71852492", BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS)
         self.assertIn("1eefd7daca9214dc1599807ba7b4048c9aa5fc3c", BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS)
@@ -258,7 +260,7 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
         self.assertIn(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS)
         self.assertIn("069145619687583c7f3bf0143cf6dc9c0007e9d5", BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS - {BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT})
         self.assertIn("ce6a95f57bb04c658e725558e0dcfad3318d522d", BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS - {BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT})
-        self.assertEqual(BOOTSTRAP_SOURCE_COMMIT, "ff348abf385b83321c51c683806499839613e701")
+        self.assertEqual(BOOTSTRAP_SOURCE_COMMIT, "052716a23467266e4e081dc3482a72f58100dde3")
         self.assertEqual(BOOTSTRAP_LEGACY_SOURCE_COMMIT, "5a970416f0ad503f5f91aca231ab87ec5e30e6cb")
         self.assertEqual(BOOTSTRAP_SELF_ADOPTION_ENGINE_COMMIT, "222f4cfe13f1a578d95fa112c4ba5ab5efca501a")
         self.assertEqual(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, "7851d6633de8749b8567cd02bcc12e2fa36025fd")
@@ -493,6 +495,7 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
         preview = next(item for item in variants if item["properties"]["operation"]["const"] == "template_update_preview")
         apply = next(item for item in variants if item["properties"]["operation"]["const"] == "template_update_apply")
         expected_sources = [
+    "052716a23467266e4e081dc3482a72f58100dde3",
     "ff348abf385b83321c51c683806499839613e701",
     "73cb813f298f8d1a7a72ec80e6c1bf401ac341ff",
     "8b6f06de5f2eff53c1d1ed139a394e072af20885",
