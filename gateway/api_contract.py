@@ -267,7 +267,7 @@ OPERATIONS: dict[str, Operation] = {
     "workflow.run.get": Operation("GH-002", {"actions":"read"}, frozenset({"run_id"})),
     "workflow.run.cancel": Operation("GH-002", {"actions":"write"}, frozenset({"run_id"}), high_risk=True),
     "rest.labels.list": Operation("GH-003", {"issues":"read"}, frozenset()),
-    "rest.request": Operation("GH-003", {}, frozenset({"method", "path"}), frozenset({"query", "body"})),
+    "rest.request": Operation("GH-003", {}, frozenset({"method", "path"}), frozenset({"query", "body", "expected_policy_sha256"})),
     "graphql.request": Operation("GH-004", {}, frozenset({"query", "variables", "permissions"}), graphql=True),
     "rest.labels.create": Operation("GH-006", {"issues":"write"}, frozenset({"name","color"}), frozenset({"description"})),
     "rest.labels.update": Operation("GH-006", {"issues":"write"}, frozenset({"name"}), frozenset({"new_name","color","description"})),
@@ -329,6 +329,10 @@ _GENERIC_REST_ENDPOINTS = (
     ("GET", re.compile(r"^/immutable-releases$"), {"administration": "read"}, False, frozenset(), frozenset()),
     ("GET", re.compile(r"^/actions/permissions/workflow$"), {"administration": "read"}, False, frozenset(), frozenset()),
     ("PUT", re.compile(r"^/actions/permissions/workflow$"), {"administration": "write"}, False, frozenset({"can_approve_pull_request_reviews"}), frozenset({"can_approve_pull_request_reviews"})),
+    ("GET", re.compile(r"^/actions/policies$"), {"administration": "read"}, True, frozenset(), frozenset()),
+    ("GET", re.compile(r"^/actions/policies/[1-9][0-9]*$"), {"administration": "read"}, False, frozenset(), frozenset()),
+    ("POST", re.compile(r"^/actions/policies$"), {"administration": "write"}, False, frozenset({"name", "enforcement", "conditions", "rules"}), frozenset({"name", "enforcement", "conditions", "rules"})),
+    ("PUT", re.compile(r"^/actions/policies/[1-9][0-9]*$"), {"administration": "write"}, False, frozenset({"name", "enforcement", "conditions", "rules"}), frozenset({"name", "enforcement", "conditions", "rules"})),
     ("PUT", re.compile(r"^/immutable-releases$"), {"administration": "write"}, False, frozenset(), frozenset()),
     ("GET", re.compile(r"^/labels$"), {"issues": "read"}, True, frozenset(), frozenset()),
     ("POST", re.compile(r"^/labels$"), {"issues": "write"}, False, frozenset({"name", "color", "description"}), frozenset({"name", "color"})),
@@ -362,6 +366,80 @@ CANONICAL_BRANCH_NAME_RE = re.compile(
 
 def _is_canonical_branch_name(name: Any) -> bool:
     return isinstance(name, str) and (name == "main" or CANONICAL_BRANCH_NAME_RE.fullmatch(name) is not None)
+
+
+def _validate_actions_policy_body(body: Any) -> None:
+    """Accept only active, exact-workflow-scoped Actions execution policies."""
+    if not isinstance(body, dict) or set(body) != {"name", "enforcement", "conditions", "rules"}:
+        raise TaskError("Actions policy body must contain exactly name, enforcement, conditions, and rules")
+    name = body.get("name")
+    if not isinstance(name, str) or not name.strip() or len(name) > 100:
+        raise TaskError("Actions policy name must be a non-empty string of at most 100 characters")
+    if body.get("enforcement") != "active":
+        raise TaskError("Gateway only permits active Actions policy enforcement")
+    conditions = body.get("conditions")
+    if not isinstance(conditions, dict) or set(conditions) != {"workflow_path"}:
+        raise TaskError("Actions policy must be scoped only by workflow_path")
+    workflow_path = conditions.get("workflow_path")
+    if not isinstance(workflow_path, dict) or set(workflow_path) != {"include", "exclude"}:
+        raise TaskError("workflow_path must contain include and exclude arrays")
+    include, exclude = workflow_path.get("include"), workflow_path.get("exclude")
+    exact_path = re.compile(r"^\\.github/workflows/[A-Za-z0-9._-]+\\.ya?ml$")
+    if (not isinstance(include, list) or not include or len(include) > 20
+            or any(not isinstance(path, str) or not exact_path.fullmatch(path) for path in include)
+            or len(set(include)) != len(include)):
+        raise TaskError("workflow_path.include must contain unique exact workflow file paths")
+    if (not isinstance(exclude, list) or len(exclude) > 20
+            or any(not isinstance(path, str) or not exact_path.fullmatch(path) for path in exclude)
+            or len(set(exclude)) != len(exclude)):
+        raise TaskError("workflow_path.exclude must contain unique exact workflow file paths")
+    if set(include) & set(exclude):
+        raise TaskError("workflow_path cannot both include and exclude the same workflow")
+    rules = body.get("rules")
+    if not isinstance(rules, list) or not 1 <= len(rules) <= 2:
+        raise TaskError("Actions policy must contain one or two supported rules")
+    seen = set()
+    allowed_events = {
+        "branch_protection_rule", "check_run", "check_suite", "create", "delete", "deployment",
+        "deployment_status", "discussion", "discussion_comment", "fork", "gollum", "image_version",
+        "issue_comment", "issues", "label", "merge_group", "milestone", "page_build", "project",
+        "project_card", "project_column", "public", "pull_request", "pull_request_review",
+        "pull_request_review_comment", "pull_request_target", "push", "registry_package", "release",
+        "repository_dispatch", "schedule", "status", "watch", "workflow_call", "workflow_dispatch",
+        "workflow_run",
+    }
+    for rule in rules:
+        if not isinstance(rule, dict) or set(rule) != {"type", "parameters"}:
+            raise TaskError("each Actions policy rule must contain exactly type and parameters")
+        rule_type, parameters = rule.get("type"), rule.get("parameters")
+        if rule_type in seen:
+            raise TaskError("Actions policy cannot contain duplicate rule types")
+        seen.add(rule_type)
+        if rule_type == "restrict_action_events":
+            if (not isinstance(parameters, dict) or set(parameters) != {"allowed_events"}
+                    or not isinstance(parameters.get("allowed_events"), list)
+                    or not parameters["allowed_events"]
+                    or len(parameters["allowed_events"]) > len(allowed_events)
+                    or any(event not in allowed_events for event in parameters["allowed_events"])
+                    or len(set(parameters["allowed_events"])) != len(parameters["allowed_events"])):
+                raise TaskError("restrict_action_events requires a unique non-empty allowlist of supported events")
+        elif rule_type == "restrict_actions_actors":
+            actors = parameters.get("allowed_actors") if isinstance(parameters, dict) else None
+            if (not isinstance(parameters, dict) or set(parameters) != {"allowed_actors"}
+                    or not isinstance(actors, list) or not actors or len(actors) > 50):
+                raise TaskError("restrict_actions_actors requires a bounded non-empty allowed_actors list")
+            seen_actors = set()
+            for actor in actors:
+                if (not isinstance(actor, dict) or set(actor) != {"id", "type"}
+                        or type(actor.get("id")) is not int or actor["id"] <= 0
+                        or actor.get("type") not in {"User", "Bot", "Team", "BusinessTeam", "EnterpriseTeam", "IntegrationInstallation", "App", "RepositoryRole"}):
+                    raise TaskError("allowed_actors entries require a positive ID and supported actor type")
+                identity = (actor["type"], actor["id"])
+                if identity in seen_actors:
+                    raise TaskError("allowed_actors cannot contain duplicate identities")
+                seen_actors.add(identity)
+        else:
+            raise TaskError("Actions policy rule type is not supported by Gateway")
 
 
 def _resolve_generic_rest(params: dict[str, Any]) -> Operation:
@@ -405,6 +483,13 @@ def _resolve_generic_rest(params: dict[str, Any]) -> Operation:
         if body is not None:
             if path == "/actions/permissions/workflow" and method == "PUT" and type(body.get("can_approve_pull_request_reviews")) is not bool:
                 raise TaskError("workflow approval permission must be a boolean")
+            if path == "/actions/policies" or re.fullmatch(r"/actions/policies/[1-9][0-9]*", path):
+                _validate_actions_policy_body(body)
+            if "expected_policy_sha256" in params:
+                if method != "PUT" or not re.fullmatch(r"/actions/policies/[1-9][0-9]*", path):
+                    raise TaskError("expected_policy_sha256 is only valid for an Actions policy update")
+                if not isinstance(params["expected_policy_sha256"], str) or not re.fullmatch(r"[0-9a-f]{64}", params["expected_policy_sha256"]):
+                    raise TaskError("expected_policy_sha256 must be a lowercase SHA-256 digest")
             if method in {"POST", "PUT"} and path == "/pages" and body.get("build_type") != "workflow":
                 raise TaskError("Pages site creation and source update are limited to build_type=workflow")
             if method == "PUT" and path == "/pages" and "cname" in body:
