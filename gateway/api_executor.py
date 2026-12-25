@@ -25,6 +25,7 @@ from types import SimpleNamespace
 from .api_contract import GatewayRequest, TaskError, release_bundle_idempotency_key, release_workflow_idempotency_key
 from .api_usage import record_api_request
 from .rate_limit import is_rate_limit_response, is_secondary_rate_limit_response
+from .release_retry import ReleaseRetryValidationError, verify_release_retry_predecessor
 
 API = "https://api.github.com"
 UPLOAD_API = "https://uploads.github.com"
@@ -2042,6 +2043,7 @@ def _publish_release_bundle(client: GitHubClient, request: GatewayRequest, token
 def _release_workflow_artifact_inventory(
     client: GitHubClient, request: GatewayRequest, token: str, workflow_id: int,
     tag_name: str, target_sha: str, artifact_name: str, timeout_seconds: int,
+    retry_predecessor: dict[str, Any] | None = None,
 ) -> tuple[int, dict[str, bytes], list[dict[str, str]], dict[str, Any]]:
     """Dispatch or reconcile the exact tag-bound workflow, then inventory its named artifact."""
     repo = _repo_path(request)
@@ -2064,6 +2066,8 @@ def _release_workflow_artifact_inventory(
         ]
         exact_dispatches = []
         tag_pushes = []
+        other_dispatches = []
+        unexpected_events = []
         for candidate in candidates:
             if candidate.get("path") != expected_run_path:
                 raise TaskError("release workflow run does not match the exact active workflow path")
@@ -2073,14 +2077,44 @@ def _release_workflow_artifact_inventory(
                 if (isinstance(correlation, str) and request.request_id in correlation
                         and tag_name in correlation):
                     exact_dispatches.append(candidate)
-                # A different request's historical dispatch is not this request's run.
+                else:
+                    other_dispatches.append(candidate)
                 continue
             if event == "push":
                 tag_pushes.append(candidate)
+            else:
+                unexpected_events.append(candidate)
+
+        if retry_predecessor is not None:
+            failed_run_id = retry_predecessor.get("failed_run_id")
+            if type(failed_run_id) is not int or len(tag_pushes) != 1 or tag_pushes[0].get("id") != failed_run_id:
+                raise TaskError("retry may ignore only the exact predecessor failed tag-push run")
+            if other_dispatches or unexpected_events:
+                raise TaskError("unexpected historical release workflow runs make retry ambiguous")
+            failed_run = client.get(f"{repo}/actions/runs/{failed_run_id}")
+            if (
+                not isinstance(failed_run, dict)
+                or failed_run.get("id") != failed_run_id
+                or failed_run.get("workflow_id") != workflow_id
+                or failed_run.get("path") != expected_run_path
+                or failed_run.get("event") != "push"
+                or failed_run.get("status") != "completed"
+                or failed_run.get("conclusion") != "failure"
+                or failed_run.get("ref") != f"refs/tags/{tag_name}"
+                or failed_run.get("head_branch") != tag_name
+                or failed_run.get("head_sha") != target_sha
+                or failed_run.get("run_attempt") != 1
+            ):
+                raise TaskError("predecessor failed tag-push run no longer matches its verified receipt")
+            failed_artifacts = client.paginate(f"{repo}/actions/runs/{failed_run_id}/artifacts")
+            if failed_artifacts:
+                raise TaskError("predecessor failed tag-push run now has artifacts; retry is not authorized")
         if len(exact_dispatches) > 1:
             raise TaskError("multiple release workflow runs match the exact Gateway request, tag, and source SHA")
         if exact_dispatches:
             return exact_dispatches[0]
+        if retry_predecessor is not None:
+            return None
         if len(tag_pushes) > 1:
             raise TaskError("multiple tag-push workflow runs match the exact tag and source SHA")
         return tag_pushes[0] if tag_pushes else None
@@ -2090,23 +2124,41 @@ def _release_workflow_artifact_inventory(
     # on the immutable tag when no exact push run appears during this short grace window.
     grace_deadline = min(deadline, started_at + min(30, max(10, timeout_seconds // 20)))
     selected_run: dict[str, Any] | None = None
-    while time.monotonic() < grace_deadline:
+    if retry_predecessor is not None:
         selected_run = exact_run()
-        if selected_run:
-            break
-        time.sleep(5)
+    else:
+        while time.monotonic() < grace_deadline:
+            selected_run = exact_run()
+            if selected_run:
+                break
+            time.sleep(5)
 
     dispatched = False
     if selected_run is None:
         tag_input = request.params.get("tag_input", "tag")
-        client.request("POST", f"{repo}/actions/workflows/{workflow_id}/dispatches", {
+        dispatch_payload = {
             "ref": tag_name,
             "inputs": {
                 "gateway_request_id": request.request_id,
                 tag_input: tag_name,
             },
-        })
-        dispatched = True
+        }
+        try:
+            client.request("POST", f"{repo}/actions/workflows/{workflow_id}/dispatches", dispatch_payload)
+            dispatched = True
+        except GitHubAPIError as dispatch_error:
+            if dispatch_error.status not in {409, 422} and dispatch_error.status is not None and dispatch_error.status < 500:
+                raise
+            # A dispatch response can be ambiguous. Read for the exact correlated run;
+            # never issue a second dispatch after an ambiguous response.
+            for attempt in range(6):
+                selected_run = exact_run()
+                if selected_run is not None:
+                    break
+                if attempt < 5:
+                    time.sleep(5)
+            if selected_run is None:
+                raise TaskError("workflow dispatch outcome is ambiguous; no second dispatch was attempted") from dispatch_error
 
     while time.monotonic() < deadline:
         if selected_run is None or selected_run.get("status") != "completed":
@@ -2193,14 +2245,76 @@ def _release_workflow_artifact_inventory(
         "artifact_name": artifact_name, "source_sha": target_sha,
         "event": run.get("event"), "dispatch_requested": dispatched,
         "tag_input": request.params.get("tag_input", "tag"),
+        "retry_of_issue_number": request.params.get("retry_of_issue_number"),
+        "ignored_failed_tag_push_run_id": retry_predecessor.get("failed_run_id") if retry_predecessor else None,
+        "idempotency_claim_reused": retry_predecessor is not None,
         "asset_count": len(assets), "total_size": total_size,
     }
 
 
-def _publish_release_from_workflow(client: GitHubClient, request: GatewayRequest, token: str) -> dict[str, Any]:
+
+def _load_release_retry_predecessor(
+    gateway_token: str | None,
+    request: GatewayRequest,
+    source_issue_number: int | None,
+) -> dict[str, Any]:
+    params = request.params
+    retry_issue_number = params.get("retry_of_issue_number")
+    if type(retry_issue_number) is not int or retry_issue_number <= 0 or retry_issue_number == source_issue_number:
+        raise TaskError("release retry requires a distinct positive predecessor Issue number")
+    gateway_repository = os.environ.get("GITHUB_REPOSITORY", "")
+    if not isinstance(gateway_repository, str) or gateway_repository.count("/") != 1 or not gateway_token:
+        raise TaskError("release retry requires a Gateway Issue read token and repository identity")
+    gateway_client = GitHubClient(gateway_token)
+    try:
+        predecessor_issue = gateway_client.get(f"/repos/{gateway_repository}/issues/{retry_issue_number}")
+        predecessor_comments = gateway_client.paginate(
+            f"/repos/{gateway_repository}/issues/{retry_issue_number}/comments?per_page=100"
+        )
+    except Exception as exc:
+        raise TaskError("release retry predecessor Issue and receipts could not be read") from exc
+    if not isinstance(predecessor_comments, list) or len(predecessor_comments) >= 100:
+        raise TaskError("release retry predecessor comment inventory is incomplete")
+    idempotency_key = params.get("idempotency_key") or release_workflow_idempotency_key(
+        request.repository, params
+    )
+    try:
+        return verify_release_retry_predecessor(
+            predecessor_issue,
+            predecessor_comments,
+            expected_issue_number=retry_issue_number,
+            expected_repository=request.repository,
+            expected_idempotency_key=idempotency_key,
+        )
+    except ReleaseRetryValidationError as exc:
+        raise TaskError("release retry predecessor receipt is not authorized for this exact semantic request") from exc
+
+
+def _publish_release_from_workflow(client: GitHubClient, request: GatewayRequest, token: str, retry_predecessor: dict[str, Any] | None = None) -> dict[str, Any]:
     """One-request end-to-end release: validate all read-only prerequisites before tag mutation."""
     p = request.params
     repo = _repo_path(request)
+
+    semantic_key = p.get("idempotency_key") or release_workflow_idempotency_key(request.repository, p)
+    retry_issue_number = p.get("retry_of_issue_number")
+    if retry_issue_number is not None:
+        if (
+            retry_predecessor is None
+            or type(retry_issue_number) is not int
+            or retry_predecessor.get("issue_number") != retry_issue_number
+            or retry_predecessor.get("idempotency_key") != semantic_key
+            or retry_predecessor.get("tag_name") != p.get("tag_name")
+            or retry_predecessor.get("target_sha") != p.get("target_sha")
+            or retry_predecessor.get("workflow_path") != p.get("workflow_path")
+        ):
+            raise TaskError("release retry predecessor receipt does not match the exact semantic release request")
+    elif retry_predecessor is not None:
+        raise TaskError("release retry evidence was supplied without retry_of_issue_number")
+
+    # A release or draft for this tag makes any further publication ambiguous.
+    existing_releases = client.paginate(repo + "/releases?per_page=100")
+    if any(item.get("tag_name") == p["tag_name"] for item in existing_releases):
+        raise TaskError("a draft or published release already exists for the immutable release tag")
 
     # Complete every deterministic, read-only preflight before creating an immutable tag.
     version = _version_marker_at_commit(client, repo, p['target_sha'], p.get('version_file', 'VERSION'))
@@ -2220,7 +2334,7 @@ def _publish_release_from_workflow(client: GitHubClient, request: GatewayRequest
     if type(timeout_seconds) is not int or not 1 <= timeout_seconds <= 3600:
         raise TaskError('release workflow poll timeout must be between 1 and 3600 seconds')
 
-    # Read and validate an existing tag before deciding whether a create-only ref is needed.
+    # Read and validate an existing annotated tag before deciding whether a create-only ref is needed.
     tag_ref = repo + '/git/ref/tags/' + urllib.parse.quote(p['tag_name'], safe='')
     tag_created = False
     try:
@@ -2229,11 +2343,27 @@ def _publish_release_from_workflow(client: GitHubClient, request: GatewayRequest
         if error.status != 404:
             raise
         existing_ref = None
+    if retry_predecessor is not None and existing_ref is None:
+        raise TaskError("authorized release retry requires the exact existing immutable tag; it will never retag")
     if existing_ref is not None:
         if not isinstance(existing_ref, dict):
             raise TaskError('existing release tag ref metadata is malformed')
-        if _resolve_tag_commit(client, repo, p['tag_name']) != p['target_sha']:
-            raise TaskError('existing immutable release tag points to a different source commit')
+        tag_ref_object = existing_ref.get("object") if isinstance(existing_ref.get("object"), dict) else {}
+        object_sha = tag_ref_object.get("sha")
+        if tag_ref_object.get("type") != "tag" or not isinstance(object_sha, str):
+            raise TaskError("release tag must be an annotated tag")
+        if retry_predecessor is not None and object_sha != retry_predecessor.get("tag_ref_sha"):
+            raise TaskError("existing tag object SHA does not match the predecessor reconciliation receipt")
+        annotated_tag = client.get(f"{repo}/git/tags/{object_sha}")
+        tag_target = annotated_tag.get("object") if isinstance(annotated_tag, dict) and isinstance(annotated_tag.get("object"), dict) else {}
+        if (
+            not isinstance(annotated_tag, dict)
+            or annotated_tag.get("tag") != p["tag_name"]
+            or annotated_tag.get("message") != p["tag_message"]
+            or tag_target.get("type") != "commit"
+            or tag_target.get("sha") != p["target_sha"]
+        ):
+            raise TaskError("existing annotated release tag metadata or target does not match the request")
     else:
         tag_object, _ = client.request('POST', repo + '/git/tags', {
             'tag': p['tag_name'], 'message': p['tag_message'],
@@ -2250,12 +2380,23 @@ def _publish_release_from_workflow(client: GitHubClient, request: GatewayRequest
                 raise
             if _resolve_tag_commit(client, repo, p['tag_name']) != p['target_sha']:
                 raise TaskError('release tag ref creation conflicted with a different tag target') from create_error
-    if _resolve_tag_commit(client, repo, p['tag_name']) != p['target_sha']:
-        raise TaskError('existing immutable release tag points to a different source commit')
+        created_ref = client.get(tag_ref)
+        created_object = created_ref.get("object") if isinstance(created_ref.get("object"), dict) else {}
+        if created_object.get("type") != "tag" or created_object.get("sha") != object_sha:
+            raise TaskError("created annotated tag ref did not read back exactly")
+        annotated_tag = client.get(f"{repo}/git/tags/{object_sha}")
+        created_target = annotated_tag.get("object") if isinstance(annotated_tag, dict) and isinstance(annotated_tag.get("object"), dict) else {}
+        if (
+            annotated_tag.get("tag") != p["tag_name"]
+            or annotated_tag.get("message") != p["tag_message"]
+            or created_target.get("type") != "commit"
+            or created_target.get("sha") != p["target_sha"]
+        ):
+            raise TaskError("created annotated tag metadata or target did not read back exactly")
 
     run_id, files, assets, workflow_source = _release_workflow_artifact_inventory(
         client, request, token, workflow_id, p['tag_name'], p['target_sha'],
-        p['artifact_name'], timeout_seconds,
+        p['artifact_name'], timeout_seconds, retry_predecessor=retry_predecessor,
     )
     bundle_params = {
         'tag_name': p['tag_name'], 'target_sha': p['target_sha'], 'body': p['body'],
@@ -2270,7 +2411,8 @@ def _publish_release_from_workflow(client: GitHubClient, request: GatewayRequest
     return _result('rest.releases.publish_from_workflow', 'ok', {
         'tag_created': tag_created, 'tag_name': p['tag_name'], 'target_sha': p['target_sha'],
         'workflow': workflow_source, 'release': bundle_result.get('data', {}),
-        'idempotency_key': p['idempotency_key'],
+        'idempotency_key': semantic_key,
+        'retry_of_issue_number': retry_issue_number,
     })
 
 
@@ -4093,7 +4235,14 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
         if op == "rest.releases.publish_bundle":
             return _publish_release_bundle(client, request, token)
         if op == "rest.releases.publish_from_workflow":
-            return _publish_release_from_workflow(client, request, token)
+            retry_predecessor = None
+            if p.get("retry_of_issue_number") is not None:
+                retry_predecessor = _load_release_retry_predecessor(
+                    gateway_token, request, source_issue_number
+                )
+            return _publish_release_from_workflow(
+                client, request, token, retry_predecessor=retry_predecessor
+            )
         if op.endswith(".create"):
             tag_name = _segment(p["tag_name"], "tag name")
             if p["name"] != tag_name:
