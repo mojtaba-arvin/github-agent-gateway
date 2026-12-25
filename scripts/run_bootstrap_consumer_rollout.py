@@ -47,10 +47,10 @@ class RolloutError(RuntimeError):
 
 
 def _rollout_execution_mode(environment: dict[str, str]) -> str:
-    """Scheduled runs reconcile automatically; manual Apply remains explicitly confirmed."""
+    """Scheduled runs are read-only; Apply requires a Gateway-authenticated request."""
     event = environment.get("GITHUB_EVENT_NAME", "")
     if event == "schedule":
-        return "apply"
+        return "preview"
     if event != "workflow_dispatch":
         raise RolloutError("CONSUMER_ROLLOUT_EVENT_NOT_ALLOWED")
     if environment.get("BOOTSTRAP_ROLLOUT_SCOPE_EXPANDED", "false").strip().lower() != "true":
@@ -579,6 +579,67 @@ def _write_summary(counts: dict[str, int], classification: str, version: str) ->
             handle.write(f"- {key.replace('_', ' ').title()}: {counts.get(key, 0)}\n")
 
 
+def _verified_gateway_actor_context(
+    gateway_token: str,
+    source_issue_number: str,
+    request_id: str,
+    actor_id: str,
+    actor_login: str,
+) -> tuple[str, str]:
+    """Accept commit identity only when GH-001 injected the author of the exact Apply request."""
+    if (not gateway_token or not source_issue_number.isdigit()
+            or not request_id or not actor_id.isdigit()
+            or not re.fullmatch(r"[A-Za-z0-9-]+", actor_login)):
+        raise RolloutError("GATEWAY_REQUESTER_CONTEXT_UNAVAILABLE")
+    issue_number = int(source_issue_number)
+    issue = _api_request(
+        gateway_token, "GET",
+        f"/repos/mojtaba-arvin/github-agent-gateway/issues/{issue_number}",
+    )
+    user = issue.get("user") if isinstance(issue, dict) else None
+    if (not isinstance(user, dict) or type(user.get("id")) is not int
+            or str(user.get("id")) != actor_id or user.get("login") != actor_login
+            or issue.get("number") != issue_number):
+        raise RolloutError("GATEWAY_REQUESTER_AUTHOR_MISMATCH")
+    body = issue.get("body")
+    if not isinstance(body, str):
+        raise RolloutError("GATEWAY_REQUEST_BODY_UNAVAILABLE")
+    marker, separator, raw = body.partition("\n")
+    if marker != "gateway-request:v1" or not separator:
+        raise RolloutError("GATEWAY_REQUEST_BODY_INVALID")
+    try:
+        request = json.loads(raw)
+    except (TypeError, ValueError):
+        raise RolloutError("GATEWAY_REQUEST_BODY_INVALID") from None
+    if not isinstance(request, dict):
+        raise RolloutError("GATEWAY_REQUEST_BODY_INVALID")
+    params = request.get("params")
+    inputs = params.get("inputs") if isinstance(params, dict) else None
+    target = request.get("target")
+    if (
+        request.get("request_id") != request_id
+        or request.get("operation") != "workflow.dispatch"
+        or not isinstance(target, dict)
+        or target.get("repository") != "mojtaba-arvin/github-agent-gateway"
+        or not isinstance(params, dict)
+        or params.get("workflow") != "bootstrap-consumer-rollout.yml"
+        or params.get("ref") != "main"
+        or params.get("source_issue_number_input") != "source_issue_number"
+        or params.get("actor_id_input") != "actor_id"
+        or params.get("actor_login_input") != "actor_login"
+        or not isinstance(inputs, dict)
+        or inputs.get("scope_expanded") is not True
+        or inputs.get("mode") != "apply"
+        or inputs.get("apply_scope_confirmed") is not True
+    ):
+        raise RolloutError("GATEWAY_APPLY_REQUEST_BINDING_MISMATCH")
+    os.environ["GATEWAY_ACTOR_ID"] = actor_id
+    os.environ["GATEWAY_ACTOR_LOGIN"] = actor_login
+    if bootstrap_adoption._actor_commit_identity() is None:
+        raise RolloutError("GATEWAY_ACTOR_IDENTITY_NOT_TRUSTED")
+    return actor_id, actor_login
+
+
 def run() -> int:
     try:
         rollout_mode = _rollout_execution_mode(os.environ)
@@ -593,10 +654,22 @@ def run() -> int:
         legacy_source_root = os.environ.get("BOOTSTRAP_LEGACY_SOURCE_ROOT", "")
         expected_source = os.environ.get("BOOTSTRAP_SOURCE_COMMIT", "").strip()
         template_source_ready = os.environ.get("BOOTSTRAP_TEMPLATE_SOURCE_READY", "false").lower() == "true"
-        if (app_id <= 0 or installation_id <= 0 or not actor_id.isdigit()
-                or not actor_login or not inventory_token or not gateway_token
+        if (app_id <= 0 or installation_id <= 0 or not inventory_token or not gateway_token
                 or not private_key or not legacy_source_root):
             raise RolloutError("ROLLOUT_RUNTIME_IDENTITY_UNAVAILABLE")
+        if rollout_mode == "apply":
+            actor_id, actor_login = _verified_gateway_actor_context(
+                gateway_token,
+                os.environ.get("GATEWAY_SOURCE_ISSUE_NUMBER", ""),
+                os.environ.get("GATEWAY_REQUEST_ID", ""),
+                actor_id,
+                actor_login,
+            )
+        else:
+            actor_id = ""
+            actor_login = ""
+            os.environ["GATEWAY_ACTOR_ID"] = ""
+            os.environ["GATEWAY_ACTOR_LOGIN"] = ""
         legacy_root = Path(legacy_source_root).resolve()
         if not legacy_root.is_dir():
             raise RolloutError("PINNED_LEGACY_BOOTSTRAP_SOURCE_MISSING")
