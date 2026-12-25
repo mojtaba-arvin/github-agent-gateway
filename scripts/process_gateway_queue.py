@@ -257,6 +257,8 @@ def publish_reconciliation_resolution(token:str,owner:str,name:str,repository:st
     record["reconciliation_source_reason_code"]=source_reason_code
     record["reconciliation_reason_code"]=str(diagnosis.get("reason_code") or ReasonCode.UNKNOWN_MUTATION_OUTCOME.value)
     notice=build_reconciliation_notice(number,record,owner,due,diagnosis=diagnosis)
+    if retry_authorized and (notice.get("evidence_complete") is not True or notice.get("missing_evidence") != []):
+        return False
     existing=find_existing_reconciliation_notice(comments,request_id,request_digest)
     if existing:
         if existing[1]!=notice:
