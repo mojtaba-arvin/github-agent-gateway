@@ -1827,7 +1827,7 @@ class ReleaseWorkflowPublishedResultDiagnosisTests(unittest.TestCase):
         }]
         api_calls = []
 
-        with patch(
+        with patch("scripts.process_gateway_queue.METRICS", {"reconciliation_resolution_counts": {}}), patch(
             "scripts.process_gateway_queue.api",
             side_effect=lambda *args, **kwargs: api_calls.append(args),
         ):
