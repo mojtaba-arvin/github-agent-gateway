@@ -5997,6 +5997,7 @@ class ActionsExecutionPolicyExecutorTests(unittest.TestCase):
         def __init__(self, *, apply=True):
             self.policy = {
                 "id": 44,
+                "source_type": "Repository",
                 "name": "Allow repository policy checks",
                 "enforcement": "active",
                 "conditions": {"workflow_path": {"include": [".github/workflows/policy.yml"], "exclude": []}},
