@@ -127,12 +127,28 @@ def _rollout_result_diagnostic(result: dict[str, Any], repository: str, stage: s
             result.get("status") if isinstance(result, dict) else "UNCLASSIFIED_RESULT"
         )
     if reason_codes:
-        summary = ", ".join(
+        code_summary = ", ".join(
             f"{code}={count}" for code, count in sorted(reason_codes.items())
-        )[:160]
-        detail = f"{reason}: {summary}"
+        )[:100]
+        detail = f"{reason}: {code_summary}"
     else:
         detail = str(reason)
+
+    # Preserve the useful preview context from the older diagnostic path, but
+    # pass it through the same redaction and length bound as every other detail.
+    category = data.get("error_category")
+    if isinstance(category, str) and re.fullmatch(r"[A-Z0-9_]{2,80}", category):
+        detail += f" | category={category}"
+    reported_stage = data.get("stage")
+    if isinstance(reported_stage, str) and re.fullmatch(r"[a-z0-9_]{2,80}", reported_stage):
+        detail += f" | reported_stage={reported_stage}"
+    summary_text = data.get("summary")
+    if isinstance(summary_text, str) and summary_text.strip():
+        sanitized_summary = _rollout_exception_diagnostic(
+            RuntimeError(summary_text), repository, stage
+        ).split(":", 2)[-1]
+        if sanitized_summary and sanitized_summary != "UNSPECIFIED":
+            detail += f" | summary={sanitized_summary[:64]}"
     return _rollout_exception_diagnostic(RuntimeError(detail), repository, stage)
 
 
