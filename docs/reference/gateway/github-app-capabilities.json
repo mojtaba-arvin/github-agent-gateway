@@ -2813,6 +2813,30 @@
         ],
         "evidence": []
       }
+    },
+    {
+      "id": "GH-027",
+      "name": "Repository merge-method settings",
+      "priority": "P1",
+      "status": "code_implemented_pending_live_app_acceptance",
+      "owner_surface": "github_agent_gateway",
+      "authentication": "github_app_installation_access_token",
+      "required_permissions": [
+        "administration:write"
+      ],
+      "api_surface": "GET/PATCH /repos/{owner}/{repo}",
+      "required_behavior": "Update only explicitly supplied allow_merge_commit, allow_rebase_merge, allow_squash_merge, and delete_branch_on_merge booleans through rest.repository.merge_settings.update. Read the exact target before mutation, preserve omitted fields, PATCH only requested values that differ, and independently verify every requested field by bounded read-back.",
+      "safety_constraints": "Exact target-repository installation token; strict boolean values; at least one allowlisted field; Administration:write only; reject unknown keys; preserve omitted settings and allow_auto_merge; fail closed on target identity or read-back mismatch.",
+      "acceptance_criteria": "Cover partial updates, preservation of omitted fields, unknown keys, empty requests, non-boolean values, permission failures, idempotent no-op, minimal PATCH payload, and exact independent read-back. App-backed live acceptance must update one disposable public repository and independently verify every requested field.",
+      "implementation_notes": "allow_update_branch is intentionally excluded because it is not confirmed in the supported repository PATCH contract. GH-024 remains the separate dedicated allow_auto_merge operation.",
+      "resource_scope": "repository",
+      "live_e2e_evidence": {
+        "verified_operations": [],
+        "pending_operations": [
+          "rest.repository.merge_settings.update"
+        ],
+        "evidence": []
+      }
     }
   ],
   "implementation_phases": [

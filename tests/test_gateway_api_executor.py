@@ -6256,3 +6256,74 @@ class ActionsExecutionPolicyExecutorTests(unittest.TestCase):
         }
         with self.assertRaisesRegex(TaskError, "overlaps"):
             _actions_policy_preflight([malformed], self.policy_body())
+
+
+class RepositoryMergeSettingsExecutionTests(unittest.TestCase):
+    class Client:
+        def __init__(self, *, apply=True):
+            self.metadata = {
+                "full_name": REPO,
+                "allow_merge_commit": True,
+                "allow_rebase_merge": True,
+                "allow_squash_merge": True,
+                "delete_branch_on_merge": False,
+            }
+            self.apply = apply
+            self.writes = []
+            self.get_calls = []
+
+        def get(self, path):
+            self.get_calls.append(path)
+            if path != "/repos/" + REPO:
+                raise AssertionError("unexpected GET " + path)
+            return dict(self.metadata)
+
+        def request(self, method, path, payload=None, **kwargs):
+            self.writes.append((method, path, payload))
+            if method == "PATCH" and path == "/repos/" + REPO:
+                if self.apply:
+                    self.metadata.update(payload or {})
+                return dict(self.metadata), {}
+            raise AssertionError("unexpected request " + method + " " + path)
+
+    def test_merge_settings_update_patches_only_requested_fields_and_verifies(self):
+        client = self.Client()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("rest.repository.merge_settings.update", {
+                "allow_merge_commit": False,
+                "delete_branch_on_merge": True,
+            }), "app-token")
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(result["data"], {
+            "previous_values": {"allow_merge_commit": True, "delete_branch_on_merge": False},
+            "requested_values": {"allow_merge_commit": False, "delete_branch_on_merge": True},
+            "changed_fields": ["allow_merge_commit", "delete_branch_on_merge"],
+            "verified": True,
+        })
+        self.assertEqual(client.writes, [("PATCH", "/repos/" + REPO, {
+            "allow_merge_commit": False, "delete_branch_on_merge": True,
+        })])
+
+    def test_merge_settings_update_preserves_omitted_values_and_is_idempotent(self):
+        client = self.Client()
+        client.metadata["allow_merge_commit"] = False
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("rest.repository.merge_settings.update", {
+                "allow_merge_commit": False,
+            }), "app-token")
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(result["data"]["changed_fields"], [])
+        self.assertEqual(client.writes, [])
+        self.assertTrue(client.metadata["allow_rebase_merge"])
+        self.assertTrue(client.metadata["allow_squash_merge"])
+
+    def test_merge_settings_update_fails_closed_when_readback_does_not_match(self):
+        client = self.Client(apply=False)
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            with self.assertRaisesRegex(TaskError, "did not match the requested values"):
+                execute(request("rest.repository.merge_settings.update", {
+                    "allow_merge_commit": False,
+                }), "app-token")
+        self.assertEqual(len(client.writes), 1)
+        self.assertEqual(client.writes[0][0], "PATCH")
+

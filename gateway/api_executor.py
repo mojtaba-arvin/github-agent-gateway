@@ -5051,6 +5051,48 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
             })
         return _result(op, "ok", result)
 
+    if op == "rest.repository.merge_settings.update":
+        allowed = ("allow_merge_commit", "allow_rebase_merge", "allow_squash_merge", "delete_branch_on_merge")
+        desired = {key: p[key] for key in allowed if key in p}
+        if not desired:
+            raise TaskError("merge settings update requires at least one allowlisted setting")
+        if any(type(value) is not bool for value in desired.values()):
+            raise TaskError("repository merge settings must be strict booleans")
+
+        before = client.get(repo)
+        if not isinstance(before, dict) or before.get("full_name", "").casefold() != request.repository.casefold():
+            raise TaskError("repository merge-settings preflight did not return the exact target repository")
+        previous = {}
+        for key in desired:
+            value = before.get(key)
+            if type(value) is not bool:
+                raise TaskError(f"repository {key} setting is missing or not boolean")
+            previous[key] = value
+
+        payload = {key: value for key, value in desired.items() if previous[key] is not value}
+        if payload:
+            client.request("PATCH", repo, payload)
+
+        readback = None
+        for attempt in range(4):
+            observed = client.get(repo)
+            if not isinstance(observed, dict) or observed.get("full_name", "").casefold() != request.repository.casefold():
+                raise TaskError("repository merge-settings read-back did not return the exact target repository")
+            if all(type(observed.get(key)) is bool and observed[key] is value for key, value in desired.items()):
+                readback = observed
+                break
+            if attempt < 3:
+                time.sleep(0.25)
+        if readback is None:
+            raise TaskError("repository merge settings did not match the requested values after bounded read-back")
+
+        return _result(op, "ok", {
+            "previous_values": previous,
+            "requested_values": desired,
+            "changed_fields": sorted(payload),
+            "verified": True,
+        })
+
     if op.startswith("rest.rulesets.") or op == "rest.branch_protection.get":
         if op.endswith(".list"):
             return _result(op,"ok",client.paginate(repo+"/rulesets?includes_parents=true"))

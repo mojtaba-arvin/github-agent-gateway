@@ -24,7 +24,7 @@
     },
     "operation": {
       "type": "string",
-      "description": "GH-021 bootstrap.adoption uses the legacy approved Bootstrap source pin; bootstrap.self_adoption uses the exact immutable self-adoption Release SHA. Both are Preview-first and PR-only; Apply requires exact destination_base_sha, plan_digest, and idempotency_key. GH-024 rest.repository.auto_merge.update changes the required boolean repository allow_auto_merge setting and optional delete_branch_on_merge setting with Administration:write and exact read-back of every supplied field.",
+      "description": "GH-021 bootstrap.adoption uses the legacy approved Bootstrap source pin; bootstrap.self_adoption uses the exact immutable self-adoption Release SHA. Both are Preview-first and PR-only; Apply requires exact destination_base_sha, plan_digest, and idempotency_key. GH-024 rest.repository.auto_merge.update changes the required boolean repository allow_auto_merge setting and optional delete_branch_on_merge setting with Administration:write and exact read-back of every supplied field. GH-027 rest.repository.merge_settings.update changes only supplied allowlisted repository merge-method booleans (allow_merge_commit, allow_rebase_merge, allow_squash_merge, delete_branch_on_merge), requires Administration:write, preserves omitted fields, and independently verifies exact read-back.",
       "enum": [
         "workflow.dispatch",
         "workflow.run.get",
@@ -84,7 +84,8 @@
         "rest.repository.auto_merge.update",
         "rest.repository.default_branch.update",
         "repository.process_pause.get",
-        "repository.process_pause.set"
+        "repository.process_pause.set",
+        "rest.repository.merge_settings.update"
       ]
     },
     "target": {

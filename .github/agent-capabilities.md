@@ -178,3 +178,8 @@ The Gateway Issue Inbox is not a native ChatGPT tool or MCP endpoint. ChatGPT us
 - Tracking Issues are closed and branches are cleaned only after independent verification of a merged PR and exact read-back. Partial/ambiguous results remain pending for idempotent reconciliation.
 - Scheduled execution uses the protected workflow's committed authorization; it does not require per-run `scope_expanded` flags. Manual dispatch remains Preview by default, requires `scope_expanded=true`, and requires separate `apply_scope_confirmed=true` for Apply.
 - The runner independently enforces event/mode rules before inventory or target operations, and never logs consumer repository identities or credentials.
+
+
+## Repository merge-method settings (GH-027)
+
+The central Gateway exposes `rest.repository.merge_settings.update` for exactly four repository booleans: `allow_merge_commit`, `allow_rebase_merge`, `allow_squash_merge`, and `delete_branch_on_merge`. It requires `administration:write`, at least one requested field, and strict booleans. It preserves omitted fields and unrelated repository settings, patches only requested differences, and independently verifies each requested value. It never changes `allow_auto_merge`; that remains the separate GH-024 operation. `allow_update_branch` is excluded because support in the repository PATCH contract has not been confirmed. Unit/contract implementation is pending PR review and App-backed live acceptance.

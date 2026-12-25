@@ -230,6 +230,30 @@ class GatewayRequestContractTests(unittest.TestCase):
         self.assertIn("separate from enabling Auto-merge on an individual pull request", skill)
         self.assertIn("reviewed Skill/lock upgrade", skill)
 
+    def test_gh027_parser_accepts_only_nonempty_allowlisted_boolean_merge_settings(self):
+        parsed = parse_request(body("rest.repository.merge_settings.update", {
+            "allow_merge_commit": False,
+            "allow_rebase_merge": False,
+            "allow_squash_merge": True,
+            "delete_branch_on_merge": True,
+        }))
+        self.assertEqual(parsed.params["allow_squash_merge"], True)
+        with self.assertRaisesRegex(TaskError, "requires at least one allowlisted setting"):
+            parse_request(body("rest.repository.merge_settings.update", {}))
+        with self.assertRaisesRegex(TaskError, "must be a boolean"):
+            parse_request(body("rest.repository.merge_settings.update", {"allow_merge_commit": "false"}))
+        with self.assertRaises(TaskError):
+            parse_request(body("rest.repository.merge_settings.update", {"allow_update_branch": True}))
+        with self.assertRaises(TaskError):
+            parse_request(body("rest.repository.merge_settings.update", {"allow_auto_merge": True}))
+
+    def test_gh027_requires_administration_write_and_is_separate_from_gh024(self):
+        operation = OPERATIONS["rest.repository.merge_settings.update"]
+        self.assertEqual(operation.capability_id, "GH-027")
+        self.assertEqual(operation.permissions, {"administration": "write"})
+        self.assertIn("rest.repository.auto_merge.update", OPERATIONS)
+        self.assertEqual(CAPABILITY_TRANSPORTS["GH-027"], ("rest.repository.merge_settings.update",))
+
     def test_gateway_version_matches_target_skill_template_version(self):
         root = Path(__file__).resolve().parents[1]
         version = (root / "VERSION").read_text(encoding="utf-8").strip()
@@ -237,7 +261,7 @@ class GatewayRequestContractTests(unittest.TestCase):
         self.assertEqual(template["version"], version)
 
     def test_enabled_capabilities_have_registered_operations_and_sensitive_admin_is_excluded(self):
-        self.assertEqual(set(CAPABILITY_TRANSPORTS), ({f"GH-{i:03d}" for i in range(1, 19)} - {"GH-011", "GH-015"}) | {"GH-019", "GH-020", "GH-021", "GH-022", "GH-023", "GH-024", "GH-025", "GH-026"})
+        self.assertEqual(set(CAPABILITY_TRANSPORTS), ({f"GH-{i:03d}" for i in range(1, 19)} - {"GH-011", "GH-015"}) | {"GH-019", "GH-020", "GH-021", "GH-022", "GH-023", "GH-024", "GH-025", "GH-026", "GH-027"})
         for capability_id, operations in CAPABILITY_TRANSPORTS.items():
             self.assertTrue(operations, capability_id)
             self.assertTrue(all(operation in OPERATIONS for operation in operations), capability_id)
