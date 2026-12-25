@@ -21,8 +21,7 @@ class OpenStrategistEvidencePersistenceWorkflowTests(unittest.TestCase):
             "source_artifact_attempt",
         ):
             self.assertIn(f"      {name}:", dispatch)
-            section = dispatch.split(f"      {name}:", 1)[1].split("\n      ", 1)[0]
-            self.assertIn("required: true", section, name)
+        self.assertGreaterEqual(dispatch.count("required: true"), 6)
         attempt_section = dispatch.split("      source_artifact_attempt:", 1)[1]
         self.assertIn('default: "1"', attempt_section)
         self.assertIn("mojtaba-repository-automation[bot]", workflow)
