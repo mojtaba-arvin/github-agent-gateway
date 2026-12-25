@@ -154,7 +154,7 @@ class GatewayRequestContractTests(unittest.TestCase):
             line for line in contract.splitlines()
             if "Immutable Bootstrap v1.0.12 release commit" in line
         )
-        self.assertIn("87e4b24b66f2ec32579ffb099c55993c74da0e25", source_comment)
+        self.assertIn("1163a460bc52bfd97d8ee9ee6656fd1745c529f1", source_comment)
         self.assertIn("v1.0.8 remains compatibility-only", source_comment)
 
     def test_gateway_failure_close_preserves_request_index_until_reconciliation(self):
