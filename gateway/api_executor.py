@@ -2302,6 +2302,10 @@ def _publish_release_from_workflow(client: GitHubClient, request: GatewayRequest
         p['artifact_name'], timeout_seconds,
     )
     workflow_source["tag_object_sha"] = tag_readback["tag_object_sha"]
+    if p.get("retry_of_issue_number") is not None:
+        existing_releases = client.paginate(repo + "/releases")
+        if any(item.get("tag_name") == p["tag_name"] for item in existing_releases):
+            raise TaskError("a draft or published release appeared before retry publication; retry is withheld")
     bundle_params = {
         'tag_name': p['tag_name'], 'target_sha': p['target_sha'], 'body': p['body'],
         'artifact_run_id': run_id, 'artifact_name': p['artifact_name'], 'assets': assets,
