@@ -2179,23 +2179,40 @@ def _release_workflow_artifact_inventory(
     dispatch_run_id: int | None = None
     dispatch_html_url: str | None = None
 
-    def exact_dispatch_run(candidate: Any, expected_run_id: int, expected_html_url: str) -> bool:
+    def exact_dispatch_run(candidate: Any, expected_run_id: int, expected_html_url: str) -> bool | None:
+        """Return True for exact identity, False for a conflict, or None for incomplete API metadata."""
         if not isinstance(candidate, dict):
-            return False
-        correlation = candidate.get("display_title") or candidate.get("name") or ""
-        repository_info = candidate.get("repository") if isinstance(candidate.get("repository"), dict) else {}
-        return (
-            candidate.get("id") == expected_run_id
-            and candidate.get("workflow_id") == workflow_id
-            and str(candidate.get("path") or "").split("@", 1)[0] == expected_run_path
-            and str(repository_info.get("full_name") or "").casefold() == request.repository.casefold()
-            and candidate.get("event") == "workflow_dispatch"
-            and candidate.get("head_branch") == tag_name
-            and candidate.get("head_sha") == target_sha
-            and candidate.get("html_url") == expected_html_url
-            and isinstance(correlation, str)
-            and request.request_id in correlation
+            return None
+        expected_fields = (
+            ("id", expected_run_id),
+            ("workflow_id", workflow_id),
+            ("event", "workflow_dispatch"),
+            ("head_branch", tag_name),
+            ("head_sha", target_sha),
+            ("html_url", expected_html_url),
         )
+        for field, expected in expected_fields:
+            observed = candidate.get(field)
+            if observed in (None, ""):
+                return None
+            if observed != expected:
+                return False
+        observed_path = candidate.get("path")
+        if not isinstance(observed_path, str) or not observed_path:
+            return None
+        if observed_path.split("@", 1)[0] != expected_run_path:
+            return False
+        repository_info = candidate.get("repository")
+        if not isinstance(repository_info, dict) or not repository_info.get("full_name"):
+            return None
+        if str(repository_info["full_name"]).casefold() != request.repository.casefold():
+            return False
+        correlation = candidate.get("display_title") or candidate.get("name")
+        if not isinstance(correlation, str) or not correlation:
+            return None
+        if request.request_id not in correlation:
+            return False
+        return True
 
     if selected_run is None:
         tag_input = request.params.get("tag_input", "tag")
@@ -2248,15 +2265,19 @@ def _release_workflow_artifact_inventory(
                         raise TaskError(
                             "release workflow dispatch was accepted but exact run read-back failed; no second dispatch was attempted"
                         ) from read_error
-                    if not exact_dispatch_run(candidate, dispatch_run_id, dispatch_html_url):
+                    identity_state = exact_dispatch_run(candidate, dispatch_run_id, dispatch_html_url)
+                    if identity_state is False:
                         raise TaskError(
-                            "release workflow dispatch exact run identity did not match repository, workflow, tag, source SHA, and request; no second dispatch was attempted"
+                            "release workflow dispatch returned conflicting exact-run identity; no second dispatch was attempted"
                         )
-                    selected_run = candidate
-                    break
+                    if identity_state is True:
+                        selected_run = candidate
+                        break
+                    if attempt < 4:
+                        time.sleep(1)
                 if selected_run is None:
                     raise TaskError(
-                        "release workflow dispatch was accepted but exact run remained unavailable after five bounded reads; no second dispatch was attempted"
+                        "release workflow dispatch was accepted but exact-run metadata remained incomplete after five bounded reads; no second dispatch was attempted"
                     )
         except GitHubAPIError as dispatch_error:
             if dispatch_error.status not in {409, 422} and dispatch_error.status is not None and dispatch_error.status < 500:
@@ -2285,9 +2306,10 @@ def _release_workflow_artifact_inventory(
                 except Exception as read_error:
                     raise TaskError("exact release workflow run polling failed; no second dispatch was attempted") from read_error
                 if candidate is not None:
-                    if not exact_dispatch_run(candidate, dispatch_run_id, dispatch_html_url):
-                        raise TaskError("exact release workflow run identity changed during polling")
-                    selected_run = candidate
+                    identity_state = exact_dispatch_run(candidate, dispatch_run_id, dispatch_html_url)
+                    if identity_state is False:
+                        raise TaskError("exact release workflow run identity conflicted during polling")
+                    selected_run = candidate if identity_state is True else None
             else:
                 candidate = exact_run()
                 if candidate is not None:
@@ -2309,24 +2331,60 @@ def _release_workflow_artifact_inventory(
     run = None
     for attempt in range(5):
         try:
-            run = client.get(f"{repo}/actions/runs/{run_id}")
-            break
+            candidate = client.get(f"{repo}/actions/runs/{run_id}")
         except GitHubAPIError as read_error:
             if read_error.status == 404 and attempt < 4:
                 time.sleep(1)
                 continue
             raise TaskError("completed release workflow run could not be read by its exact ID") from read_error
-    if (not isinstance(run, dict) or run.get("head_sha") != target_sha
-            or run.get("head_branch") != tag_name or run.get("workflow_id") != workflow_id
-            or run.get("event") not in {"push", "workflow_dispatch"}
-            or run.get("run_attempt") != 1
-            or str(run.get("path") or "").split("@", 1)[0] != expected_run_path
-            or run.get("status") != "completed" or run.get("conclusion") != "success"):
-        raise TaskError("release workflow run failed exact tag, source, workflow, event, or completion read-back")
-    if run.get("event") == "workflow_dispatch":
-        correlation = run.get("display_title") or run.get("name") or ""
-        if not isinstance(correlation, str) or request.request_id not in correlation:
-            raise TaskError("completed release workflow run lacks exact Gateway request correlation")
+        if not isinstance(candidate, dict):
+            if attempt < 4:
+                time.sleep(1)
+                continue
+            raise TaskError("completed release workflow run metadata remained incomplete after five bounded reads")
+        required_fields = ("id", "workflow_id", "event", "head_branch", "head_sha", "path",
+                           "run_attempt", "status", "conclusion")
+        if any(candidate.get(field) in (None, "") for field in required_fields):
+            if attempt < 4:
+                time.sleep(1)
+                continue
+            raise TaskError("completed release workflow run metadata remained incomplete after five bounded reads")
+        if (candidate.get("id") != run_id or candidate.get("head_sha") != target_sha
+                or candidate.get("head_branch") != tag_name or candidate.get("workflow_id") != workflow_id
+                or candidate.get("event") not in {"push", "workflow_dispatch"}
+                or candidate.get("run_attempt") != 1
+                or str(candidate.get("path") or "").split("@", 1)[0] != expected_run_path):
+            raise TaskError("release workflow run failed exact tag, source, workflow, or event identity read-back")
+        if candidate.get("event") == "workflow_dispatch":
+            identity_state = exact_dispatch_run(
+                candidate, run_id, f"https://github.com/{request.repository}/actions/runs/{run_id}"
+            )
+            if identity_state is False:
+                raise TaskError("completed release workflow dispatch run is not correlated to the exact Gateway request")
+            if identity_state is None:
+                if attempt < 4:
+                    time.sleep(1)
+                    continue
+                raise TaskError("completed release workflow dispatch correlation metadata remained incomplete after five bounded reads")
+        else:
+            repository_info = candidate.get("repository")
+            if isinstance(repository_info, dict) and repository_info.get("full_name") and str(repository_info["full_name"]).casefold() != request.repository.casefold():
+                raise TaskError("completed tag-push release workflow run belongs to a different repository")
+            html_url = candidate.get("html_url")
+            expected_html_url = f"https://github.com/{request.repository}/actions/runs/{run_id}"
+            if html_url not in (None, "") and html_url != expected_html_url:
+                raise TaskError("completed tag-push release workflow run has a conflicting canonical URL")
+        if candidate.get("status") != "completed":
+            if candidate.get("status") in {"queued", "in_progress"} and attempt < 4:
+                time.sleep(1)
+                continue
+            raise TaskError("release workflow run did not reach a completed state")
+        if candidate.get("conclusion") != "success":
+            raise TaskError("exact tag-bound release distribution workflow did not succeed")
+        run = candidate
+        break
+    if run is None:
+        raise TaskError("completed release workflow run could not be verified after five bounded reads")
     artifacts = client.paginate(f"{repo}/actions/runs/{run_id}/artifacts")
     matches = [item for item in artifacts if item.get("name") == artifact_name]
     if len(matches) != 1 or matches[0].get("expired") is not False:

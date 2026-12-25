@@ -1621,5 +1621,248 @@ class ExactTerminalReconciliationTests(unittest.TestCase):
         self.assertEqual(decision["resolution"], "no_reachable_change")
         self.assertEqual(decision["close_reason"], "not_planned")
 
+
+class ReleaseWorkflowPublishedResultDiagnosisTests(unittest.TestCase):
+    def _case(self):
+        from gateway.api_contract import release_workflow_idempotency_key
+
+        repository = "mojtaba-arvin/github-agent-gateway"
+        repo_path = f"/repos/{repository}"
+        request_id = "gateway-product-release-061-20261225-01"
+        request_digest = "e" * 64
+        tag_name = "v0.6.1"
+        target_sha = "b" * 40
+        tag_object_sha = "a" * 40
+        workflow_id = 450756788
+        run_id = 51836248988
+        workflow_path = ".github/workflows/gateway-product-release.yml"
+        artifact_name = "Gateway release provenance manifest"
+        body = "## [0.6.1] - 2026-12-25\n\n### Added\n- Add a bounded target execution consumer."
+        params = {
+            "tag_name": tag_name,
+            "target_sha": target_sha,
+            "tag_message": "Gateway v0.6.1",
+            "workflow_path": workflow_path,
+            "artifact_name": artifact_name,
+            "body": body,
+        }
+        request = SimpleNamespace(
+            repository=repository,
+            operation="rest.releases.publish_from_workflow",
+            request_id=request_id,
+            params=params,
+        )
+        tag_ref_path = f"{repo_path}/git/ref/tags/{tag_name}"
+        tag_object_path = f"{repo_path}/git/tags/{tag_object_sha}"
+        run_path = f"{repo_path}/actions/runs/{run_id}"
+        evidence = [
+            {
+                "sequence": 1, "method": "POST", "path": f"{repo_path}/git/tags",
+                "http_status": 201, "accepted": True, "outcome": "accepted", "readbacks": [],
+            },
+            {
+                "sequence": 2, "method": "POST", "path": f"{repo_path}/git/refs",
+                "http_status": 201, "accepted": True, "outcome": "accepted",
+                "readbacks": [
+                    {"method": "GET", "path": tag_ref_path, "http_status": 200},
+                    {"method": "GET", "path": tag_object_path, "http_status": 200},
+                ],
+            },
+            {
+                "sequence": 3, "method": "POST",
+                "path": f"{repo_path}/actions/workflows/{workflow_id}/dispatches",
+                "http_status": 200, "accepted": True, "outcome": "accepted",
+                "readbacks": [{"method": "GET", "path": run_path, "http_status": 200}],
+            },
+        ]
+        record = {
+            "request_id": request_id,
+            "request_digest": request_digest,
+            "repository": repository,
+            "operation": "rest.releases.publish_from_workflow",
+            "terminal_status": "RESULT_UNCONFIRMED",
+            "terminal_result_comment_id": "8074550999",
+            "terminal_result_run": f"https://github.com/{repository}/actions/runs/51836122749",
+            "terminal_result_payload": {"mutation_evidence": evidence},
+            "mutation_count": 3,
+            "mutation_evidence_sha256": "f" * 64,
+            "reconciliation_reason_code": ReasonCode.REACHABLE_PARTIAL_WRITE.value,
+        }
+        record["idempotency_key"] = release_workflow_idempotency_key(repository, params)
+        result = {"status": "RESULT_UNCONFIRMED", "payload": {"mutation_evidence": evidence}}
+        workflow_inventory_path = f"{repo_path}/actions/workflows?per_page=100"
+        artifact_path = f"{repo_path}/actions/runs/{run_id}/artifacts?per_page=100"
+        release_path = f"{repo_path}/releases/tags/{tag_name}"
+        section = "### Added\n- Add a bounded target execution consumer."
+        release_body = (
+            f"## [0.6.1] - 2026-12-25\n\n# GitHub Agent Gateway {tag_name}\n\n"
+            "See the [Gateway product release policy](docs/product/release-policy.md) for compatibility and upgrade guidance.\n\n"
+            f"{section}\n"
+        )
+        run = {
+            "id": run_id,
+            "workflow_id": workflow_id,
+            "path": workflow_path,
+            "repository": {"full_name": repository},
+            "event": "workflow_dispatch",
+            "head_branch": tag_name,
+            "head_sha": target_sha,
+            "status": "completed",
+            "conclusion": "success",
+            "run_attempt": 1,
+            "html_url": f"https://github.com/{repository}/actions/runs/{run_id}",
+            "display_title": f"Gateway Product Release / {request_id}",
+        }
+        responses = {
+            tag_ref_path: {
+                "ref": f"refs/tags/{tag_name}",
+                "object": {"type": "tag", "sha": tag_object_sha},
+            },
+            tag_object_path: {
+                "tag": tag_name,
+                "message": "Gateway v0.6.1",
+                "object": {"type": "commit", "sha": target_sha},
+            },
+            workflow_inventory_path: {
+                "total_count": 1,
+                "workflows": [{"id": workflow_id, "path": workflow_path, "state": "active"}],
+            },
+            run_path: run,
+            artifact_path: {
+                "total_count": 1,
+                "artifacts": [{
+                    "id": 17866969381,
+                    "name": artifact_name,
+                    "expired": False,
+                    "size_in_bytes": 667,
+                    "digest": "sha256:" + "c" * 64,
+                    "workflow_run": {"id": run_id, "head_branch": tag_name, "head_sha": target_sha},
+                }],
+            },
+            release_path: {
+                "id": 497650261,
+                "tag_name": tag_name,
+                "name": tag_name,
+                "body": release_body,
+                "draft": False,
+                "prerelease": False,
+                "published_at": "2026-12-25T19:26:51Z",
+                "html_url": f"https://github.com/{repository}/releases/tag/{tag_name}",
+                "assets": [{
+                    "id": 942358421,
+                    "name": "gateway-release-manifest.json",
+                    "state": "uploaded",
+                    "size": 1006,
+                    "digest": "sha256:" + "d" * 64,
+                }],
+            },
+        }
+
+        def read_public(repo, path):
+            if repo != repository:
+                return None, None
+            return (200, responses[path]) if path in responses else (404, {})
+
+        return request, record, result, responses, read_public
+
+    def test_exact_dispatched_release_run_and_published_assets_resolve_without_retry(self):
+        request, record, result, _responses, read_public = self._case()
+        decision = diagnose_read_only(request, record, result, read_public)
+        self.assertEqual(decision["status"], "resolved", decision)
+        self.assertEqual(decision["reason_code"], ReasonCode.SEMANTIC_POSTCONDITION_VERIFIED.value)
+        self.assertEqual(decision["resolution"], "published")
+        self.assertEqual(decision["close_reason"], "completed")
+        self.assertFalse(decision["retry_authorized"])
+        self.assertEqual(decision["evidence"]["workflow_run_id"], 51836248988)
+        self.assertEqual(decision["evidence"]["release_id"], 497650261)
+        self.assertIn("release.asset.sha256_digests", decision["evidence"]["verified_fields"])
+
+    def test_conflicting_dispatch_correlation_remains_unresolved_and_never_authorizes_retry(self):
+        request, record, result, responses, read_public = self._case()
+        run_path = f"/repos/{request.repository}/actions/runs/51836248988"
+        responses[run_path]["display_title"] = "Gateway Product Release / unrelated-request"
+        decision = diagnose_read_only(request, record, result, read_public)
+        self.assertEqual(decision["status"], "unresolved")
+        self.assertEqual(decision["reason_code"], ReasonCode.SEMANTIC_READBACK_UNVERIFIED.value)
+        self.assertFalse(decision["retry_authorized"])
+
+    def test_missing_release_manifest_asset_remains_unresolved_without_replay(self):
+        request, record, result, responses, read_public = self._case()
+        release_path = f"/repos/{request.repository}/releases/tags/v0.6.1"
+        responses[release_path]["assets"] = []
+        decision = diagnose_read_only(request, record, result, read_public)
+        self.assertEqual(decision["status"], "unresolved")
+        self.assertFalse(decision["retry_authorized"])
+
+    def test_verified_publication_supersedes_an_earlier_finalized_unresolved_notice(self):
+        from scripts.process_gateway_queue import publish_reconciliation_resolution
+
+        request, record, result, _responses, read_public = self._case()
+        diagnosis = diagnose_read_only(request, record, result, read_public)
+        self.assertEqual(diagnosis["status"], "resolved", diagnosis)
+        old_diagnosis = {
+            "status": "finalized_unresolved",
+            "reason_code": ReasonCode.REACHABLE_PARTIAL_WRITE.value,
+            "reason": "The release dispatch was accepted but not yet reconciled.",
+            "resolution": "terminal_unresolved_no_replay",
+            "close_reason": "not_planned",
+            "retry_authorized": False,
+            "evidence": {
+                "request_id": record["request_id"],
+                "request_digest": record["request_digest"],
+                "repository": record["repository"],
+                "operation": record["operation"],
+                "workflow_run": record["terminal_result_run"],
+                "mutation_count": 3,
+                "mutation_evidence_sha256": record["mutation_evidence_sha256"],
+            },
+        }
+        old_notice = build_reconciliation_notice(
+            16428, record, "", "", result=result, diagnosis=old_diagnosis
+        )
+        comments = [{
+            "id": 123,
+            "user": {"login": "github-actions[bot]"},
+            "body": render_reconciliation_notice(old_notice),
+        }]
+        api_calls = []
+
+        with patch("scripts.process_gateway_queue.METRICS", {"reconciliation_resolution_counts": {}, "reconciliation_reason_counts": {}}), patch(
+            "scripts.process_gateway_queue.api",
+            side_effect=lambda *args, **kwargs: api_calls.append(args),
+        ):
+            published = publish_reconciliation_resolution(
+                "token",
+                "mojtaba-arvin",
+                "github-agent-gateway",
+                request.repository,
+                {"number": 16428, "state": "closed", "labels": []},
+                {"id": 456},
+                record,
+                comments,
+                diagnosis,
+            )
+
+        self.assertTrue(published)
+        self.assertTrue(any(
+            call[1] == "PATCH" and call[2].endswith("/issues/comments/123")
+            for call in api_calls
+        ))
+        self.assertFalse(any(
+            call[1] == "POST"
+            and call[2].endswith("/issues/16428/comments")
+            and isinstance(call[3], dict)
+            and str(call[3].get("body") or "").startswith("gateway-reconciliation:v1")
+            for call in api_calls
+        ))
+        self.assertTrue(any(
+            call[1] == "POST"
+            and call[2].endswith("/issues/16428/comments")
+            and isinstance(call[3], dict)
+            and str(call[3].get("body") or "").startswith("gateway-inbox:v1")
+            for call in api_calls
+        ))
+
+
 if __name__ == "__main__":
     unittest.main()
