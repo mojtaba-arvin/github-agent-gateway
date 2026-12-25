@@ -51,6 +51,22 @@ class DuplicateValidationMetricsTests(unittest.TestCase):
         self.assertNotIn("issues?state=all",step)
         self.assertIn("group: gateway-inbox-admission",workflow)
 
+    def test_workflow_dispatch_duplicate_search_uses_exact_admission_marker(self):
+        root = Path(__file__).resolve().parents[1]
+        for relative in (
+            ".github/workflows/gateway-inbox-preview.yml",
+            ".github/workflows/gateway-inbox-apply.yml",
+        ):
+            workflow = (root / relative).read_text(encoding="utf-8")
+            self.assertIn(
+                'IDEMPOTENCY_QUERY="repo:${GITHUB_REPOSITORY} is:issue in:comments \\"${IDEMPOTENCY_KEY}\\""',
+                workflow,
+            )
+            self.assertNotIn(
+                'IDEMPOTENCY_QUERY="repo:${GITHUB_REPOSITORY} is:issue in:body \\"${TARGET_REPOSITORY}\\" \\"${WORKFLOW}\\" \\"${TARGET_REF}\\""',
+                workflow,
+            )
+
     def test_duplicate_validator_exports_graphql_cost_and_summary_metrics(self):
         root=Path(__file__).resolve().parents[1]
         helper=(root/"scripts/check_duplicate_request.py").read_text(encoding="utf-8")
