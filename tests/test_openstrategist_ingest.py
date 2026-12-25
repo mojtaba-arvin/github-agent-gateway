@@ -365,7 +365,7 @@ class OwnerPortfolioAllowlistTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             self.write_owner_scope(root)
-            self.assertEqual(ingestion.owner_portfolio_repository_ids(root), {1001})
+            self.assertEqual(ingestion.owner_portfolio_repository_ids(root), {1001, 1005})
 
     def test_allowlist_and_denylist_narrow_the_owner_portfolio(self):
         with tempfile.TemporaryDirectory() as temp:
