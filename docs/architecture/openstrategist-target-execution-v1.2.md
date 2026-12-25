@@ -119,6 +119,6 @@ Retries are idempotent and bound to the same execution/request IDs. Existing tar
 - Plan schema: `schemas/openstrategist-target-execution-plan-v1.2.schema.json`
 - Consumer: `scripts/consume_openstrategist_target_execution.py`
 - Regression suite: `tests/test_openstrategist_target_execution_consumer.py`
-- Runtime/test dependency: pinned `jsonschema` in `requirements-collection.txt`
+- Runtime/test dependency: pinned `jsonschema` in `requirements-target-execution.txt`
 
 The read-only OpenStrategist evidence-collection and preflight workflows remain separate from this delegated write path. The consumer never upgrades a collection run into a target write without a fresh, exact, owner-authorized v1.2 plan.
