@@ -14,11 +14,11 @@ class GatewayPreviewWorkflowTests(unittest.TestCase):
         self.assertIn("state=open", content)
         self.assertIn("Correct the request body", content)
 
-    def test_preview_and_apply_search_bounded_request_inventory_for_dispatch_duplicates(self):
+    def test_preview_and_apply_search_exact_dispatch_admission_markers(self):
         root = Path(__file__).resolve().parents[1]
         preview = (root / ".github/workflows/gateway-inbox-preview.yml").read_text(encoding="utf-8")
         apply = (root / ".github/workflows/gateway-inbox-apply.yml").read_text(encoding="utf-8")
-        expected_query = 'IDEMPOTENCY_QUERY="repo:${GITHUB_REPOSITORY} is:issue in:body \\"${TARGET_REPOSITORY}\\" \\"${WORKFLOW}\\" \\"${TARGET_REF}\\""'
+        expected_query = 'IDEMPOTENCY_QUERY="repo:${GITHUB_REPOSITORY} is:issue in:comments \\\"${IDEMPOTENCY_KEY}\\\""'
         self.assertIn('elif [[ "$OPERATION" == "workflow.dispatch" ]]; then', preview)
         self.assertIn('elif [[ "$OPERATION" == "workflow.dispatch" ]]; then', apply)
         self.assertIn(expected_query, preview)
