@@ -3968,6 +3968,17 @@ class RepositoryAutoMergeExecutionTests(unittest.TestCase):
         self.assertEqual(result["data"]["changed_fields"], [])
         self.assertEqual(client.writes, [])
 
+    def test_auto_merge_update_fails_when_delete_branch_readback_does_not_match(self):
+        client = self.Client()
+        client.metadata["delete_branch_on_merge"] = False
+        client.apply = False
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            with self.assertRaisesRegex(TaskError, "repository merge settings did not match"):
+                execute(request("rest.repository.auto_merge.update", {
+                    "allow_auto_merge": True,
+                    "delete_branch_on_merge": True,
+                }), "app-token")
+
     def test_auto_merge_update_rejects_non_boolean_delete_branch_on_merge(self):
         client = self.Client()
         client.metadata["delete_branch_on_merge"] = False
