@@ -191,12 +191,21 @@ class CandidateAndCheckpointTests(unittest.TestCase):
             (existing / "123.json").write_text(json.dumps(candidate), encoding="utf-8")
             with patch("scripts.openstrategist_ingest.validate_json", return_value=candidate):
                 results = reconcile_unseen_candidates(
-                    existing, output, root, set(), {77}, set(), {77}
+                    existing, output, root, set(), {77}, set(), {77},
+                    {77: "installation_inventory_pagination_limit_reached"},
                 )
             saved = json.loads((output / "123.json").read_text(encoding="utf-8"))
         self.assertEqual(results[0]["status"], "unavailable")
+        self.assertEqual(results[0]["failure_code"], "source_scope_unavailable")
+        self.assertEqual(
+            results[0]["failure_reason"],
+            "source installation repository inventory unavailable (installation_inventory_pagination_limit_reached)",
+        )
         self.assertEqual(saved["lifecycle"]["state"], "unavailable")
-        self.assertIn("could not be read", saved["lifecycle"]["availability_reason"])
+        self.assertEqual(
+            saved["lifecycle"]["availability_reason"],
+            "source installation repository inventory unavailable (installation_inventory_pagination_limit_reached)",
+        )
 
     def test_permission_failure_marks_existing_candidate_unavailable(self):
         candidate = {
@@ -295,13 +304,22 @@ class InboxSummaryTests(unittest.TestCase):
             "succeeded": 1,
             "failed": 1,
             "evidence_count": 8,
+            "source_discovery": {
+                "active_installations": 1,
+                "eligible_installations": 0,
+                "unavailable_installations": 1,
+                "unavailable_installation_failure_codes": ["installation_inventory_pagination_limit_reached"],
+            },
             "results": [
                 {"repository_id": 11, "full_name": "owner/public-repo", "status": "collected", "evidence_count": 8, "coverage_gaps": 1},
-                {"repository_id": 12, "full_name": "owner/other-repo", "status": "failed", "evidence_count": 0, "coverage_gaps": 0, "failure_code": "CollectionError"},
+                {"repository_id": 12, "full_name": "owner/other-repo", "status": "failed", "evidence_count": 0, "coverage_gaps": 0, "failure_code": "CollectionError", "failure_reason": "installation_inventory_pagination_limit_reached"},
             ],
         }
         rendered = markdown_summary(summary)
         self.assertIn("https://github.com/owner/public-repo", rendered)
+        self.assertIn("Active App installations: 1", rendered)
+        self.assertIn("Installation inventory failure codes: installation_inventory_pagination_limit_reached", rendered)
+        self.assertIn("installation_inventory_pagination_limit_reached", rendered)
         self.assertIn("failed", rendered)
         self.assertNotIn("token", rendered.lower())
         self.assertNotIn("private-key", rendered.lower())

@@ -103,6 +103,32 @@ class OpenStrategistCollectionTests(unittest.TestCase):
         self.assertEqual(inventory["repository_count"], 1)
         self.assertEqual(inventory["active_installation_ids"], [11, 22])
 
+    def test_discovery_reports_safe_installation_inventory_failure_code(self):
+        client = FakeClient(
+            [{"id": 11, "account": {"login": "owner-a"}}],
+            {11: collection.CollectionError("GitHub API pagination exceeded the configured page limit (1)")},
+        )
+        inventory = collection.discover_public_repositories(client)
+        self.assertEqual(inventory["active_installation_count"], 1)
+        self.assertEqual(inventory["installation_count"], 0)
+        self.assertEqual(inventory["unavailable_installation_count"], 1)
+        self.assertEqual(
+            inventory["unavailable_installation_errors"],
+            [{"installation_id": 11, "failure_code": "installation_inventory_pagination_limit_reached"}],
+        )
+
+    def test_empty_installation_inventory_is_not_reported_as_unavailable(self):
+        client = FakeClient(
+            [{"id": 11, "account": {"login": "owner-a"}}],
+            {11: []},
+        )
+        inventory = collection.discover_public_repositories(client)
+        self.assertEqual(inventory["active_installation_count"], 1)
+        self.assertEqual(inventory["installation_count"], 1)
+        self.assertEqual(inventory["eligible_installation_count"], 0)
+        self.assertEqual(inventory["unavailable_installation_count"], 0)
+        self.assertEqual(inventory["repository_count"], 0)
+
     def test_suspended_installations_are_never_queried(self):
         client = FakeClient(
             [{"id": 9, "suspended_by": {"login": "admin"}}],
@@ -212,7 +238,9 @@ class OpenStrategistCollectionTests(unittest.TestCase):
             "installation-token", credential_kind="installation", timeout=20
         )
         client_factory.return_value.paginate.assert_called_once_with(
-            "/installation/repositories?per_page=100", collection_key="repositories"
+            "/installation/repositories?per_page=50",
+            collection_key="repositories",
+            max_pages=20,
         )
 
     def test_records_transport_failures_without_response_details(self):
@@ -226,14 +254,33 @@ class OpenStrategistCollectionTests(unittest.TestCase):
         self.assertTrue(all(call.kwargs["status_code"] is None for call in record.call_args_list))
         self.assertTrue(all(call.kwargs["credential_kind"] == "installation" for call in record.call_args_list))
 
-    def test_pagination_follows_next_link_header(self):
+    def test_installation_inventory_pagination_is_independent_of_source_page_cap(self):
         client = collection.GitHubAppClient("test-token")
-        with patch.object(client, "request_url", side_effect=[
-            ([{"id": 1}], {"link": '<https://api.github.com/app/installations?per_page=100&page=2>; rel="next"'}),
-            ([{"id": 2}], {}),
-        ]):
-            items = client.paginate("/app/installations?per_page=100")
-        self.assertEqual([item["id"] for item in items], [1, 2])
+        pages = [
+            {"repositories": [{"id": number} for number in range(1, 51)]},
+            {"repositories": [{"id": number} for number in range(51, 101)]},
+            {"repositories": [{"id": number} for number in range(101, 121)]},
+        ]
+        headers = [
+            {"link": '<https://api.github.com/installation/repositories?per_page=50&page=2>; rel="next"'},
+            {"link": '<https://api.github.com/installation/repositories?per_page=50&page=3>; rel="next"'},
+            {},
+        ]
+        with patch.object(collection, "MAX_PAGES", 1):
+            with patch.object(client, "request_url", side_effect=list(zip(pages, headers))):
+                items = client.paginate(
+                    "/installation/repositories?per_page=50",
+                    collection_key="repositories",
+                    max_pages=20,
+                )
+        self.assertEqual(len(items), 120)
+        self.assertEqual(items[0]["id"], 1)
+        self.assertEqual(items[-1]["id"], 120)
+
+    def test_pagination_rejects_an_invalid_explicit_page_limit(self):
+        client = collection.GitHubAppClient("test-token")
+        with self.assertRaises(collection.CollectionError):
+            client.paginate("/app/installations?per_page=50", max_pages=21)
 
     def test_source_permissions_are_read_only(self):
         self.assertTrue(collection.SOURCE_PERMISSIONS)
