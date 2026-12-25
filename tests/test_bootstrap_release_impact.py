@@ -269,13 +269,17 @@ class BootstrapReleaseImpactTests(unittest.TestCase):
     def test_additive_update_policy_schema_migration_is_registered_and_path_bound(self):
         old_document = {
             "schema_version": 2,
+            "type": "object",
+            "additionalProperties": False,
             "properties": {},
             "$defs": {
                 "managed_path": {
                     "type": "object",
+                    "additionalProperties": False,
                     "properties": {
                         "reconciliation": {
                             "type": "object",
+                            "additionalProperties": False,
                             "properties": {
                                 "migration_id": {"enum": ["legacy-policy-v1", "legacy-workflow-v1"]},
                             },
@@ -329,6 +333,30 @@ class BootstrapReleaseImpactTests(unittest.TestCase):
         self.assertFalse(result["blocked"])
         self.assertIn("update-policy-v1", result["migration_ids"])
         self.assertEqual(result["diagnostics"], [])
+
+    def test_additive_optional_properties_preserve_closed_object_guards(self):
+        old_closed = {
+            "type": "object",
+            "additionalProperties": False,
+            "properties": {"existing": {"type": "string"}},
+        }
+        new_closed = copy.deepcopy(old_closed)
+        new_closed["properties"]["optional_addition"] = {"type": "boolean"}
+        self.assertTrue(reconciler._is_additive_optional_schema_extension(old_closed, new_closed))
+
+        unsafe_guards = [
+            {"additionalProperties": True},
+            {"additionalProperties": {"type": "string"}},
+            {"unevaluatedProperties": False},
+            {"patternProperties": {"^optional": {"type": "string"}}},
+            {"propertyNames": {"pattern": "^[a-z]+$"}},
+        ]
+        for guard in unsafe_guards:
+            with self.subTest(guard=guard):
+                old_guarded = {"type": "object", "properties": {}, **guard}
+                new_guarded = copy.deepcopy(old_guarded)
+                new_guarded["properties"]["optional_addition"] = {"type": "boolean"}
+                self.assertFalse(reconciler._is_additive_optional_schema_extension(old_guarded, new_guarded))
 
     def test_update_policy_schema_migration_rejects_breaking_schema_changes(self):
         old_document = {
