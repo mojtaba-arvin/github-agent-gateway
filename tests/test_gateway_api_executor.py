@@ -6001,7 +6001,10 @@ class ActionsExecutionPolicyExecutorTests(unittest.TestCase):
                 "name": "Allow repository policy checks",
                 "enforcement": "active",
                 "conditions": {"workflow_path": {"include": [".github/workflows/policy.yml"], "exclude": []}},
-                "rules": [{"type": "restrict_action_events", "parameters": {"allowed_events": ["pull_request", "workflow_dispatch"]}}],
+                "rules": [
+                    {"type": "restrict_action_events", "parameters": {"allowed_events": ["pull_request"]}},
+                    {"type": "restrict_actions_actors", "parameters": {"allowed_actors": [{"id": 41898282, "type": "Bot"}]}},
+                ],
             }
             self.apply = apply
             self.policies = [dict(self.policy)]
@@ -6034,7 +6037,10 @@ class ActionsExecutionPolicyExecutorTests(unittest.TestCase):
             "name": "Allow repository policy checks",
             "enforcement": "active",
             "conditions": {"workflow_path": {"include": [".github/workflows/policy.yml"], "exclude": []}},
-            "rules": [{"type": "restrict_action_events", "parameters": {"allowed_events": ["pull_request", "workflow_dispatch"]}}],
+            "rules": [
+                    {"type": "restrict_action_events", "parameters": {"allowed_events": ["pull_request"]}},
+                    {"type": "restrict_actions_actors", "parameters": {"allowed_actors": [{"id": 41898282, "type": "Bot"}]}},
+                ],
         }
 
     def test_policy_update_checks_exact_current_digest_and_reads_back(self):
@@ -6083,7 +6089,7 @@ class ActionsExecutionPolicyExecutorTests(unittest.TestCase):
     def test_policy_update_rejects_removing_existing_events(self):
         current = self.PolicyClient().policy
         desired = self.policy_body()
-        desired["rules"][0]["parameters"]["allowed_events"].remove("workflow_dispatch")
+        desired["rules"][0]["parameters"]["allowed_events"].remove("pull_request")
         with self.assertRaisesRegex(TaskError, "cannot remove existing events"):
             _actions_policy_preserves_existing(current, desired)
 
