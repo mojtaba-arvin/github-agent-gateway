@@ -477,9 +477,11 @@ At observer time (09:56:56Z), fresh installation snapshots reported GraphQL Poin
 
 The artifact explicitly reports `policy_configured=false` and `shadow_decisions_enabled=false`. These measurements improve operation-cost coverage but do not authorize a production admission policy or any global in-flight/reservation values.
 
-### Ten Preview-to-queue wake observations
+### Ten queue-discover/continuation observations (not direct Preview wake samples)
 
-Ten distinct safe probe Issues each produced a successful Preview-to-queue scan. Every queue-discover job succeeded and each source request later reached terminal `ok`.
+Ten queue workflow runs (n=10) were captured. Their run names show one request-originated run (`gateway-20261224-capacity-upload-07`, Issue #14571) and nine `queue-drain-<run-id>` continuation runs. All ten discover jobs succeeded. This is a valid queue-discover runner-wait/execution population, but it is **not** ten distinct direct Preview wake executions or ten safe probe Issues.
+
+The separately recorded direct Preview wake population remains two successful executions (#51375807814 and #51404454667) and four cancelled executions (#51375805469, #51375887929, #51375900466, and #51375882970). Continuation scans must not be counted as direct Preview wakes.
 
 | Queue run / discover job | Runner wait | Execution |
 |---|---:|---:|
@@ -494,7 +496,7 @@ Ten distinct safe probe Issues each produced a successful Preview-to-queue scan.
 | 51559281520 / 159350263160 | 8 s | 27 s |
 | 51559387637 / 159350600254 | 6 s | 24 s |
 
-For n=10, median runner wait is 7.5 s (nearest-rank p50 7 s; p95 24 s). Median discover execution is 28.5 s (nearest-rank p50 28 s; p95 39 s). These timings describe the queue-discover population only; they are not target-CI timings and do not provide a before/after polling-demand comparison.
+For n=10, median runner wait is 7.5 s (nearest-rank p50 7 s; p95 24 s). Median discover execution is 28.5 s (nearest-rank p50 28 s; p95 39 s). These timings describe the queue-discover/continuation population only; they are not direct Preview-wake latency or target-CI timings and do not provide a before/after polling-demand comparison.
 
 ### Five repeated-target target-CI observations
 
