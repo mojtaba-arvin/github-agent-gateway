@@ -231,7 +231,17 @@ def publish_reconciliation_resolution(token:str,owner:str,name:str,repository:st
         issue:dict[str,Any],queue_comment:dict[str,Any]|None,record:dict[str,Any],
         comments:list[dict[str,Any]],diagnosis:dict[str,Any])->bool:
     """Publish an idempotent audit and close only a read-only verified disposition."""
-    if diagnosis.get("status")!="resolved" or diagnosis.get("retry_authorized") is not False:
+    retry_authorized=diagnosis.get("retry_authorized") is True
+    if diagnosis.get("status")!="resolved":
+        return False
+    if retry_authorized and not (
+        diagnosis.get("reason_code")=="RELEASE_WORKFLOW_SAFE_TO_RETRY"
+        and diagnosis.get("resolution")=="safe_to_retry"
+        and record.get("operation")=="rest.releases.publish_from_workflow"
+        and diagnosis.get("close_reason")=="not_planned"
+    ):
+        return False
+    if not retry_authorized and diagnosis.get("retry_authorized") is not False:
         return False
     close_reason=diagnosis.get("close_reason")
     if close_reason not in {"completed","not_planned"}:
@@ -276,7 +286,7 @@ def publish_reconciliation_resolution(token:str,owner:str,name:str,repository:st
         reconciliation_evidence=diagnosis.get("evidence") or {},
         reconciliation_close_reason=close_reason,
         reconciliation_resolved_at=observed_at,
-        retry_authorized=False)
+        retry_authorized=retry_authorized)
     record.setdefault("terminal_status","ok" if close_reason=="completed" else "rejected")
     record.setdefault("terminal_at",observed_at)
     if queue_comment and type(queue_comment.get("id")) is int:
@@ -1011,7 +1021,7 @@ def targeted_reconciliation_issue(token:str,owner:str,name:str,issue_number:str)
     if not isinstance(candidate,dict) or not is_gateway_request_issue(candidate):
         return None
     labels={item.get("name") for item in (candidate.get("labels") or []) if isinstance(item,dict)}
-    if not ({"gateway-request"} & labels or has_reconciliation_label(labels)):
+    if not ({"gateway-request"} & labels or has_reconciliation_label(labels) or "gateway-result-unconfirmed" in labels):
         return None
     return candidate
 
