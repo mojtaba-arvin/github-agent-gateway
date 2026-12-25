@@ -470,8 +470,11 @@ def verify_branch_protection(full_name: str, branch: str, token: str,
                              cwd: Path) -> list[dict[str, Any]]:
     protection = gh_api(f"repos/{full_name}/branches/{quote(branch, safe='')}/protection", token, cwd)
     checks = protection.get("required_status_checks") or {}
-    required = checks.get("contexts") or [item.get("context") for item in checks.get("checks", [])]
-    required = [item for item in required if item]
+    if checks.get("checks"):
+        required = [{"context": item.get("context"), "app_id": item.get("app_id")}
+                    for item in checks["checks"] if item.get("context")]
+    else:
+        required = [{"context": item, "app_id": None} for item in checks.get("contexts", []) if item]
     need(required, "target_branch_has_no_required_checks")
     need((protection.get("enforce_admins") or {}).get("enabled") is True,
          "target_branch_admin_enforcement_missing")
@@ -483,7 +486,8 @@ def verify_branch_protection(full_name: str, branch: str, token: str,
     bypass = reviews.get("bypass_pull_request_allowances") or {}
     need(not any(bypass.get(key) for key in ("users", "teams", "apps")),
          "target_branch_review_bypass_configured")
-    return [{"context": name} for name in sorted(set(required))]
+    unique = {(item["context"], item.get("app_id")) for item in required}
+    return [{"context": context, "app_id": app_id} for context, app_id in sorted(unique, key=lambda x: (x[0], x[1] or 0))]
 
 
 def gh_graphql(query: str, token: str, cwd: Path, variables: dict[str, Any]) -> Any:
@@ -494,22 +498,32 @@ def gh_graphql(query: str, token: str, cwd: Path, variables: dict[str, Any]) -> 
 def check_runs_ready(full_name: str, head_sha: str, required: list[dict[str, Any]],
                      token: str, cwd: Path) -> tuple[bool, bool, list[dict[str, Any]]]:
     data = gh_api(f"repos/{full_name}/commits/{head_sha}/check-runs?per_page=100", token, cwd)
+    status_data = gh_api(f"repos/{full_name}/commits/{head_sha}/status", token, cwd)
     runs = data.get("check_runs", [])
+    statuses = status_data.get("statuses", [])
     summaries = []
     ready = True
     failed = False
     for item in required:
-        matches = [run for run in runs if run.get("name") == item["context"]]
-        success = bool(matches) and all(run.get("status") == "completed" and run.get("conclusion") == "success"
-                                        for run in matches)
-        check_failed = any(run.get("status") == "completed" and run.get("conclusion") not in {"success", "neutral", "skipped"}
-                           for run in matches)
-        summaries.append({"name": item["context"], "status": "completed" if success else "pending",
+        matches = [run for run in runs if run.get("name") == item["context"]
+                   and (item.get("app_id") is None or (run.get("app") or {}).get("id") == item["app_id"])]
+        status_matches = ([status for status in statuses if status.get("context") == item["context"]]
+                          if item.get("app_id") is None else [])
+        check_success = bool(matches) and all(
+            run.get("status") == "completed" and run.get("conclusion") == "success" for run in matches
+        )
+        status_success = bool(status_matches) and all(status.get("state") == "success" for status in status_matches)
+        success = check_success or status_success
+        check_failed = any(
+            run.get("status") == "completed" and run.get("conclusion") not in {"success", "neutral", "skipped"}
+            for run in matches
+        ) or any(status.get("state") in {"failure", "error"} for status in status_matches)
+        summaries.append({"name": item["context"], "app_id": item.get("app_id"),
+                          "status": "completed" if success else "pending",
                           "conclusion": "success" if success else ("failure" if check_failed else "pending")})
         ready = ready and success
         failed = failed or check_failed
     return ready, failed, summaries
-
 
 def wait_for_checks(full_name: str, head_sha: str, required: list[dict[str, Any]],
                     token: str, cwd: Path, timeout: int = 1200) -> list[dict[str, Any]]:
@@ -616,6 +630,11 @@ def execute_pull_request(plan: dict[str, Any], token: str, cwd: Path, write_stat
         pr = gh_api(f"repos/{full_name}/pulls/{matches[0]['number']}", token, cwd)
         need(pr.get("state") == "open" or pr.get("merged") is True,
              "target_execution_pr_closed_unmerged")
+        need(pr.get("base", {}).get("ref") == target["default_branch"]
+             and (pr.get("base", {}).get("repo") or {}).get("id") == target["id"]
+             and pr.get("head", {}).get("ref") == branch
+             and (pr.get("head", {}).get("repo") or {}).get("id") == target["id"],
+             "target_execution_pr_repository_or_base_mismatch")
         verify_linked_issue_and_branch_policy(plan, branch, token, cwd, allow_closed=pr.get("merged") is True)
         head_sha = pr.get("head", {}).get("sha")
     else:
