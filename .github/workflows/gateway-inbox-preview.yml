@@ -150,7 +150,7 @@ jobs:
         id: request
         if: steps.contract.outcome == 'success' && steps.target-visibility.outcome == 'success'
         env:
-          ACTOR_ID: ${{ github.event.issue.user.id }}
+          ACTOR_ID: ${{ steps.extract-request.outputs.actor_id }}
           ACTOR_LOGIN: ${{ steps.extract-request.outputs.actor_login }}
         run: |
           set -euo pipefail
@@ -161,7 +161,7 @@ jobs:
         if: steps.request.outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
-          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          ISSUE_NUMBER: ${{ steps.extract-request.outputs.issue_number }}
           REQUEST_ID: ${{ steps.request.outputs.request_id }}
           IDEMPOTENCY_KEY: ${{ steps.request.outputs.idempotency_key }}
           OPERATION: ${{ steps.request.outputs.operation }}
@@ -250,10 +250,10 @@ jobs:
         if: steps.request.outcome == 'success' && steps.duplicate-validation.outcome == 'success' && steps.target-visibility.outputs.private_target != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          ISSUE_NUMBER: ${{ steps.extract-request.outputs.issue_number }}
           REQUEST_ID: ${{ steps.request.outputs.request_id }}
           REQUEST_DIGEST: ${{ steps.request.outputs.request_digest }}
-          ACTOR_ID: ${{ github.event.issue.user.id }}
+          ACTOR_ID: ${{ steps.extract-request.outputs.actor_id }}
           REPOSITORY: ${{ steps.request.outputs.repository }}
           IDEMPOTENCY_KEY: ${{ steps.request.outputs.idempotency_key }}
           OPERATION: ${{ steps.request.outputs.operation }}
@@ -326,7 +326,7 @@ jobs:
         if: steps.enqueue.outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
-          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          ISSUE_NUMBER: ${{ steps.extract-request.outputs.issue_number }}
         run: |
           set -euo pipefail
           python scripts/reconcile_gateway_request_label.py
@@ -334,7 +334,7 @@ jobs:
         if: always() && steps.target-visibility.outputs.private_target == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          ISSUE_NUMBER: ${{ steps.extract-request.outputs.issue_number }}
           RUN_ID: ${{ github.run_id }}
         run: |
           set -euo pipefail
@@ -365,7 +365,7 @@ jobs:
         if: failure() && steps.target-visibility.outputs.private_target != 'true' && steps.enqueue.outputs.queued != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          ISSUE_NUMBER: ${{ steps.extract-request.outputs.issue_number }}
           REQUEST_ID: ${{ steps.request.outputs.request_id || '' }}
           REQUEST_DIGEST: ${{ steps.request.outputs.request_digest || '' }}
           TARGET_REPOSITORY: ${{ steps.request.outputs.repository || '' }}
