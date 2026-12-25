@@ -45,8 +45,9 @@ class DuplicateValidationMetricsTests(unittest.TestCase):
         self.assertIn("idempotencyMatches:search",step)
         self.assertIn("scripts/check_duplicate_request.py",step)
         self.assertNotIn("gh api graphql --paginate",step)
-        self.assertIn("comments?per_page=51",step)
-        self.assertIn("pageInfo: {hasPreviousPage: (($predecessor_comments[0] | length) > 50)}",step)
+        self.assertIn("comments?per_page=51&sort=created&direction=desc",step)
+        self.assertIn("createdAt: .created_at",step)
+        self.assertIn("pageInfo: {hasPreviousPage: (($predecessor_comments[0] | length) > 50), hasNextPage: false}",step)
         self.assertNotIn("issues?state=all",step)
         self.assertIn("group: gateway-inbox-admission",workflow)
 

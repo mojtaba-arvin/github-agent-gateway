@@ -43,6 +43,12 @@ The Gateway resolves REST permissions from the endpoint/method catalog. Generic 
 
 A dispatch result means that GitHub accepted the dispatch; it does not mean the target workflow succeeded. Workflow status/cancellation are separate operations. Mutations are read back where the operation supports it. A failure after a remote mutation but before result publication can remain ambiguous; inspect the target resource before replaying.
 
+### Explicit release-workflow retry
+
+The registered `rest.releases.publish_from_workflow` operation alone may accept optional `params.retry_of_issue_number`. This is not an automatic retry and does not permit replay of an ambiguous Apply. The referenced predecessor must be closed and carry the latest trusted `RELEASE_WORKFLOW_SAFE_TO_RETRY` reconciliation receipt with complete evidence for the exact annotated tag, workflow path/ID, terminal failed-or-cancelled tag-push run, artifact name/expiry, and absence of draft or published release.
+
+The follow-up is a distinct request with a new request ID and body digest, but the identical semantic release idempotency key. Preview, claim admission, and execution revalidate the receipt. Claim admission reuses the predecessor's existing idempotency tombstone; execution never recreates or retargets the tag and may ignore only the exact predecessor run before dispatching at most one correlated `workflow_dispatch`. An exact published release is resolved as completed; drafts, usable artifacts without a release, partial inventories, and mismatches remain unresolved. No other operation accepts this exception.
+
 ## Result envelope
 
 Every executor result includes `protocol_version: 1`, `request_id`, `operation`, `repository`, `capability_id`, and a status. Supported statuses are:

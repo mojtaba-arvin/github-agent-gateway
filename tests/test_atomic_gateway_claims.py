@@ -6,7 +6,6 @@ from unittest.mock import patch
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from gateway.api_contract import release_workflow_idempotency_key, request_digest
 from scripts.acquire_gateway_claim import (
     ClaimError,
     api_request,
@@ -15,9 +14,8 @@ from scripts.acquire_gateway_claim import (
     acquire_claim,
     claim_tag_name,
     format_claim_message,
+    reuse_idempotency_claim,
     parse_claim_message,
-    resolve_existing_claim,
-    verify_release_retry_predecessor,
     should_claim_idempotency,
     workflow_dispatch_idempotency_key,
 )
@@ -89,139 +87,6 @@ class FakeGitHub:
             return 200, self.commits[sha]
 
         raise AssertionError(f"unexpected fake API call: {method} {path}")
-
-
-class ReleaseRetryClaimTests(unittest.TestCase):
-    def _release_request(self):
-        params = {
-            "tag_name": "v1.0.9",
-            "target_sha": "4f3b7fad6e5a3d1ce0d53601d7e7d2ce0ef3b059",
-            "tag_message": "Bootstrap v1.0.9 release",
-            "body": "## [1.0.9] - 2026-12-25",
-            "workflow_path": ".github/workflows/release-distribution.yml",
-            "artifact_name": "bootstrap-1.0.9-distribution",
-            "tag_input": "source_tag",
-            "version_file": "VERSION",
-            "changelog_file": "CHANGELOG.md",
-            "tag_prefix": "v",
-        }
-        original = {
-            "schema_version": 1,
-            "request_id": "bootstrap-release-original-01",
-            "operation": "rest.releases.publish_from_workflow",
-            "target": {"repository": "owner/bootstrap"},
-            "params": params,
-        }
-        body = "gateway-request:v1\n" + json.dumps(original, sort_keys=True)
-        return body, params
-
-    def _reconciliation_comment(self, body):
-        digest = request_digest(body)
-        original = json.loads(body.split("\n", 1)[1])
-        evidence = {
-            "tag_name": "v1.0.9",
-            "target_sha": "4f3b7fad6e5a3d1ce0d53601d7e7d2ce0ef3b059",
-            "tag_object_sha": "e" * 40,
-            "tag_message": "Bootstrap v1.0.9 release",
-            "workflow_id": 455985559,
-            "workflow_path": ".github/workflows/release-distribution.yml",
-            "workflow_run_id": 51736176345,
-            "workflow_run_event": "push",
-            "workflow_run_status": "completed",
-            "workflow_run_conclusion": "failure",
-            "artifact_count": 0,
-            "release_count": 0,
-            "release_state": "absent",
-        }
-        notice = {
-            "issue_number": 15167,
-            "request_id": original["request_id"],
-            "request_digest": digest,
-            "repository": "owner/bootstrap",
-            "operation": "rest.releases.publish_from_workflow",
-            "resolution": "release_retry_safe",
-            "retry_authorized": False,
-            "evidence": evidence,
-        }
-        return "gateway-reconciliation:v1\n" + json.dumps(notice, sort_keys=True)
-
-    def test_predecessor_must_have_exact_read_only_release_retry_receipt(self):
-        body, original_params = self._release_request()
-        comments = [{"user": {"login": "github-actions[bot]"}, "body": self._reconciliation_comment(body)}]
-        issue = {"state": "closed", "body": body}
-
-        def api(method, path, payload=None):
-            if method == "GET" and path == "/issues/15167":
-                return 200, issue
-            if method == "GET" and path == "/issues/15167/comments?per_page=100":
-                return 200, comments
-            raise AssertionError(f"unexpected API call: {method} {path}")
-
-        current_params = {**original_params, "retry_of_issue_number": 15167}
-        key = release_workflow_idempotency_key("owner/bootstrap", current_params)
-        verified = verify_release_retry_predecessor(api, 15167, "owner/bootstrap", current_params, key)
-        self.assertEqual(verified["issue_number"], "15167")
-        self.assertEqual(verified["request_digest"], request_digest(body))
-
-    def test_predecessor_mismatch_or_missing_receipt_fails_closed(self):
-        body, original_params = self._release_request()
-        issue = {"state": "closed", "body": body}
-        comments = [{"user": {"login": "github-actions[bot]"}, "body": "gateway-reconciliation:v1\n{}"}]
-
-        def api(method, path, payload=None):
-            if method == "GET" and path == "/issues/15167":
-                return 200, issue
-            if method == "GET" and path == "/issues/15167/comments?per_page=100":
-                return 200, comments
-            raise AssertionError(f"unexpected API call: {method} {path}")
-
-        current_params = {**original_params, "retry_of_issue_number": 15167, "target_sha": "a" * 40}
-        key = release_workflow_idempotency_key("owner/bootstrap", current_params)
-        with self.assertRaisesRegex(ClaimError, "RELEASE_RETRY_PREDECESSOR_NOT_AUTHORIZED"):
-            verify_release_retry_predecessor(api, 15167, "owner/bootstrap", current_params, key)
-
-    def test_existing_predecessor_idempotency_tombstone_is_reused_only_for_verified_retry(self):
-        fake = FakeGitHub()
-        body, params = self._release_request()
-        original_digest = request_digest(body)
-        key = release_workflow_idempotency_key("owner/bootstrap", params)
-        old_metadata = {
-            "issue_number": "15167",
-            "run_id": "51736091401",
-            "run_attempt": "1",
-            "request_id_sha256": hashlib.sha256(b"bootstrap-release-original-01").hexdigest(),
-            "target_repository": "owner/bootstrap",
-            "operation": "rest.releases.publish_from_workflow",
-            "request_digest": original_digest,
-            "gateway_sha": "1" * 40,
-            "lifecycle_state": "prepared",
-        }
-        tag = claim_tag_name("idempotency", key)
-        commit_sha = "c" * 40
-        fake.refs[f"refs/tags/{tag}"] = commit_sha
-        fake.commits[commit_sha] = {
-            "message": format_claim_message("idempotency", key, old_metadata)
-        }
-        expected = {
-            "issue_number": "15168",
-            "run_id": "51737000000",
-            "run_attempt": "1",
-            "request_id_sha256": hashlib.sha256(b"bootstrap-release-retry-01").hexdigest(),
-            "target_repository": "owner/bootstrap",
-            "operation": "rest.releases.publish_from_workflow",
-            "request_digest": "d" * 64,
-            "gateway_sha": "2" * 40,
-            "lifecycle_state": "prepared",
-            "kind": "idempotency",
-            "key_sha256": hashlib.sha256(key.encode()).hexdigest(),
-        }
-        reused = resolve_existing_claim(
-            fake, tag, expected,
-            authorized_retry={"issue_number": "15167", "request_digest": original_digest},
-        )
-        self.assertTrue(reused["reused_authorized_retry"])
-        self.assertEqual(reused["predecessor_issue_number"], "15167")
-        self.assertEqual(fake.refs[f"refs/tags/{tag}"], commit_sha)
 
 
 class ClaimResponse:
@@ -422,6 +287,38 @@ class AtomicGatewayClaimTests(unittest.TestCase):
         self.assertIn(f"refs/tags/{claim_tag_name('request', REQUEST_ID)}", fake.refs)
         self.assertIn(f"refs/tags/{claim_tag_name('idempotency', IDEMPOTENCY_KEY)}", fake.refs)
 
+    def test_release_retry_reuses_predecessor_idempotency_tombstone_without_writing(self):
+        fake = FakeGitHub()
+        key = "release-workflow-v1:" + "e" * 64
+        predecessor = {
+            "issue_number": 15167,
+            "request_id": "bootstrap-release-original",
+            "request_digest": "a" * 64,
+        }
+        expected = {
+            "kind": "idempotency",
+            "key_sha256": hashlib.sha256(key.encode()).hexdigest(),
+            "issue_number": "15167",
+            "request_id_sha256": hashlib.sha256(predecessor["request_id"].encode()).hexdigest(),
+            "target_repository": "mojtaba-arvin/github-repository-bootstrap",
+            "operation": "rest.releases.publish_from_workflow",
+            "request_digest": predecessor["request_digest"],
+        }
+        tag = claim_tag_name("idempotency", key)
+        commit_sha = "b" * 40
+        fake.refs[f"refs/tags/{tag}"] = commit_sha
+        fake.commits[commit_sha] = {"message": format_claim_message("idempotency", key, expected)}
+
+        result = reuse_idempotency_claim(
+            fake, key=key, target_repository="mojtaba-arvin/github-repository-bootstrap",
+            operation="rest.releases.publish_from_workflow", predecessor=predecessor,
+        )
+        self.assertTrue(result["reused_existing_tombstone"])
+        self.assertEqual(result["predecessor_issue_number"], "15167")
+        self.assertEqual(result["commit_sha"], commit_sha)
+        self.assertEqual(fake.create_ref_calls, 0)
+        self.assertEqual(len(fake.commits), 1)
+
     def test_preview_does_not_claim_bootstrap_idempotency_key(self):
         preview = {
             "operation": "bootstrap.adoption",
@@ -442,14 +339,15 @@ class AtomicGatewayClaimTests(unittest.TestCase):
     def test_claim_token_is_gateway_scoped_and_least_privilege(self):
         root = Path(__file__).resolve().parents[1]
         workflow = (root / ".github/workflows/gateway-inbox-apply.yml").read_text(encoding="utf-8")
-        start = workflow.index("Mint Gateway-scoped contents-write claim token")
+        start = workflow.index("Mint Gateway-scoped claim token with predecessor issue read")
         end = workflow.index("Acquire atomic Gateway request and idempotency claims", start)
         claim_token_step = workflow[start:end]
         self.assertIn("owner: ${{ github.repository_owner }}", claim_token_step)
         self.assertIn("repositories: ${{ github.event.repository.name }}", claim_token_step)
         self.assertIn("permission-metadata: read", claim_token_step)
         self.assertIn("permission-contents: write", claim_token_step)
-        self.assertNotIn("permission-issues:", claim_token_step)
+        self.assertIn("permission-issues: read", claim_token_step)
+        self.assertNotIn("permission-issues: write", claim_token_step)
         self.assertNotIn("permission-actions:", claim_token_step)
 
     def test_apply_workflow_requires_claim_before_target_token_and_executor(self):
