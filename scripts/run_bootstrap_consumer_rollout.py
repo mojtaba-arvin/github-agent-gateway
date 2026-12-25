@@ -136,6 +136,18 @@ def _rollout_result_diagnostic(result: dict[str, Any], repository: str, stage: s
     return _rollout_exception_diagnostic(RuntimeError(detail), repository, stage)
 
 
+def _record_rollout_diagnostic(
+    diagnostics: dict[str, int],
+    result: dict[str, Any],
+    repository: str,
+    stage: str,
+) -> str:
+    """Record a bounded, privacy-safe diagnostic including nested plan reason codes."""
+    diagnostic = _rollout_result_diagnostic(result, repository, stage)
+    diagnostics[diagnostic] = diagnostics.get(diagnostic, 0) + 1
+    return diagnostic
+
+
 def _template_source_pin_status(source_commit: str) -> dict[str, Any]:
     normalized = source_commit.strip() if isinstance(source_commit, str) else ""
     primary_match = normalized == BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT
@@ -913,31 +925,9 @@ def run() -> int:
                     preview_data = preview["data"]
                     if preview.get("status") != "ok" or preview_data.get("adoption_status") != "TEMPLATE_UPDATE_READY":
                         counts["deferred"] += 1
-                        reason = preview_data.get("reason") or preview_data.get("error_code") or preview_data.get("adoption_status")
-                        if not isinstance(reason, str) or not re.fullmatch(r"[A-Z0-9_]{2,80}", reason):
-                            reason = "UNCLASSIFIED_PREVIEW"
-                        # Preserve actionable, bounded diagnostics while keeping the
-                        # installation-wide rollout summary free of consumer identities.
-                        category = preview_data.get("error_category")
-                        stage = preview_data.get("stage")
-                        summary = preview_data.get("summary")
-                        detail = ""
-                        if isinstance(summary, str) and summary.strip():
-                            detail = " ".join(summary.split())
-                            detail = detail.replace(repository, "[consumer]")
-                            detail = re.sub(r"https?://[^\s)\]}]+", "[url]", detail)
-                            detail = re.sub(r"(?i)bearer\s+\S+", "Bearer [redacted]", detail)
-                            detail = re.sub(r"\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\b", "[redacted]", detail)
-                            detail = detail[:180]
-                        diagnostic_parts = [reason]
-                        if isinstance(category, str) and re.fullmatch(r"[A-Z0-9_]{2,80}", category):
-                            diagnostic_parts.append(category)
-                        if isinstance(stage, str) and re.fullmatch(r"[a-z0-9_]{2,80}", stage):
-                            diagnostic_parts.append(stage)
-                        if detail:
-                            diagnostic_parts.append(detail)
-                        diagnostic = ":".join(diagnostic_parts)
-                        diagnostics[diagnostic] = diagnostics.get(diagnostic, 0) + 1
+                        # Keep blocked plans actionable without exposing consumer identities,
+                        # private paths, URLs, or credentials in the installation-wide summary.
+                        _record_rollout_diagnostic(diagnostics, preview, repository, "preview")
                         continue
                     if preview_data.get("no_writes") is not True or preview_data.get("writes_performed") is not False:
                         raise RolloutError("PREVIEW_READ_ONLY_CONTRACT_VIOLATION")
@@ -1001,8 +991,7 @@ def run() -> int:
                     else:
                         counts[disposition] += 1
                         if disposition == "failed":
-                            diagnostic = _rollout_result_diagnostic(applied, repository, "apply_result")
-                            diagnostics[diagnostic] = diagnostics.get(diagnostic, 0) + 1
+                            _record_rollout_diagnostic(diagnostics, applied, repository, "apply_result")
                 except Exception as error:
                     counts["failed"] += 1
                     diagnostic = _rollout_exception_diagnostic(error, repository, stage)
