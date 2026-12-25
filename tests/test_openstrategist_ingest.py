@@ -306,9 +306,9 @@ class InboxSummaryTests(unittest.TestCase):
             "evidence_count": 8,
             "source_discovery": {
                 "active_installations": 1,
-                "eligible_installations": 1,
-                "unavailable_installations": 0,
-                "unavailable_installation_failure_codes": [],
+                "eligible_installations": 0,
+                "unavailable_installations": 1,
+                "unavailable_installation_failure_codes": ["installation_inventory_pagination_limit_reached"],
             },
             "results": [
                 {"repository_id": 11, "full_name": "owner/public-repo", "status": "collected", "evidence_count": 8, "coverage_gaps": 1},
@@ -318,7 +318,8 @@ class InboxSummaryTests(unittest.TestCase):
         rendered = markdown_summary(summary)
         self.assertIn("https://github.com/owner/public-repo", rendered)
         self.assertIn("Active App installations: 1", rendered)
-        self.assertIn("Installation inventory failure codes: none", rendered)
+        self.assertIn("Installation inventory failure codes: installation_inventory_pagination_limit_reached", rendered)
+        self.assertIn("installation_inventory_pagination_limit_reached", rendered)
         self.assertIn("failed", rendered)
         self.assertNotIn("token", rendered.lower())
         self.assertNotIn("private-key", rendered.lower())
