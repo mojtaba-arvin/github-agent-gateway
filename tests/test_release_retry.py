@@ -91,9 +91,17 @@ class ReleaseRetryPredecessorTests(unittest.TestCase):
         }]
 
     def verify(self, issue=None, comments=None, key=None):
+        current_comments = comments
+        if current_comments is None:
+            current_comments = [{
+                "id": 8057990000,
+                "user": {"login": "github-actions[bot]"},
+                "created_at": "2026-12-25T06:10:00Z",
+                "body": "gateway-reconciliation:v1\\n" + json.dumps(self.receipt),
+            }]
         return verify_release_retry_predecessor(
             issue or self.issue,
-            self.comments if comments is None else comments,
+            current_comments,
             expected_issue_number=15167,
             expected_repository="mojtaba-arvin/github-repository-bootstrap",
             expected_idempotency_key=self.key if key is None else key,
