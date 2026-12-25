@@ -14,6 +14,15 @@ class GatewayPreviewWorkflowTests(unittest.TestCase):
         self.assertIn("state=open", content)
         self.assertIn("Correct the request body", content)
 
+    def test_preview_and_apply_duplicate_validation_timing_uses_monotonic_clock(self):
+        root = Path(__file__).resolve().parents[1]
+        for workflow_name in ("gateway-inbox-preview.yml", "gateway-inbox-apply.yml"):
+            source = (root / ".github" / "workflows" / workflow_name).read_text(encoding="utf-8")
+            self.assertIn("monotonic_ms() {", source)
+            self.assertIn("time.monotonic_ns() // 1_000_000", source)
+            self.assertIn('DUPLICATE_VALIDATION_STARTED_MS="$(monotonic_ms)"', source)
+            self.assertIn("DUPLICATE_VALIDATION_ELAPSED_MS=$(( $(monotonic_ms) - DUPLICATE_VALIDATION_STARTED_MS ))", source)
+
     def test_preview_and_apply_search_exact_dispatch_admission_markers(self):
         root = Path(__file__).resolve().parents[1]
         preview = (root / ".github/workflows/gateway-inbox-preview.yml").read_text(encoding="utf-8")
