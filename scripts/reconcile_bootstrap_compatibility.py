@@ -867,6 +867,7 @@ def render_updates(files: dict[str, str], releases: list[dict[str, Any]]) -> dic
     template = capability["parameters"]["template_update"]
     current = template.get("release_version")
     old_functional_source = template.get("functional_source_commit")
+    old_gateway_child = template.get("gateway_child")
     if not current:
         raise ReconcileError("GH-021 template_update.release_version must be initialized before automated reconciliation")
     current_version = semver(current)
@@ -881,6 +882,10 @@ def render_updates(files: dict[str, str], releases: list[dict[str, Any]]) -> dic
     template["release_commit"] = newest["release_commit"]
     template["functional_source_commit"] = newest["functional_source_commit"]
     template["descriptor_sha256"] = newest["descriptor_sha256"]
+    child = newest.get("gateway_child")
+    if not isinstance(child, dict) or not isinstance(child.get("gateway_version"), str) or not re.fullmatch(r"[0-9a-f]{40}", str(child.get("gateway_ref") or "")):
+        raise ReconcileError("Verified Bootstrap release has no qualified Gateway child pin")
+    template["gateway_child"] = {"gateway_version": child["gateway_version"], "gateway_ref": child["gateway_ref"]}
     for mode in ("preview", "apply"):
         template[mode]["values"]["source_commit"] = newest["release_commit"]
     template["accepted_source_commits"] = [newest["release_commit"], *[sha for sha in all_compat if sha != newest["release_commit"]]]
@@ -899,7 +904,7 @@ def render_updates(files: dict[str, str], releases: list[dict[str, Any]]) -> dic
         update_compatibility_discriminator(variant, newest["release_commit"])
         source["description"] = (
             f"Exact approved immutable Bootstrap {newest['version']} release commit {newest['release_commit']} for new existing-consumer Template Update requests; "
-            f"the release manifest binds functional source commit {newest['functional_source_commit']}. "
+            f"the release manifest binds functional source commit {newest['functional_source_commit']} and Gateway child v{child['gateway_version']} at {child['gateway_ref']}. "
             "Older immutable revisions are compatibility-only and require the exact existing PR binding for Preview or exact prior Preview bindings for Apply."
         )
 
@@ -925,6 +930,11 @@ def render_updates(files: dict[str, str], releases: list[dict[str, Any]]) -> dic
             f'"{old_functional_source}"',
             f'"{newest["functional_source_commit"]}"',
         )
+    if isinstance(old_gateway_child, dict):
+        files["tests/test_gateway_api_contract.py"] = files["tests/test_gateway_api_contract.py"].replace(
+            f"Gateway child version `{old_gateway_child['gateway_version']}`",
+            f"Gateway child version `{child['gateway_version']}`",
+        ).replace(old_gateway_child["gateway_ref"], child["gateway_ref"])
     files["tests/test_gateway_api_contract.py"], version_count = re.subn(
         r'("Bootstrap v)[0-9.]+(")',
         lambda match: f'{match.group(1)}{newest["version"]}{match.group(2)}',
