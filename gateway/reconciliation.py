@@ -1182,7 +1182,7 @@ def diagnose_read_only(
         and data.get("source_commit") == "876d8c1164c120be2a3c0fba8c6c67045ab32bc2"
         and "ValueError: not enough values to unpack (expected 3, got 2)" in str(data.get("summary") or "")
         and isinstance(params.get("destination_base_sha"), str)
-        and SHA40_RE.fullmatch(params["destination_base_sha"])
+        and re.fullmatch(r"[0-9a-f]{40}", params["destination_base_sha"])
         and isinstance(params.get("plan_digest"), str)
         and SHA256_RE.fullmatch(params["plan_digest"])
         and isinstance(params.get("idempotency_key"), str)
@@ -1243,6 +1243,7 @@ def diagnose_read_only(
                 "destination_base_sha": params.get("destination_base_sha"),
                 "plan_digest": params.get("plan_digest"),
                 "idempotency_key": params.get("idempotency_key"),
+                "read_only_observation": "bootstrap_apply:legacy_v1_0_13_tuple_compatibility_failure:empty_target_mutation_journal:default_branch_unchanged",
                 "target_mutation_count": 0,
                 "default_branch_readback_sha": observed_sha,
                 "mutation_evidence_sha256": evidence_sha256,
@@ -1277,6 +1278,7 @@ def diagnose_read_only(
                 "destination_base_sha": data.get("destination_base_sha"),
                 "plan_digest": data.get("plan_digest"),
                 "idempotency_key": data.get("idempotency_key"),
+                "read_only_observation": "bootstrap_apply:empty_target_mutation_journal:default_branch_unchanged",
                 "terminal_result_comment_id": str(record.get("terminal_result_comment_id") or ""),
                 "workflow_run": str(record.get("terminal_result_run") or ""),
                 "target_mutation_count": proof.get("reachable_mutations"),
