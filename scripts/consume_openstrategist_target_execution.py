@@ -572,6 +572,8 @@ def verify_linked_issue_and_branch_policy(plan: dict[str, Any], branch: str,
          "linked_target_issue_state_mismatch")
 
     policy_ref = payload["branch_policy_ref"]
+    need(not policy_ref.startswith("/") and ".." not in Path(policy_ref).parts
+         and "\\" not in policy_ref, "target_branch_policy_path_invalid")
     policy = gh_api(f"repos/{target['full_name']}/contents/{quote(policy_ref, safe='/')}?ref={plan['base_sha']}",
                     token, cwd)
     raw = base64.b64decode(policy.get("content", ""))
