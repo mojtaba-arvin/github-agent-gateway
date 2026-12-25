@@ -3743,8 +3743,8 @@ class ActionsWorkflowPermissionExecutionTests(unittest.TestCase):
             self.denial_status = denial_status
             self.calls = []
 
-        def get(self, path):
-            self.calls.append(("GET", path, None))
+        def get(self, path, **kwargs):
+            self.calls.append(("GET", path, kwargs.get("api_version")))
             if path == "/repos/" + REPO:
                 return {"full_name": REPO, "default_branch": "main", "node_id": "REPO_NODE"}
             if path != "/repos/" + REPO + "/actions/permissions/workflow":
@@ -6014,8 +6014,8 @@ class ActionsExecutionPolicyExecutorTests(unittest.TestCase):
                 return dict(self.policy)
             raise AssertionError("unexpected GET " + path)
 
-        def paginate(self, path):
-            self.calls.append(("PAGINATE", path, None))
+        def paginate(self, path, **kwargs):
+            self.calls.append(("PAGINATE", path, kwargs.get("api_version")) )
             return [dict(self.policy)]
 
         def request(self, method, path, payload=None, **kwargs):
