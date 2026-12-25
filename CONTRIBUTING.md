@@ -5,7 +5,8 @@
 3. Validate locally: `python3 scripts/check_branch_name.py <branch>`.
 4. Use Conventional Commit headers as defined in [Commit message policy](docs/contributing/commit-message-policy.md). Validate with `python3 scripts/check_commit_message.py --message 'type(scope): summary'`.
 5. Install the local commit hook with `python3 scripts/install_git_hooks.py`.
-6. Open a PR against `main`, include `Closes #NUMBER`, and wait for the exact-head `PR gate` to pass.
+6. Run `make test` locally (the canonical standard-library unit suite). Pull requests and pushes to `main` also run the `Unit tests / Python unit suite` workflow.
+7. Open a PR against `main`, include `Closes #NUMBER`, and wait for the exact-head `PR gate` and `Unit tests` checks to pass.
 
 Gateway transport Issues are machine-generated exceptions: `[Gateway Request]` and `[Gateway Protocol]` titles retain their documented formats and are validated separately. Do not apply the human-authored title grammar to their request envelopes.
 
