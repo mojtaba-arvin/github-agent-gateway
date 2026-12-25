@@ -8,6 +8,7 @@ The format follows the categories in the [Gateway product release policy](docs/p
 ## [Unreleased]
 ### Fixed
 - Correlate GH-008 workflow dispatches by the unique Gateway request ID while verifying the tag independently from the exact run branch and source SHA.
+- Promote GH-021 initial-adoption and existing-adopter Template Update to the verified Bootstrap v1.0.12 release commit `052716a23467266e4e081dc3482a72f58100dde3`; retain Bootstrap v1.0.8 and older immutable sources only for exact compatibility-bound work.
 
 
 ## [0.5.0] - 2026-12-25
