@@ -460,6 +460,7 @@ def _verify_update_branch_postcondition(
 def _diagnose_release_workflow_retry(
     request: Any,
     record: dict[str, Any],
+    result: dict[str, Any] | None,
     read_public: Callable[[str, str], tuple[int | None, Any]],
 ) -> dict[str, Any]:
     """Authorize one release retry only after exact read-only tag/run/artifact/release checks."""
@@ -489,6 +490,8 @@ def _diagnose_release_workflow_retry(
 
     terminal_payload = record.get("terminal_result_payload")
     mutation_evidence = record.get("mutation_evidence")
+    if not isinstance(mutation_evidence, list):
+        mutation_evidence = _mutation_evidence(result)
     if not isinstance(mutation_evidence, list):
         mutation_evidence = _mutation_evidence(terminal_payload)
     mutation_evidence = [item for item in mutation_evidence if isinstance(item, dict)]
@@ -685,7 +688,7 @@ def diagnose_read_only(
     operation = getattr(request, "operation", None)
     params = getattr(request, "params", {}) or {}
     if operation == "rest.releases.publish_from_workflow":
-        return _diagnose_release_workflow_retry(request, record, read_public)
+        return _diagnose_release_workflow_retry(request, record, result, read_public)
 
     result_source = result if isinstance(result, dict) else record.get("terminal_result_payload")
     payload = _payload(result_source)
