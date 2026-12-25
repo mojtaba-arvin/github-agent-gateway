@@ -5,6 +5,7 @@ import unittest
 from unittest.mock import Mock
 
 from scripts.check_apply_replay import check_replay, has_queue_admission
+from gateway.api_contract import workflow_dispatch_idempotency_key
 
 
 KEY = "template-update-v1:" + "a" * 64
@@ -198,7 +199,11 @@ class WorkflowDispatchIdempotencyDuplicateTests(unittest.TestCase):
             }]}, "rateLimit": {"cost": 1, "remaining": 4999}}}
         with self.assertRaises(DuplicateValidationError) as raised:
             validate_duplicate_request(response, current_issue=100, request_id="new-request",
-                idempotency_key="same-dispatch-key-001", operation="workflow.dispatch")
+                idempotency_key=workflow_dispatch_idempotency_key({
+                    "operation": "workflow.dispatch", "target": {"repository": "owner/target"},
+                    "params": {"workflow": "ci.yml", "ref": "main", "inputs": {},
+                               "request_id_input": "gateway_request_id", "idempotency_key": "same-dispatch-key-001"},
+                }), operation="workflow.dispatch")
         self.assertEqual(raised.exception.code, "DUPLICATE_IDEMPOTENCY_KEY")
 
 
