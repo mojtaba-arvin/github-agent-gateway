@@ -192,7 +192,7 @@ class GatewayRequestContractTests(unittest.TestCase):
         evidence = capability["live_e2e_evidence"]
         self.assertEqual(capability["status"], "live_e2e_verified")
         self.assertIn("rest.repository.auto_merge.update", evidence["verified_operations"])
-        self.assertEqual(evidence["pending_operations"], [])
+        self.assertEqual(evidence["pending_operations"], ["rest.repository.auto_merge.update.delete_branch_on_merge"])
         self.assertEqual(evidence["evidence"][0]["source_issue"], 4846)
         self.assertEqual(evidence["evidence"][0]["apply_workflow_run"], 49099119042)
         self.assertTrue(evidence["evidence"][0]["verified"])
@@ -200,14 +200,19 @@ class GatewayRequestContractTests(unittest.TestCase):
             schema = json.loads((root / schema_path).read_text(encoding="utf-8"))
             self.assertIn("rest.repository.auto_merge.update", schema["properties"]["operation"]["enum"])
 
+    def test_gh024_accepts_optional_delete_branch_on_merge_parameter(self):
+        operation = OPERATIONS["rest.repository.auto_merge.update"]
+        self.assertIn("delete_branch_on_merge", operation.optional)
+
     def test_gh024_repository_auto_merge_is_documented_in_canonical_skill(self):
         root = Path(__file__).resolve().parents[1]
         skill = (root / "skills/github-agent-gateway/SKILL.md").read_text(encoding="utf-8")
         catalog = json.loads((root / "docs/reference/gateway/github-app-capabilities.json").read_text(encoding="utf-8"))
         capability = next(item for item in catalog["capabilities"] if item["id"] == "GH-024")
         self.assertIn("rest.repository.auto_merge.update", capability["live_e2e_evidence"]["verified_operations"])
-        self.assertIn("## Repository Auto-merge setting (GH-024)", skill)
+        self.assertIn("## Repository merge settings (GH-024)", skill)
         self.assertIn('"allow_auto_merge": true', skill)
+        self.assertIn('"delete_branch_on_merge": true', skill)
         self.assertIn("administration:write", skill)
         self.assertIn("independent read-back", skill)
         self.assertIn("separate from enabling Auto-merge on an individual pull request", skill)
