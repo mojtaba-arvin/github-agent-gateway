@@ -240,9 +240,25 @@ def load_bootstrap_apply_retry_predecessor(
         reconciliation = reconciliation_documents[-1]
         queue = queue_documents[-1]
         result_data = result_comment.get("data") if isinstance(result_comment.get("data"), dict) else {}
-        proof = result_data.get("reconciliation")
+        evidence = reconciliation.get("evidence") if isinstance(reconciliation.get("evidence"), dict) else {}
+        proof = evidence.get("reconciliation_proof") or result_data.get("reconciliation")
+        legacy_prewrite_failure = (
+            result_comment.get("status") == "partial"
+            and result_data.get("adoption_status") == "PARTIAL"
+            and result_data.get("error_code") == "BOOTSTRAP_UNEXPECTED_EXCEPTION"
+            and result_data.get("stage") == "template_update_apply"
+            and "ValueError: not enough values to unpack (expected 3, got 2)" in str(result_data.get("summary") or "")
+            and result_data.get("source_commit") == "876d8c1164c120be2a3c0fba8c6c67045ab32bc2"
+        )
+        verified_no_write_failure = (
+            result_comment.get("status") == "error"
+            and result_data.get("adoption_status") == "FAILED_NO_TARGET_MUTATION"
+            and result_data.get("no_writes") is True
+            and result_data.get("writes_performed") is False
+            and result_data.get("retry_authorized") is True
+        )
         if (
-            result_comment.get("status") != "error"
+            result_comment.get("status") not in {"error", "partial"}
             or result_comment.get("capability_id") != "GH-021"
             or result_comment.get("operation") != "bootstrap.adoption"
             or result_comment.get("repository") != target_repository
@@ -252,15 +268,11 @@ def load_bootstrap_apply_retry_predecessor(
             or queue.get("repository") != target_repository
             or queue.get("operation") != "bootstrap.adoption"
             or queue.get("idempotency_key") != current_params.get("idempotency_key")
-            or result_data.get("adoption_status") != "FAILED_NO_TARGET_MUTATION"
+            or not (legacy_prewrite_failure or verified_no_write_failure)
             or result_data.get("source_commit") != current_params.get("source_commit")
             or result_data.get("destination_base_sha") != current_params.get("destination_base_sha")
             or result_data.get("plan_digest") != current_params.get("plan_digest")
             or result_data.get("idempotency_key") != current_params.get("idempotency_key")
-            or result_data.get("no_writes") is not True
-            or result_data.get("writes_performed") is not False
-            or result_data.get("retry_authorized") is not True
-            or not is_verified_no_reachable_change("GH-021", "bootstrap.adoption", result_data)
             or reconciliation.get("status") != "resolved"
             or reconciliation.get("reason_code") != "NO_REACHABLE_CHANGE"
             or reconciliation.get("resolution") != "no_target_mutation"
@@ -271,9 +283,11 @@ def load_bootstrap_apply_retry_predecessor(
             or reconciliation.get("operation") != "bootstrap.adoption"
             or reconciliation.get("request_id") != result_comment.get("request_id")
             or reconciliation.get("request_digest") != result_comment.get("request_digest")
-            or reconciliation.get("evidence", {}).get("target_mutation_count") != 0
-            or reconciliation.get("evidence", {}).get("default_branch_readback_sha") != current_params.get("destination_base_sha")
+            or evidence.get("target_mutation_count") != 0
+            or evidence.get("default_branch_readback_sha") != current_params.get("destination_base_sha")
             or not isinstance(proof, dict)
+            or proof.get("retry_authorized") is not True
+            or not is_verified_no_reachable_change("GH-021", "bootstrap.adoption", {"reconciliation": proof})
         ):
             raise ClaimError("BOOTSTRAP_RETRY_PREDECESSOR_NOT_AUTHORIZED")
         return {
