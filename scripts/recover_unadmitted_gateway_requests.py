@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import urllib.error
 import urllib.parse
 from datetime import datetime, timezone
 from typing import Any
@@ -14,6 +15,7 @@ LIFECYCLE_MARKERS = ("gateway-queue:v1", "gateway-preview:v1", "gateway-inbox:v1
 RECOVERY_MARKER = "gateway-preview-recovery:v1"
 FINAL_LABELS = {"gateway-result-unconfirmed", "gateway-manual-review", "gateway-reconciliation-required"}
 MAX_SEARCH_RESULTS = 100
+MAX_ISSUES_TO_INSPECT = 25
 MAX_RECOVERY_DISPATCHES_PER_RUN = 3
 MAX_RECOVERY_ATTEMPTS_PER_ISSUE = 3
 MIN_ISSUE_AGE_SECONDS = 600
@@ -135,7 +137,7 @@ def run(token: str, repository: str, now: int | None = None) -> dict[str, Any]:
         scanned += 1
         try:
             comments = _comments(token, owner, name, number)
-        except (ValueError, queue.QueueAPIError):
+        except (ValueError, queue.QueueAPIError, urllib.error.URLError):
             skipped["comment_inventory_unavailable"] = skipped.get("comment_inventory_unavailable", 0) + 1
             continue
         eligible, reason = should_recover_issue(issue, comments, now)
@@ -172,6 +174,8 @@ def run(token: str, repository: str, now: int | None = None) -> dict[str, Any]:
                         RECOVERY_MARKER + "\n" + json.dumps(record, sort_keys=True, indent=2))
         dispatched.append(number)
         if len(dispatched) >= MAX_RECOVERY_DISPATCHES_PER_RUN:
+            break
+        if scanned >= MAX_ISSUES_TO_INSPECT:
             break
 
     return {"scanned": scanned, "dispatched_issue_numbers": dispatched, "skipped": skipped,
