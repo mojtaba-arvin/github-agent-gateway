@@ -487,6 +487,8 @@ class ArtifactInventoryTests(unittest.TestCase):
                         "ref": "refs/tags/v1.2.3", "run_attempt": 1,
                         "head_branch": "v1.2.3", "head_sha": SHA,
                         "path": ".github/workflows/release-distribution.yml",
+                        "repository": {"full_name": REPO},
+                        "html_url": f"https://github.com/{REPO}/actions/runs/123",
                         "display_title": "Release workflow / release-workflow-test-0001",
                     }]
                 return super().paginate(path)
