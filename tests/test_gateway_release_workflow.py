@@ -376,7 +376,7 @@ class ArtifactInventoryTests(unittest.TestCase):
                 if "/actions/workflows/55/runs?" in path:
                     return [{
                         "id": 123, "workflow_id": 55, "event": "workflow_dispatch",
-                        "ref": "refs/tags/v1.2.3", "status": "completed", "conclusion": "success",
+                        "ref": "refs/tags/v1.2.3", "run_attempt": 1, "status": "completed", "conclusion": "success",
                         "ref": "refs/tags/v1.2.3", "run_attempt": 1,
                         "head_branch": "v1.2.3", "head_sha": SHA,
                         "path": ".github/workflows/release-distribution.yml",
@@ -388,7 +388,7 @@ class ArtifactInventoryTests(unittest.TestCase):
                 if path.endswith("/actions/runs/123"):
                     return {
                         "id": 123, "workflow_id": 55, "event": "workflow_dispatch",
-                        "ref": "refs/tags/v1.2.3", "status": "completed", "conclusion": "success",
+                        "ref": "refs/tags/v1.2.3", "run_attempt": 1, "status": "completed", "conclusion": "success",
                         "head_branch": "v1.2.3", "head_sha": SHA,
                         "path": ".github/workflows/release-distribution.yml",
                         "display_title": "Release workflow / release-workflow-test-0001 / v1.2.3",
@@ -427,7 +427,7 @@ class ArtifactInventoryTests(unittest.TestCase):
                         return []
                     return [{
                         "id": 123, "workflow_id": 55, "event": "workflow_dispatch",
-                        "ref": "refs/tags/v1.2.3", "status": "completed", "conclusion": "success",
+                        "ref": "refs/tags/v1.2.3", "run_attempt": 1, "status": "completed", "conclusion": "success",
                         "head_branch": "v1.2.3", "head_sha": SHA,
                         "path": ".github/workflows/release-distribution.yml",
                         "display_title": "Release workflow / release-workflow-test-0001 / v1.2.3",
@@ -438,7 +438,7 @@ class ArtifactInventoryTests(unittest.TestCase):
                 if path.endswith("/actions/runs/123"):
                     return {
                         "id": 123, "workflow_id": 55, "event": "workflow_dispatch",
-                        "ref": "refs/tags/v1.2.3", "status": "completed", "conclusion": "success",
+                        "ref": "refs/tags/v1.2.3", "run_attempt": 1, "status": "completed", "conclusion": "success",
                         "head_branch": "v1.2.3", "head_sha": SHA,
                         "path": ".github/workflows/release-distribution.yml",
                         "display_title": "Release workflow / release-workflow-test-0001 / v1.2.3",
@@ -501,7 +501,7 @@ class ArtifactInventoryTests(unittest.TestCase):
                         return []
                     return [{
                         "id": 123, "workflow_id": 55, "event": "workflow_dispatch",
-                        "ref": "refs/tags/v1.2.3", "status": "completed", "conclusion": "success",
+                        "ref": "refs/tags/v1.2.3", "run_attempt": 1, "status": "completed", "conclusion": "success",
                         "head_branch": "v1.2.3", "head_sha": SHA,
                         "path": ".github/workflows/release-distribution.yml",
                         "display_title": "Release workflow / release-workflow-test-0001 / v1.2.3",
@@ -512,7 +512,7 @@ class ArtifactInventoryTests(unittest.TestCase):
                 if path.endswith("/actions/runs/123"):
                     return {
                         "id": 123, "workflow_id": 55, "event": "workflow_dispatch",
-                        "ref": "refs/tags/v1.2.3", "status": "completed", "conclusion": "success",
+                        "ref": "refs/tags/v1.2.3", "run_attempt": 1, "status": "completed", "conclusion": "success",
                         "head_branch": "v1.2.3", "head_sha": SHA,
                         "path": ".github/workflows/release-distribution.yml",
                         "display_title": "Release workflow / release-workflow-test-0001 / v1.2.3",
@@ -557,7 +557,7 @@ class ArtifactInventoryTests(unittest.TestCase):
                 if "/actions/workflows/55/runs?" in path:
                     return [{
                         "id": 123, "workflow_id": 55, "event": "workflow_dispatch",
-                        "ref": "refs/tags/v1.2.3", "status": "completed", "conclusion": "failure",
+                        "ref": "refs/tags/v1.2.3", "run_attempt": 1, "status": "completed", "conclusion": "failure",
                         "head_branch": "v1.2.3", "head_sha": SHA,
                         "path": ".github/workflows/release-distribution.yml",
                         "display_title": "Manual release / unrelated-request / v1.2.3",
