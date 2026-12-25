@@ -8,6 +8,8 @@ import urllib.parse
 from enum import Enum
 from typing import Any, Callable
 
+from .api_contract import release_workflow_idempotency_key
+
 
 RECONCILIATION_MARKER = "gateway-reconciliation:v1"
 TRUSTED_RECONCILIATION_AUTHORS = {
@@ -28,6 +30,7 @@ class ReasonCode(str, Enum):
     NO_REACHABLE_CHANGE = "NO_REACHABLE_CHANGE"
     SEMANTIC_POSTCONDITION_VERIFIED = "SEMANTIC_POSTCONDITION_VERIFIED"
     DISPATCH_CONFIRMED = "DISPATCH_CONFIRMED"
+    RELEASE_WORKFLOW_SAFE_TO_RETRY = "RELEASE_WORKFLOW_SAFE_TO_RETRY"
 
 
 REASON_REQUIRED_EVIDENCE: dict[str, tuple[str, ...]] = {
@@ -73,6 +76,15 @@ REASON_REQUIRED_EVIDENCE: dict[str, tuple[str, ...]] = {
     ReasonCode.DISPATCH_CONFIRMED.value: (
         "request_id", "request_digest", "repository", "operation",
         "workflow_run", "exact_run_inventory",
+    ),
+    ReasonCode.RELEASE_WORKFLOW_SAFE_TO_RETRY.value: (
+        "request_id", "request_digest", "repository", "operation",
+        "mutation_evidence_sha256", "readback_path", "idempotency_key",
+        "tag_name", "target_sha", "workflow_path", "tag_ref_sha", "tag_target_sha",
+        "tag_message_matches", "workflow_matches", "workflow_id", "run_count",
+        "failed_run_id", "failed_run_event", "failed_run_status",
+        "failed_run_conclusion", "failed_run_ref", "failed_run_head_sha",
+        "artifact_count", "release_count", "draft_count",
     ),
 }
 
@@ -154,7 +166,7 @@ def build_reconciliation_notice(
     evidence = _mutation_evidence(result if isinstance(result, dict) else record.get("terminal_result_payload"))
     payload = _payload(result) if isinstance(result, dict) else _payload(record.get("terminal_result_payload"))
     data = payload.get("data") if isinstance(payload.get("data"), dict) else {}
-    reason_code = str(record.get("reconciliation_reason_code") or classify_reconciliation_reason(record, result))
+    reason_code = str((diagnosis or {}).get("reason_code") or record.get("reconciliation_reason_code") or classify_reconciliation_reason(record, result))
     request_id = str(record.get("request_id") or f"issue-{issue_number}")
     request_digest = str(record.get("request_digest") or "")
     repository = str(record.get("repository") or "")
@@ -213,8 +225,8 @@ def build_reconciliation_notice(
         "diagnosis_reason": str((diagnosis or {}).get("reason") or record.get("reason") or ""),
         "resolution": str((diagnosis or {}).get("resolution") or ""),
         "close_reason": str((diagnosis or {}).get("close_reason") or ""),
-        "retry_authorized": False,
-        "policy": "Gateway request lifecycle is finalized; unresolved outcome is preserved for explicit future inspection; never replay an ambiguous mutation.",
+        "retry_authorized": (diagnosis or {}).get("retry_authorized") is True,
+        "policy": str((diagnosis or {}).get("policy") or ("One retry is authorized only through retry_of_issue_number with the same semantic idempotency key; never recreate or retarget the immutable tag." if (diagnosis or {}).get("retry_authorized") is True else "Gateway request lifecycle is finalized; unresolved outcome is preserved for explicit future inspection; never replay an ambiguous mutation.")),
     }
 
 
@@ -444,6 +456,185 @@ def _verify_update_branch_postcondition(
     }
 
 
+
+def _diagnose_release_workflow_retry(
+    request: Any,
+    record: dict[str, Any],
+    read_public: Callable[[str, str], tuple[int | None, Any]],
+) -> dict[str, Any]:
+    """Authorize one release retry only after exact read-only tag/run/artifact/release checks."""
+    repository = str(getattr(request, "repository", "") or record.get("repository") or "")
+    params = getattr(request, "params", {}) or {}
+    if not isinstance(params, dict) or repository.count("/") != 1:
+        return _unresolved(ReasonCode.READBACK_UNAVAILABLE.value, "Release request identity is incomplete.")
+    if record.get("operation") != "rest.releases.publish_from_workflow" or record.get("repository") != repository:
+        return _unresolved(ReasonCode.REQUEST_IDENTITY_MISMATCH.value, "Queue marker identity does not match the release request.")
+    tag_name = params.get("tag_name")
+    target_sha = params.get("target_sha")
+    tag_message = params.get("tag_message")
+    workflow_path = params.get("workflow_path")
+    if (
+        not isinstance(tag_name, str) or not tag_name
+        or not isinstance(target_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", target_sha)
+        or not isinstance(tag_message, str) or not tag_message
+        or not isinstance(workflow_path, str) or not workflow_path.startswith(".github/workflows/")
+    ):
+        return _unresolved(ReasonCode.SEMANTIC_READBACK_UNVERIFIED.value, "Release request lacks exact tag, target, tag message, or workflow identity.")
+    try:
+        idempotency_key = release_workflow_idempotency_key(repository, params)
+    except Exception:
+        return _unresolved(ReasonCode.SEMANTIC_READBACK_UNVERIFIED.value, "Release request semantic idempotency key cannot be computed.")
+    if record.get("idempotency_key") != idempotency_key:
+        return _unresolved(ReasonCode.REQUEST_IDENTITY_MISMATCH.value, "Queue marker idempotency key does not match the release request.")
+
+    terminal_payload = record.get("terminal_result_payload")
+    mutation_evidence = record.get("mutation_evidence")
+    if not isinstance(mutation_evidence, list):
+        mutation_evidence = _mutation_evidence(terminal_payload)
+    mutation_evidence = [item for item in mutation_evidence if isinstance(item, dict)]
+    repo_path = f"/repos/{repository}"
+    expected_mutations = [f"{repo_path}/git/tags", f"{repo_path}/git/refs"]
+    observed_mutations = [str(item.get("path") or "") for item in mutation_evidence]
+    if (
+        len(mutation_evidence) != 2
+        or observed_mutations != expected_mutations
+        or any(item.get("method") != "POST" or item.get("accepted") is not True or item.get("outcome") != "accepted" for item in mutation_evidence)
+    ):
+        return _unresolved(
+            ReasonCode.REACHABLE_PARTIAL_WRITE.value,
+            "The predecessor does not contain exactly the accepted annotated-tag and tag-ref writes required for this retry classification.",
+            {"mutation_count": len(mutation_evidence), "mutation_evidence_sha256": mutation_evidence_digest(mutation_evidence)},
+        )
+    mutation_sha = mutation_evidence_digest(mutation_evidence)
+
+    def read(path: str) -> Any:
+        status, payload = read_public(repository, path)
+        if status != 200:
+            raise RuntimeError("readback unavailable")
+        return payload
+
+    evidence: dict[str, Any] = {
+        "operation": "rest.releases.publish_from_workflow",
+        "idempotency_key": idempotency_key,
+        "tag_name": tag_name,
+        "target_sha": target_sha,
+        "workflow_path": workflow_path,
+        "mutation_count": len(mutation_evidence),
+        "mutation_evidence_sha256": mutation_sha,
+    }
+    try:
+        tag_ref_path = f"{repo_path}/git/ref/tags/{urllib.parse.quote(tag_name, safe='/')}"
+        tag_ref = read(tag_ref_path)
+        if not isinstance(tag_ref, dict) or tag_ref.get("ref") != f"refs/tags/{tag_name}":
+            raise ValueError("tag ref is missing or mismatched")
+        tag_object_ref = tag_ref.get("object") if isinstance(tag_ref.get("object"), dict) else {}
+        tag_ref_sha = tag_object_ref.get("sha")
+        if tag_object_ref.get("type") != "tag" or not isinstance(tag_ref_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", tag_ref_sha):
+            raise ValueError("release tag is not an annotated tag")
+        tag_object = read(f"{repo_path}/git/tags/{tag_ref_sha}")
+        tag_target = tag_object.get("object") if isinstance(tag_object, dict) and isinstance(tag_object.get("object"), dict) else {}
+        if (
+            tag_object.get("tag") != tag_name
+            or tag_object.get("message") != tag_message
+            or tag_target.get("type") != "commit"
+            or tag_target.get("sha") != target_sha
+        ):
+            raise ValueError("annotated tag metadata or target does not match the request")
+        commit = read(f"{repo_path}/commits/{target_sha}")
+        if not isinstance(commit, dict) or commit.get("sha") != target_sha:
+            raise ValueError("tag target commit is not readable at the exact SHA")
+
+        workflows_doc = read(f"{repo_path}/actions/workflows?per_page=100")
+        workflows = workflows_doc.get("workflows") if isinstance(workflows_doc, dict) else None
+        workflow_total = workflows_doc.get("total_count") if isinstance(workflows_doc, dict) else None
+        if not isinstance(workflows, list) or type(workflow_total) is not int or workflow_total != len(workflows) or workflow_total >= 100:
+            raise RuntimeError("workflow inventory is incomplete")
+        matching_workflows = [
+            item for item in workflows
+            if isinstance(item, dict) and item.get("path") == workflow_path and item.get("state") == "active"
+        ]
+        if len(matching_workflows) != 1 or type(matching_workflows[0].get("id")) is not int:
+            raise ValueError("exact active release workflow is not unique")
+        workflow_id = matching_workflows[0]["id"]
+
+        runs_path = f"{repo_path}/actions/workflows/{workflow_id}/runs?branch={urllib.parse.quote(tag_name, safe='')}&per_page=100"
+        runs_doc = read(runs_path)
+        workflow_runs = runs_doc.get("workflow_runs") if isinstance(runs_doc, dict) else None
+        run_total = runs_doc.get("total_count") if isinstance(runs_doc, dict) else None
+        if not isinstance(workflow_runs, list) or type(run_total) is not int or run_total != len(workflow_runs) or run_total != 1:
+            raise ValueError("release tag does not have exactly one workflow run")
+        run_stub = workflow_runs[0]
+        run_id = run_stub.get("id") if isinstance(run_stub, dict) else None
+        if type(run_id) is not int or run_id <= 0:
+            raise ValueError("exact workflow run ID is missing")
+        run = read(f"{repo_path}/actions/runs/{run_id}")
+        if (
+            not isinstance(run, dict)
+            or run.get("id") != run_id
+            or run.get("workflow_id") != workflow_id
+            or run.get("path") != workflow_path
+            or run.get("event") != "push"
+            or run.get("status") != "completed"
+            or run.get("conclusion") != "failure"
+            or run.get("ref") != f"refs/tags/{tag_name}"
+            or run.get("head_branch") != tag_name
+            or run.get("head_sha") != target_sha
+            or type(run.get("run_attempt")) is not int
+            or run.get("run_attempt") != 1
+        ):
+            raise ValueError("the unique tag-push workflow run is not the exact terminal failed run")
+        artifacts_doc = read(f"{repo_path}/actions/runs/{run_id}/artifacts?per_page=100")
+        artifacts = artifacts_doc.get("artifacts") if isinstance(artifacts_doc, dict) else None
+        artifact_total = artifacts_doc.get("total_count") if isinstance(artifacts_doc, dict) else None
+        if not isinstance(artifacts, list) or type(artifact_total) is not int or artifact_total != len(artifacts):
+            raise RuntimeError("artifact inventory is incomplete")
+        if artifact_total != 0:
+            raise ValueError("the failed workflow run already has an artifact")
+
+        releases = read(f"{repo_path}/releases?per_page=100")
+        if not isinstance(releases, list) or len(releases) >= 100:
+            raise RuntimeError("release inventory is incomplete")
+        matching_releases = [item for item in releases if isinstance(item, dict) and item.get("tag_name") == tag_name]
+        draft_count = sum(1 for item in matching_releases if item.get("draft") is True)
+        published_count = sum(1 for item in matching_releases if item.get("draft") is False)
+        if matching_releases:
+            raise ValueError("a draft or published release already exists for the tag")
+
+        evidence.update({
+            "tag_ref_sha": tag_ref_sha,
+            "tag_target_sha": target_sha,
+            "tag_message_matches": True,
+            "workflow_matches": True,
+            "workflow_id": workflow_id,
+            "run_count": 1,
+            "failed_run_id": run_id,
+            "failed_run_event": "push",
+            "failed_run_status": "completed",
+            "failed_run_conclusion": "failure",
+            "failed_run_ref": f"refs/tags/{tag_name}",
+            "failed_run_head_sha": target_sha,
+            "failed_run_url": str(run.get("html_url") or ""),
+            "artifact_count": artifact_total,
+            "release_count": published_count,
+            "draft_count": draft_count,
+            "readback_path": runs_path,
+        })
+    except RuntimeError as exc:
+        return _unresolved(ReasonCode.READBACK_UNAVAILABLE.value, f"Release read-only verification could not complete: {str(exc)[:180]}.", evidence)
+    except (ValueError, TypeError, KeyError) as exc:
+        return _unresolved(ReasonCode.SEMANTIC_READBACK_UNVERIFIED.value, f"Release read-only evidence is not safe for retry: {str(exc)[:180]}.", evidence)
+
+    return {
+        "status": "resolved",
+        "reason_code": ReasonCode.RELEASE_WORKFLOW_SAFE_TO_RETRY.value,
+        "reason": "The immutable annotated tag matches the requested commit and tag message; exactly one failed tag-push run is verified; no artifact, draft, or published release exists. One workflow_dispatch retry may reuse this tag and the existing semantic idempotency claim.",
+        "resolution": "safe_to_retry",
+        "close_reason": "not_planned",
+        "retry_authorized": True,
+        "evidence": evidence,
+        "missing_evidence": [],
+    }
+
 def diagnose_read_only(
     request: Any,
     record: dict[str, Any],
@@ -493,6 +684,9 @@ def diagnose_read_only(
 
     operation = getattr(request, "operation", None)
     params = getattr(request, "params", {}) or {}
+    if operation == "rest.releases.publish_from_workflow":
+        return _diagnose_release_workflow_retry(request, record, read_public)
+
     result_source = result if isinstance(result, dict) else record.get("terminal_result_payload")
     payload = _payload(result_source)
     data = payload.get("data") if isinstance(payload.get("data"), dict) else {}
