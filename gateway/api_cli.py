@@ -8,7 +8,7 @@ import re
 from pathlib import Path
 import sys
 
-from .api_contract import MARKER, PERMISSION_INPUTS, parse_request, permission_outputs, request_digest
+from .api_contract import MARKER, PERMISSION_INPUTS, parse_request, permission_outputs, request_digest, workflow_dispatch_idempotency_key
 from .api_executor import GitHubAPIError, GitHubClient, execute
 from .api_usage import ApiUsageCollector, capture_api_usage, operation_variant_for_request
 from .mutation_lifecycle import mutation_evidence_scope
@@ -273,7 +273,13 @@ def validate(args: argparse.Namespace) -> int:
         values["idempotency_key"] = request.params.get("idempotency_key", "")
         if request.operation == "bootstrap.adoption":
             values["bootstrap_mode"] = request.params.get("operation", "")
-    elif request.operation in {"workflow.dispatch", "rest.releases.publish_bundle", "rest.releases.publish_from_workflow"}:
+    elif request.operation == "workflow.dispatch":
+        values["idempotency_key"] = workflow_dispatch_idempotency_key({
+            "operation": request.operation,
+            "target": {"repository": request.repository},
+            "params": request.params,
+        })
+    elif request.operation in {"rest.releases.publish_bundle", "rest.releases.publish_from_workflow"}:
         values["idempotency_key"] = request.params.get("idempotency_key", "")
         if request.operation == "rest.releases.publish_from_workflow":
             values["retry_of_issue_number"] = request.params.get("retry_of_issue_number", "")
