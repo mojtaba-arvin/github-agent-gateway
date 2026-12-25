@@ -198,7 +198,11 @@ jobs:
               raise SystemExit("exact_source_repository_ids is limited to 5 repositories per run by the 120-request hourly budget")
           from scripts.openstrategist_ingest import allowlisted_repository_ids
           try:
-              allowed = allowlisted_repository_ids(destination, destination)
+              allowed = allowlisted_repository_ids(
+                  destination, destination,
+                  expected_owner_id=requester_id,
+                  expected_owner_login=os.environ.get("GATEWAY_REQUESTER_LOGIN", ""),
+              )
           except (OSError, ValueError) as exc:
               raise SystemExit(f"the current owner-policy collection scope is invalid: {type(exc).__name__}") from None
           if not requested.issubset(allowed):
@@ -223,12 +227,16 @@ jobs:
           SUMMARY_JSON: ${{ runner.temp }}/openstrategist-ingestion-summary.json
           SUMMARY_MARKDOWN: ${{ runner.temp }}/openstrategist-ingestion-summary.md
           GATEWAY_API_USAGE_FILE: gateway-api-usage.json
+          GATEWAY_REQUESTER_ID: ${{ inputs.gateway_requester_id }}
+          GATEWAY_REQUESTER_LOGIN: ${{ inputs.gateway_requester_login }}
           PYTHONPATH: ${{ github.workspace }}
         run: |
           set -euo pipefail
           python scripts/openstrategist_ingest.py \
             --collector-root "$GITHUB_WORKSPACE/openstrategist-source" \
             --destination-root "$GITHUB_WORKSPACE/openstrategist-destination" \
+            --expected-owner-id "$GATEWAY_REQUESTER_ID" \
+            --expected-owner-login "$GATEWAY_REQUESTER_LOGIN" \
             --existing-candidates-dir "$GITHUB_WORKSPACE/openstrategist-destination/data/source-candidates/github" \
             --existing-checkpoints-dir "$GITHUB_WORKSPACE/openstrategist-destination/data/ingestion/github/checkpoints" \
             --output-dir "$OUTPUT_DIR" \

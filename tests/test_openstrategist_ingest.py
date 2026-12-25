@@ -324,6 +324,12 @@ class OwnerPortfolioAllowlistTests(unittest.TestCase):
                     "disabled": False, "lifecycle_state": "active", "eligible_for_collection": True,
                 },
                 {
+                    "repository_id": "1005", "full_name": "mojtaba-arvin/unmapped-eligible",
+                    "owner": {"github_user_id": 6056661, "login": "mojtaba-arvin"},
+                    "access_scope": "owner", "visibility": "public", "archived": False,
+                    "disabled": False, "lifecycle_state": "active", "eligible_for_collection": True,
+                },
+                {
                     "repository_id": "1002", "full_name": "mojtaba-arvin/private",
                     "owner": {"github_user_id": 6056661, "login": "mojtaba-arvin"},
                     "access_scope": "owner", "visibility": "private", "archived": False,
@@ -359,7 +365,7 @@ class OwnerPortfolioAllowlistTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             self.write_owner_scope(root)
-            self.assertEqual(ingestion.owner_portfolio_repository_ids(root), {1001})
+            self.assertEqual(ingestion.owner_portfolio_repository_ids(root), {1001, 1005})
 
     def test_allowlist_and_denylist_narrow_the_owner_portfolio(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -380,6 +386,15 @@ class OwnerPortfolioAllowlistTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "does not match"):
                 ingestion.owner_portfolio_repository_ids(root)
 
+    def test_owner_portfolio_must_match_authenticated_gateway_requester(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            self.write_owner_scope(root)
+            with self.assertRaisesRegex(ValueError, "does not match the trusted Gateway requester"):
+                ingestion.owner_portfolio_repository_ids(
+                    root, expected_owner_id=999, expected_owner_login="someone-else"
+                )
+
     def test_incomplete_inventory_fails_closed(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -390,6 +405,22 @@ class OwnerPortfolioAllowlistTests(unittest.TestCase):
             path.write_text(json.dumps(manifest), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "must be complete"):
                 ingestion.owner_portfolio_repository_ids(root)
+
+    def test_allowlisted_owner_portfolio_rejects_mismatched_authenticated_requester(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            collector = root / "collector"
+            destination = root / "destination"
+            self.write_owner_scope(destination)
+            mapping_path = destination / "data" / "projects" / "collector-map.json"
+            mapping_path.parent.mkdir(parents=True)
+            mapping_path.write_text(json.dumps({"projects": []}), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "does not match the trusted Gateway requester"):
+                ingestion.allowlisted_repository_ids(
+                    collector, destination,
+                    expected_owner_id=999,
+                    expected_owner_login="someone-else",
+                )
 
     def test_requested_source_batch_must_be_a_subset_not_the_full_portfolio(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -404,8 +435,12 @@ class OwnerPortfolioAllowlistTests(unittest.TestCase):
             }
             mapping_path.write_text(json.dumps(mapping), encoding="utf-8")
             self.assertEqual(
-                ingestion.allowlisted_repository_ids(collector, destination),
-                {1001},
+                ingestion.allowlisted_repository_ids(
+                    collector, destination,
+                    expected_owner_id=6056661,
+                    expected_owner_login="mojtaba-arvin",
+                ),
+                {1001, 1005},
             )
 
 

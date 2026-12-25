@@ -15,9 +15,11 @@ from .task import REQUEST_ID_RE, SHA_RE, TaskError, strict_json_loads
 
 MARKER = "gateway-request:v1"
 BOOTSTRAP_SOURCE_REPOSITORY = "mojtaba-arvin/github-repository-bootstrap"
-BOOTSTRAP_SOURCE_COMMIT = "f15d9003f51495a3998a972b7306a77f71852492"
+BOOTSTRAP_SOURCE_COMMIT = "ff348abf385b83321c51c683806499839613e701"
 # Previous immutable Bootstrap v0.2.18 release; Apply-only for already-bound plans.
 BOOTSTRAP_PREVIOUS_RELEASE_SOURCE_COMMIT = "1b409e11345615b2a363d42bc8df2fd6697b01ea"
+# Previous immutable Bootstrap v0.2.19 initial-adoption source; Apply-only for already-bound plans.
+BOOTSTRAP_INITIAL_ADOPTION_PREVIOUS_SOURCE_COMMIT = "f15d9003f51495a3998a972b7306a77f71852492"
 # Previous immutable Bootstrap v0.2.17 release; Apply-only for already-bound plans.
 BOOTSTRAP_OLDER_RELEASE_SOURCE_COMMIT = "55603992cf3fcc220fe5971596797dc6523fb47f"
 # Previous immutable Bootstrap v0.2.16 release; Apply-only for already-bound plans.
@@ -26,6 +28,7 @@ BOOTSTRAP_THIRD_RELEASE_SOURCE_COMMIT = "9c9ee1d4e5d7c2e9502c37b5c2a2d93808f3cc4
 BOOTSTRAP_LEGACY_SOURCE_COMMIT = "5a970416f0ad503f5f91aca231ab87ec5e30e6cb"
 BOOTSTRAP_INITIAL_ADOPTION_APPLY_SOURCE_COMMITS = frozenset({
     BOOTSTRAP_SOURCE_COMMIT,
+    BOOTSTRAP_INITIAL_ADOPTION_PREVIOUS_SOURCE_COMMIT,
     BOOTSTRAP_PREVIOUS_RELEASE_SOURCE_COMMIT,
     BOOTSTRAP_OLDER_RELEASE_SOURCE_COMMIT,
     BOOTSTRAP_THIRD_RELEASE_SOURCE_COMMIT,
@@ -36,11 +39,12 @@ BOOTSTRAP_REPOSITORY_ADMIN_SOURCE_COMMIT = "087fc8e3bea86e2cd3605fe4f1205b13b335
 BOOTSTRAP_SELF_ADOPTION_ENGINE_COMMIT = "222f4cfe13f1a578d95fa112c4ba5ab5efca501a"
 # Prior immutable Bootstrap v1.0.5 release used as the source for the next self-adoption candidate.
 BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT = "7851d6633de8749b8567cd02bcc12e2fa36025fd"
-# Immutable Bootstrap v1.0.6 release commit; its manifest pins functional source 9f2dc24e8c3cdc00cbb1507f66ef66df089dae3e and Gateway child v0.3.3 at 8b0b156156411db9cc4ba964e71cbe420a0dc75a. Previous v0.3.0 remains compatibility-only for already-bound work; Previous v0.2.26 remains compatibility-only for already-bound work.
-# Previous Bootstrap v0.2.25 remains compatibility-only for already-bound work.
-BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT = "8b6f06de5f2eff53c1d1ed139a394e072af20885"
+# Immutable Bootstrap v1.0.8 release commit; its manifest pins functional source 87e4b24b66f2ec32579ffb099c55993c74da0e25 and Gateway child v0.3.3 at 8b0b156156411db9cc4ba964e71cbe420a0dc75a. Bootstrap v1.0.6 remains compatibility-only.
+BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT = "ff348abf385b83321c51c683806499839613e701"
 BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS = frozenset({
     BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
+    # Previous Bootstrap v1.0.6 immutable release; compatibility-only for already-bound work.
+    "8b6f06de5f2eff53c1d1ed139a394e072af20885",
     "7851d6633de8749b8567cd02bcc12e2fa36025fd",
     "92b040156a49e87f9dce5b8cb03bfb64d4ae9659",
     "6cfed00429b8ee662978b7f9fe3f1369268173db",
@@ -56,7 +60,7 @@ BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS = frozenset({
     "1b409e11345615b2a363d42bc8df2fd6697b01ea",
     "c8778886fda3d490cb95e9d02bfe25fad79b6031",
     # Previous Bootstrap v0.2.19 immutable release; compatibility-only for already-bound work.
-    "f15d9003f51495a3998a972b7306a77f71852492",
+    BOOTSTRAP_INITIAL_ADOPTION_PREVIOUS_SOURCE_COMMIT,
     # Previous Bootstrap v0.2.18 immutable release; compatibility-only for already-bound work.
     BOOTSTRAP_PREVIOUS_RELEASE_SOURCE_COMMIT,
     # Previous Bootstrap v0.2.17 immutable release; compatibility-only for already-bound work.
@@ -119,6 +123,7 @@ BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS = frozenset({
 # Gateway source contract. Older approved revisions still use the two-value shape.
 BOOTSTRAP_TEMPLATE_UPDATE_THREE_VALUE_SOURCE_COMMITS = frozenset({
     BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
+    "8b6f06de5f2eff53c1d1ed139a394e072af20885",
     "92b040156a49e87f9dce5b8cb03bfb64d4ae9659",
     "6cfed00429b8ee662978b7f9fe3f1369268173db",
     "dfafe3aabcf6e17a655f77eae0b8ecfdede77199",
@@ -1000,8 +1005,8 @@ def parse_request(body: str) -> GatewayRequest:
             source_commit = params.get("source_commit")
             if mode == "preview":
                 if source_commit != BOOTSTRAP_SOURCE_COMMIT:
-                    raise TaskError("new initial-adoption Preview must use the immutable Bootstrap v0.2.19 release commit")
-            elif source_commit not in {BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_PREVIOUS_RELEASE_SOURCE_COMMIT, BOOTSTRAP_OLDER_RELEASE_SOURCE_COMMIT, BOOTSTRAP_LEGACY_SOURCE_COMMIT}:
+                    raise TaskError("new initial-adoption Preview must use the immutable Bootstrap 1.0.8 release commit")
+            elif source_commit not in BOOTSTRAP_INITIAL_ADOPTION_APPLY_SOURCE_COMMITS:
                 raise TaskError("initial-adoption Apply source must be the current release or an exact prior release retained for an already-bound plan")
             if mode == "preview":
                 if set(params) != {"contract_version","operation","source_commit","profile"}:

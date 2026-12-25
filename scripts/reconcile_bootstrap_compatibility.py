@@ -888,13 +888,22 @@ def render_updates(files: dict[str, str], releases: list[dict[str, Any]]) -> dic
             f'"{old_functional_source}"',
             f'"{newest["functional_source_commit"]}"',
         )
-    files["tests/test_gateway_api_contract.py"] = files["tests/test_gateway_api_contract.py"].replace(
-        "Bootstrap v1.0.0", f"Bootstrap v{newest['version']}"
+    files["tests/test_gateway_api_contract.py"], version_count = re.subn(
+        r'("Bootstrap v)[0-9.]+(")',
+        lambda match: f'{match.group(1)}{newest["version"]}{match.group(2)}',
+        files["tests/test_gateway_api_contract.py"],
+        count=1,
     )
-    files["tests/test_gateway_api_contract.py"] = files["tests/test_gateway_api_contract.py"].replace(
-        'if "Immutable Bootstrap v1.0.0 release commit" in line',
+    if version_count != 1:
+        raise ReconcileError("Cannot update the current Bootstrap version assertion in contract tests")
+    files["tests/test_gateway_api_contract.py"], selector_count = re.subn(
+        r'if "Immutable Bootstrap v[0-9.]+ release commit" in line',
         f'if "Immutable Bootstrap v{newest["version"]} release commit" in line',
+        files["tests/test_gateway_api_contract.py"],
+        count=1,
     )
+    if selector_count != 1:
+        raise ReconcileError("Cannot update the current Bootstrap source selector in contract tests")
     files["tests/test_gateway_queue.py"] = update_queue_test_contract(
         files["tests/test_gateway_queue.py"], old_sha, newest["release_commit"]
     )
@@ -1019,10 +1028,16 @@ def update_test_contract(content: str, newest: dict[str, Any], old_sha: str,
     expected = [newest["release_commit"], *[sha for sha in compatibility_sources if sha != newest["release_commit"]]]
     rendered = "expected_sources = " + json.dumps(list(dict.fromkeys(expected)), indent=4)
     updated = updated[:start] + rendered + updated[end + 1:]
-    updated = updated.replace(
-        'if "Immutable Bootstrap v1.0.0 release commit" in line',
-        f'if "Immutable Bootstrap v{newest["version"]} release commit" in line',
-    )
+    selector_pattern = r'if "Immutable Bootstrap v[0-9.]+ release commit" in line'
+    if re.search(selector_pattern, updated):
+        updated, selector_count = re.subn(
+            selector_pattern,
+            f'if "Immutable Bootstrap v{newest["version"]} release commit" in line',
+            updated,
+            count=1,
+        )
+        if selector_count != 1:
+            raise ReconcileError("Cannot update the primary-source selector in contract tests")
     return updated
 
 def update_queue_test_contract(content: str, old_sha: str, new_sha: str) -> str:

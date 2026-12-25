@@ -141,9 +141,9 @@
                     "const": "preview"
                   },
                   "source_commit": {
-                    "const": "f15d9003f51495a3998a972b7306a77f71852492",
-                    "description": "Exact approved immutable Bootstrap v0.2.19 release commit for all new standard-agent initial-adoption Preview requests; the release manifest binds component version 0.2.19 to functional source commit 44d4d61b74093c154b88230bde60840739bf0626.",
-                    "default": "f15d9003f51495a3998a972b7306a77f71852492"
+                    "const": "ff348abf385b83321c51c683806499839613e701",
+                    "description": "Exact approved immutable Bootstrap 1.0.8 release commit for all new standard-agent initial-adoption Preview requests.",
+                    "default": "ff348abf385b83321c51c683806499839613e701"
                   },
                   "profile": {
                     "const": "standard-agent"
@@ -172,14 +172,15 @@
                   "source_commit": {
                     "type": "string",
                     "enum": [
+                      "ff348abf385b83321c51c683806499839613e701",
                       "f15d9003f51495a3998a972b7306a77f71852492",
                       "1b409e11345615b2a363d42bc8df2fd6697b01ea",
                       "55603992cf3fcc220fe5971596797dc6523fb47f",
                       "9c9ee1d4e5d7c2e9502c37b5c2a2d93808f3cc4e",
                       "5a970416f0ad503f5f91aca231ab87ec5e30e6cb"
                     ],
-                    "description": "Use immutable Bootstrap v0.2.19 for new Apply. Previous v0.2.18, v0.2.17 and v0.2.16 release commits and legacy v0.1.0-dev.19 are accepted only for already-bound Apply requests carrying exact READY Preview destination_base_sha, plan_digest, and idempotency_key.",
-                    "default": "f15d9003f51495a3998a972b7306a77f71852492"
+                    "description": "Use immutable Bootstrap 1.0.8 for new Apply. Previous Bootstrap v0.2.19 and earlier release commits are accepted only for already-bound Apply requests carrying exact READY Preview destination_base_sha, plan_digest, and idempotency_key.",
+                    "default": "ff348abf385b83321c51c683806499839613e701"
                   },
                   "profile": {
                     "const": "standard-agent"
@@ -218,6 +219,7 @@
                   "source_commit": {
                     "type": "string",
                     "enum": [
+                      "ff348abf385b83321c51c683806499839613e701",
                       "8b6f06de5f2eff53c1d1ed139a394e072af20885",
                       "7851d6633de8749b8567cd02bcc12e2fa36025fd",
                       "92b040156a49e87f9dce5b8cb03bfb64d4ae9659",
@@ -267,8 +269,8 @@
                       "069145619687583c7f3bf0143cf6dc9c0007e9d5"
                     ],
                     "pattern": "^[0-9a-f]{40}$",
-                    "description": "Exact approved immutable Bootstrap 1.0.6 release commit 8b6f06de5f2eff53c1d1ed139a394e072af20885 for new existing-consumer Template Update requests; the release manifest binds functional source commit 9f2dc24e8c3cdc00cbb1507f66ef66df089dae3e. Older immutable revisions are compatibility-only and require the exact existing PR binding for Preview or exact prior Preview bindings for Apply.",
-                    "default": "8b6f06de5f2eff53c1d1ed139a394e072af20885"
+                    "description": "Exact approved immutable Bootstrap 1.0.8 release commit ff348abf385b83321c51c683806499839613e701 for new existing-consumer Template Update requests; its compatibility matrix binds component version 1.0.8 to functional source commit 87e4b24b66f2ec32579ffb099c55993c74da0e25. Bootstrap 1.0.6 and older immutable revisions are compatibility-only and require the exact existing PR binding for Preview or exact prior Preview bindings for Apply.",
+                    "default": "ff348abf385b83321c51c683806499839613e701"
                   },
                   "existing_pr": {
                     "type": "object",
@@ -307,7 +309,7 @@
                       "properties": {
                         "source_commit": {
                           "not": {
-                            "const": "8b6f06de5f2eff53c1d1ed139a394e072af20885"
+                            "const": "ff348abf385b83321c51c683806499839613e701"
                           }
                         }
                       },
@@ -344,6 +346,7 @@
                   "source_commit": {
                     "type": "string",
                     "enum": [
+                      "ff348abf385b83321c51c683806499839613e701",
                       "8b6f06de5f2eff53c1d1ed139a394e072af20885",
                       "7851d6633de8749b8567cd02bcc12e2fa36025fd",
                       "92b040156a49e87f9dce5b8cb03bfb64d4ae9659",
@@ -393,8 +396,8 @@
                       "069145619687583c7f3bf0143cf6dc9c0007e9d5"
                     ],
                     "pattern": "^[0-9a-f]{40}$",
-                    "description": "Exact approved immutable Bootstrap 1.0.6 release commit 8b6f06de5f2eff53c1d1ed139a394e072af20885 for new existing-consumer Template Update requests; the release manifest binds functional source commit 9f2dc24e8c3cdc00cbb1507f66ef66df089dae3e. Older immutable revisions are compatibility-only and require the exact existing PR binding for Preview or exact prior Preview bindings for Apply.",
-                    "default": "8b6f06de5f2eff53c1d1ed139a394e072af20885"
+                    "description": "Exact approved immutable Bootstrap 1.0.8 release commit ff348abf385b83321c51c683806499839613e701 for new existing-consumer Template Update requests; its compatibility matrix binds component version 1.0.8 to functional source commit 87e4b24b66f2ec32579ffb099c55993c74da0e25. Bootstrap 1.0.6 and older immutable revisions are compatibility-only and require the exact existing PR binding for Preview or exact prior Preview bindings for Apply.",
+                    "default": "ff348abf385b83321c51c683806499839613e701"
                   },
                   "destination_base_sha": {
                     "type": "string",

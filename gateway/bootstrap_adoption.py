@@ -883,7 +883,7 @@ def _preview_target_context(
 def _validate_bootstrap_source_for_operation(operation: str, source_commit: str) -> None:
     if operation == "preview":
         if source_commit != BOOTSTRAP_SOURCE_COMMIT:
-            raise TaskError("new initial-adoption Preview must use the immutable Bootstrap v0.2.19 release commit")
+            raise TaskError("new initial-adoption Preview must use the immutable Bootstrap 1.0.8 release commit")
         return
     if operation == "apply":
         if source_commit not in BOOTSTRAP_INITIAL_ADOPTION_APPLY_SOURCE_COMMITS:
