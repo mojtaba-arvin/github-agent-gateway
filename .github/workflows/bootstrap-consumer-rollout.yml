@@ -3,6 +3,8 @@ name: Bootstrap consumer automatic rollout
 run-name: Bootstrap consumer rollout / ${{ inputs.gateway_request_id || github.run_id }}
 
 on:
+  schedule:
+    - cron: "*/15 * * * *"
   workflow_dispatch:
     inputs:
       gateway_request_id:
@@ -37,7 +39,7 @@ concurrency:
 
 jobs:
   rollout:
-    if: inputs.scope_expanded == true
+    if: github.event_name == 'schedule' || inputs.scope_expanded == true
     name: Reconcile enrolled Bootstrap consumers without exposing target identities
     runs-on: ubuntu-latest
     timeout-minutes: 360
@@ -150,7 +152,7 @@ jobs:
           BOOTSTRAP_TEMPLATE_SOURCE_READY: ${{ steps.source-pin.outputs.ready || 'false' }}
           BOOTSTRAP_LEGACY_SOURCE_ROOT: bootstrap-legacy-source
           BOOTSTRAP_ROLLOUT_SCOPE_EXPANDED: ${{ inputs.scope_expanded || 'false' }}
-          BOOTSTRAP_ROLLOUT_MODE: ${{ inputs.mode || 'preview' }}
+          BOOTSTRAP_ROLLOUT_MODE: ${{ github.event_name == 'schedule' && 'apply' || inputs.mode || 'preview' }}
           BOOTSTRAP_ROLLOUT_APPLY_SCOPE_CONFIRMED: ${{ inputs.apply_scope_confirmed || 'false' }}
         run: python scripts/run_bootstrap_consumer_rollout.py
 

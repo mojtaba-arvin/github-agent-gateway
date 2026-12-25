@@ -318,14 +318,13 @@ class BootstrapConsumerRolloutTests(unittest.TestCase):
         self.assertEqual(rollout._apply_result_disposition(partial), "failed")
         self.assertEqual(rollout._apply_result_disposition(unverified), "failed")
 
-    def test_consumer_rollout_is_manual_and_scope_gated(self):
+    def test_consumer_rollout_restores_scheduled_reconciliation(self):
         workflow = (rollout.ROOT / ".github/workflows/bootstrap-consumer-rollout.yml").read_text(encoding="utf-8")
-        self.assertNotIn('cron: "*/15 * * * *"', workflow)
+        self.assertIn('cron: "*/15 * * * *"', workflow)
         self.assertIn("workflow_dispatch:", workflow)
-        self.assertIn("scope_expanded:", workflow)
-        self.assertIn("if: inputs.scope_expanded == true", workflow)
-        self.assertIn("BOOTSTRAP_ROLLOUT_SCOPE_EXPANDED", workflow)
-        self.assertIn("BOOTSTRAP_ROLLOUT_MODE", workflow)
+        self.assertIn("if: github.event_name == 'schedule' || inputs.scope_expanded == true", workflow)
+        self.assertIn("BOOTSTRAP_ROLLOUT_MODE:", workflow)
+        self.assertIn("github.event_name == 'schedule' && 'apply'", workflow)
         self.assertIn("BOOTSTRAP_ROLLOUT_APPLY_SCOPE_CONFIRMED", workflow)
         self.assertIn("cancel-in-progress: false", workflow)
         self.assertIn("scripts/run_bootstrap_consumer_rollout.py", workflow)
@@ -336,12 +335,10 @@ class BootstrapConsumerRolloutTests(unittest.TestCase):
         self.assertIn('update_policy=consumer.get("update_policy") or LEGACY_DEFAULT_UPDATE_POLICY', runner)
         self.assertIn("Never log repository names", runner)
 
-    def test_rollout_mode_requires_explicit_scope_and_apply_confirmation(self):
-        with self.assertRaisesRegex(rollout.RolloutError, "CONSUMER_ROLLOUT_SCOPE_NOT_EXPANDED"):
-            rollout._rollout_execution_mode({
-                "GITHUB_EVENT_NAME": "schedule",
-                "BOOTSTRAP_ROLLOUT_SCOPE_EXPANDED": "true",
-            })
+    def test_scheduled_rollout_applies_and_manual_apply_remains_confirmed(self):
+        self.assertEqual(rollout._rollout_execution_mode({
+            "GITHUB_EVENT_NAME": "schedule",
+        }), "apply")
         with self.assertRaisesRegex(rollout.RolloutError, "CONSUMER_ROLLOUT_SCOPE_NOT_EXPANDED"):
             rollout._rollout_execution_mode({
                 "GITHUB_EVENT_NAME": "workflow_dispatch",
@@ -363,6 +360,8 @@ class BootstrapConsumerRolloutTests(unittest.TestCase):
             "BOOTSTRAP_ROLLOUT_MODE": "apply",
             "BOOTSTRAP_ROLLOUT_APPLY_SCOPE_CONFIRMED": "true",
         }), "apply")
+        with self.assertRaisesRegex(rollout.RolloutError, "CONSUMER_ROLLOUT_EVENT_NOT_ALLOWED"):
+            rollout._rollout_execution_mode({"GITHUB_EVENT_NAME": "push"})
 
     def test_write_token_permissions_match_registered_template_update_apply_contract(self):
         request = rollout._request(

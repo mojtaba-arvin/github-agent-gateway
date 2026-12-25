@@ -315,6 +315,8 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
         code = rendered["gateway/api_contract.py"]
         self.assertIn('BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT = "' + "5ee42534d48b3a4ce0ded5daf30e669754735dee" + '"', code)
         self.assertIn('"' + old_primary + '"', code)
+        contract_test = rendered["tests/test_gateway_api_contract.py"]
+        self.assertIn('if "Immutable Bootstrap v0.2.25 release commit" in line', contract_test)
         self.assertEqual(rendered["templates/target-agent-skill.json"], original_target_skill)
         self.assertIn("Bootstrap 0.2.25", rendered["skills/github-agent-gateway/SKILL.md"])
         self.assertIn("Bootstrap v0.2.25", rendered[".github/agent-capabilities.md"])
