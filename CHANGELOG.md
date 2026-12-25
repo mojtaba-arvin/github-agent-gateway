@@ -9,6 +9,7 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ### Added
 - Restore unattended 15-minute Bootstrap consumer reconciliation for installation-enrolled manifests, with policy-qualified exact Preview/Apply binding, redacted diagnostics, and independently verified PR/Issue/branch lifecycle handling.
+- Add receipt-bound release recovery that distinguishes an already-published release from a narrowly safe retry, validates artifact expiry and release state, reuses the predecessor's semantic idempotency tombstone, and dispatches at most one correlated workflow run.
 
 ### Fixed
 - Advance GH-021 initial-adoption Preview/Apply to the verified Bootstrap 1.0.8 immutable release commit after the v0.2.19 source exposed a three-value Gateway contract unpacking regression. Preserve v0.2.19 and older revisions only for already-bound Apply requests.
