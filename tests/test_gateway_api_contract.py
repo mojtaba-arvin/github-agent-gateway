@@ -144,7 +144,7 @@ class GatewayRequestContractTests(unittest.TestCase):
             "Bootstrap v1.0.12",
             "1163a460bc52bfd97d8ee9ee6656fd1745c529f1",
             "Gateway child version `0.4.0`",
-            "8b0b156156411db9cc4ba964e71cbe420a0dc75a",
+            "1adf15e1a814099b07c9430b4a83ce0162de8e26",
         ):
             self.assertIn(value, row)
 
