@@ -362,7 +362,7 @@ jobs:
           permission-issues: write
           permission-actions: write
 
-      - name: Mint Gateway-scoped contents-write claim token
+      - name: Mint Gateway-scoped claim token with predecessor issue read
         id: gateway-claim-token
         if: steps.duplicate-validation.outcome == 'success'
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
@@ -373,6 +373,7 @@ jobs:
           repositories: ${{ github.event.repository.name }}
           permission-metadata: read
           permission-contents: write
+          permission-issues: read
 
       - name: Check out the current protected Gateway claim controller
         id: claim-controller
