@@ -140,7 +140,8 @@ class ArtifactInventoryClient:
         if "/actions/workflows/55/runs?" in path:
             return [{
                 "id": 123, "workflow_id": 55, "event": "push", "status": "completed",
-                "conclusion": "success", "head_branch": "v1.2.3", "head_sha": SHA,
+                "conclusion": "success", "ref": "refs/tags/v1.2.3", "run_attempt": 1,
+                "head_branch": "v1.2.3", "head_sha": SHA,
                 "path": ".github/workflows/release-distribution.yml",
             }]
         if path.endswith("/actions/runs/123/artifacts"):
@@ -223,6 +224,7 @@ class RetryArtifactInventoryClient:
             return {
                 "id": 123, "workflow_id": 55, "event": "workflow_dispatch",
                 "status": "completed", "conclusion": "success",
+                "ref": "refs/tags/v1.2.3", "run_attempt": 1,
                 "head_branch": "v1.2.3", "head_sha": SHA,
                 "path": ".github/workflows/release-distribution.yml",
                 "display_title": "Release workflow / release-workflow-test-0001 / v1.2.3",
@@ -256,7 +258,7 @@ class ArtifactInventoryTests(unittest.TestCase):
         from gateway.api_executor import _release_workflow_artifact_inventory
         request = make_request(retry_of_issue_number=15167)
         predecessor = {"issue_number": 15167, "failed_run_id": 517, "workflow_id": 55,
-                       "tag_name": "v1.2.3", "target_sha": SHA, "workflow_path": request.params["workflow_path"]}
+                       "tag_name": "v1.2.3", "target_sha": SHA, "workflow_path": request.params["workflow_path"], "artifact_count": 0}
         client = RetryArtifactInventoryClient()
         def download(command, **kwargs):
             root = __import__("pathlib").Path(command[command.index("--dir") + 1])
@@ -312,7 +314,7 @@ class ArtifactInventoryTests(unittest.TestCase):
         predecessor = {"issue_number": 15167, "failed_run_id": 517, "workflow_id": 55,
                        "tag_name": "v1.2.3", "target_sha": SHA, "workflow_path": request.params["workflow_path"]}
         client = RetryArtifactInventoryClient(predecessor_artifacts=True)
-        with self.assertRaisesRegex(TaskError, "now has artifacts"):
+        with self.assertRaisesRegex(TaskError, "artifact inventory changed after reconciliation"):
             _release_workflow_artifact_inventory(
                 client, request, "token", 55, "v1.2.3", SHA, "release-distribution", 60,
                 retry_predecessor=predecessor,
