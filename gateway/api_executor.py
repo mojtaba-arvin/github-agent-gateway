@@ -2059,6 +2059,14 @@ def _release_workflow_artifact_inventory(
 
     def exact_run() -> dict[str, Any] | None:
         runs = client.paginate(endpoint)
+        if retry_predecessor is not None and any(
+            not isinstance(item, dict)
+            or item.get("head_branch") != tag_name
+            or item.get("head_sha") != target_sha
+            or item.get("workflow_id") != workflow_id
+            for item in runs
+        ):
+            raise TaskError("unexpected workflow run for the immutable release tag appeared after reconciliation")
         candidates = [
             item for item in runs
             if item.get("head_branch") == tag_name and item.get("head_sha") == target_sha
