@@ -2113,6 +2113,7 @@ def _release_workflow_artifact_inventory(
             for artifact in failed_artifacts:
                 if (
                     not isinstance(artifact, dict)
+                    or type(artifact.get("id")) is not int or artifact.get("id") <= 0
                     or artifact.get("name") != request.params.get("artifact_name")
                     or artifact.get("expired") is not True
                     or type(artifact.get("size_in_bytes")) is not int
