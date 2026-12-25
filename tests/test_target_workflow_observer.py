@@ -32,7 +32,7 @@ def fixture():
         "head_sha": "a" * 40, "head_branch": "main", "target_ref": "main",
         "status": "target_running", "observed_at": "2026-12-11T10:00:00Z",
     }
-    comment = {"id": 99, "user": {"id": 123456, "login": "untrusted-actions[bot]", "type": "Bot"},
+    comment = {"id": 99, "user": {"id": observer.BOT_ID, "login": observer.BOT_LOGIN},
                "body": observer.MARKER + "\n" + json.dumps(marker)}
     return issue, comment, marker
 
