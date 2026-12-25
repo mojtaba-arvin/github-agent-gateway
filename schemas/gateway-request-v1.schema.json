@@ -221,6 +221,7 @@
                   "source_commit": {
                     "type": "string",
                     "enum": [
+                      "876d8c1164c120be2a3c0fba8c6c67045ab32bc2",
                       "052716a23467266e4e081dc3482a72f58100dde3",
                       "73cb813f298f8d1a7a72ec80e6c1bf401ac341ff",
                       "ff348abf385b83321c51c683806499839613e701",
@@ -273,8 +274,8 @@
                       "069145619687583c7f3bf0143cf6dc9c0007e9d5"
                     ],
                     "pattern": "^[0-9a-f]{40}$",
-                    "description": "Exact approved immutable Bootstrap v1.0.12 release commit 052716a23467266e4e081dc3482a72f58100dde3 for new existing-consumer Template Update requests; its release manifest binds component version 1.0.12 to functional source commit 1163a460bc52bfd97d8ee9ee6656fd1745c529f1. Bootstrap v1.0.8 release commit ff348abf385b83321c51c683806499839613e701 remains compatibility-only for already-bound work. Older immutable revisions are compatibility-only and require the exact existing PR binding for Preview or exact prior Preview bindings for Apply.",
-                    "default": "052716a23467266e4e081dc3482a72f58100dde3"
+                    "description": "Exact approved immutable Bootstrap 1.0.13 release commit 876d8c1164c120be2a3c0fba8c6c67045ab32bc2 for new existing-consumer Template Update requests; the release manifest binds functional source commit e137d7e8a411b4c0768ee9c2f780803548e28d20 and Gateway child v0.4.0 at 1adf15e1a814099b07c9430b4a83ce0162de8e26. Older immutable revisions are compatibility-only and require the exact existing PR binding for Preview or exact prior Preview bindings for Apply.",
+                    "default": "876d8c1164c120be2a3c0fba8c6c67045ab32bc2"
                   },
                   "existing_pr": {
                     "type": "object",
@@ -313,7 +314,7 @@
                       "properties": {
                         "source_commit": {
                           "not": {
-                            "const": "052716a23467266e4e081dc3482a72f58100dde3"
+                            "const": "876d8c1164c120be2a3c0fba8c6c67045ab32bc2"
                           }
                         }
                       },
@@ -350,6 +351,7 @@
                   "source_commit": {
                     "type": "string",
                     "enum": [
+                      "876d8c1164c120be2a3c0fba8c6c67045ab32bc2",
                       "052716a23467266e4e081dc3482a72f58100dde3",
                       "73cb813f298f8d1a7a72ec80e6c1bf401ac341ff",
                       "ff348abf385b83321c51c683806499839613e701",
@@ -402,8 +404,8 @@
                       "069145619687583c7f3bf0143cf6dc9c0007e9d5"
                     ],
                     "pattern": "^[0-9a-f]{40}$",
-                    "description": "Exact approved immutable Bootstrap v1.0.12 release commit 052716a23467266e4e081dc3482a72f58100dde3 for new existing-consumer Template Update requests; its release manifest binds component version 1.0.12 to functional source commit 1163a460bc52bfd97d8ee9ee6656fd1745c529f1. Bootstrap v1.0.8 release commit ff348abf385b83321c51c683806499839613e701 remains compatibility-only for already-bound work. Older immutable revisions are compatibility-only and require the exact existing PR binding for Preview or exact prior Preview bindings for Apply.",
-                    "default": "052716a23467266e4e081dc3482a72f58100dde3"
+                    "description": "Exact approved immutable Bootstrap 1.0.13 release commit 876d8c1164c120be2a3c0fba8c6c67045ab32bc2 for new existing-consumer Template Update requests; the release manifest binds functional source commit e137d7e8a411b4c0768ee9c2f780803548e28d20 and Gateway child v0.4.0 at 1adf15e1a814099b07c9430b4a83ce0162de8e26. Older immutable revisions are compatibility-only and require the exact existing PR binding for Preview or exact prior Preview bindings for Apply.",
+                    "default": "876d8c1164c120be2a3c0fba8c6c67045ab32bc2"
                   },
                   "destination_base_sha": {
                     "type": "string",
