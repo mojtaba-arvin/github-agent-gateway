@@ -405,7 +405,8 @@ def owner_portfolio_repository_ids(destination_root: Path) -> set[int]:
 
 def allowlisted_repository_ids(collector_root: Path, destination_root: Path | None = None) -> set[int]:
     """Union explicit project mappings with policy-authorized provisional owner sources."""
-    mapping_path = collector_root / "data" / "projects" / "collector-map.json"
+    mapping_root = destination_root if destination_root is not None else collector_root
+    mapping_path = mapping_root / "data" / "projects" / "collector-map.json"
     try:
         mapping = json.loads(mapping_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
