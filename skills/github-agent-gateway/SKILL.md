@@ -419,6 +419,10 @@ Require all of the following before recording success:
 
 Record `APPLIED_VERIFIED` only after both terminal result and independent read-back pass. Queue admission, preview success, workflow dispatch, or a result from a different target is not success. Missing `administration:write`, incompatible Skill pin, unknown installation identity, or mismatched read-back must fail closed.
 
+Missing `administration:write`, an incompatible Skill pin, unknown installation identity, or unavailable/mismatched read-back must remain `FORBIDDEN`/`BLOCKED`/`UNKNOWN` as appropriate; stop without a direct API, PAT, local CLI, or protection-bypass fallback.
+
+After repository-level merge settings are verified, each PR still requires its own separate per-PR Auto-merge action, supported merge method, exact-head checks, reviews, and all repository protections.
+
 ## Guarded repository default-branch update (GH-026)
 
 Use `rest.repository.default_branch.update` only for an explicitly authorized default-branch migration after the target history and required governance checks are ready.
