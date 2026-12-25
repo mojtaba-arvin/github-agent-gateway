@@ -320,6 +320,16 @@ def parse_request_body(body: str) -> dict:
 
 
 def claim_failure_outputs(error_code: str) -> dict[str, str]:
+    if error_code == "RELEASE_RETRY_PREDECESSOR_NOT_AUTHORIZED":
+        return {
+            "error_category": "EXECUTOR_REJECTED",
+            "error_summary": "The closed predecessor has no trusted safe-to-retry release receipt; no target mutation was attempted.",
+        }
+    if error_code in {"RELEASE_RETRY_IDEMPOTENCY_CLAIM_MISSING", "RELEASE_RETRY_IDEMPOTENCY_CLAIM_MISMATCH"}:
+        return {
+            "error_category": "DUPLICATE_IDEMPOTENCY_KEY",
+            "error_summary": "The predecessor's existing semantic idempotency tombstone could not be verified; no target mutation was attempted.",
+        }
     if error_code == "DUPLICATE_IDEMPOTENCY_KEY":
         return {
             "error_category": "DUPLICATE_IDEMPOTENCY_KEY",
@@ -343,6 +353,10 @@ def write_outputs(result: dict) -> None:
             output.write("claim_status=acquired\n")
             output.write(f"request_claim_ref={result['request_claim']['ref']}\n")
             output.write(f"idempotency_claim_ref={result.get('idempotency_claim', {}).get('ref', '')}\n")
+            output.write(f"idempotency_claim_reused={str(bool(result.get('idempotency_claim', {}).get('reused_existing_tombstone'))).lower()}\n")
+            output.write(f"retry_predecessor_verified={str(bool(result.get('retry_predecessor_verified'))).lower()}\n")
+            output.write(f"retry_predecessor_issue_number={result.get('retry_predecessor_issue_number', '')}\n")
+            output.write(f"retry_failed_run_id={result.get('retry_failed_run_id', '')}\n")
             summary = mutation_evidence_summary(MUTATION_EVIDENCE)
             output.write(f"mutation_count={summary['mutation_count']}\n")
             output.write(f"mutation_evidence_sha256={summary['mutation_evidence_sha256']}\n")
@@ -354,7 +368,8 @@ def write_outputs(result: dict) -> None:
             f"- Request claim: acquired ({result['request_claim']['ref']})",
         ]
         if result.get("idempotency_claim"):
-            lines.append(f"- Idempotency claim: acquired ({result['idempotency_claim']['ref']})")
+            claim_state = "reused existing tombstone" if result["idempotency_claim"].get("reused_existing_tombstone") else "acquired"
+            lines.append(f"- Idempotency claim: {claim_state} ({result['idempotency_claim']['ref']})")
         else:
             lines.append("- Idempotency claim: not applicable")
         lines.append("- Claims are durable tombstones; no automatic release or retry is performed.")
