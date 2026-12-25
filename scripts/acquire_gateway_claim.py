@@ -154,6 +154,20 @@ def resolve_existing_claim(api, tag_name: str, expected_metadata: dict[str, str]
 
 
 
+def _parse_gateway_result_comment(comment: dict) -> dict | None:
+    body = comment.get("body") if isinstance(comment, dict) else None
+    if not isinstance(body, str) or not body.startswith("gateway-result:v1\\n"):
+        return None
+    match = re.search(r"JSON result:\\s*```json\\s*(\\{.*?\\})\\s*```", body, re.DOTALL)
+    if match is None:
+        return None
+    try:
+        value = json.loads(match.group(1))
+    except json.JSONDecodeError:
+        return None
+    return value if isinstance(value, dict) else None
+
+
 def _parse_gateway_comment(comment: dict, marker: str) -> dict | None:
     body = comment.get("body") if isinstance(comment, dict) else None
     if not isinstance(body, str) or not body.startswith(marker + "\\n"):
@@ -205,7 +219,7 @@ def load_bootstrap_apply_retry_predecessor(
         result_documents = []
         reconciliation_documents = []
         for comment in comments:
-            result = _parse_gateway_comment(comment, "gateway-result:v1")
+            result = _parse_gateway_result_comment(comment)
             if result is not None:
                 result_documents.append(result)
             reconciliation = _parse_gateway_comment(comment, "gateway-reconciliation:v1")
