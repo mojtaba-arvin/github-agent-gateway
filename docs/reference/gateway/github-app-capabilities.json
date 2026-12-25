@@ -2550,7 +2550,11 @@
           "release_commit": "052716a23467266e4e081dc3482a72f58100dde3",
           "functional_source_commit": "1163a460bc52bfd97d8ee9ee6656fd1745c529f1",
           "descriptor_sha256": "7a5f367a2bba802b4d6557d9ce8a085d40bbb5139e70f99becf1aee6c34f6645",
-          "release_manifest_sha256": "ff106180bce43f48b8133607bdb7c2909a042bb61f0af99243465ec2d982a5d8"
+          "release_manifest_sha256": "ff106180bce43f48b8133607bdb7c2909a042bb61f0af99243465ec2d982a5d8",
+          "gateway_child": {
+            "gateway_version": "0.4.0",
+            "gateway_ref": "1adf15e1a814099b07c9430b4a83ce0162de8e26"
+          }
         },
         "repository_admin_record": {
           "required": [
