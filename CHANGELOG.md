@@ -18,6 +18,7 @@ The format follows the categories in the [Gateway product release policy](docs/p
 ### Fixed
 - Advance GH-021 initial-adoption Preview/Apply to the verified Bootstrap 1.0.8 immutable release commit after the v0.2.19 source exposed a three-value Gateway contract unpacking regression. Preserve v0.2.19 and older revisions only for already-bound Apply requests.
 - Advance existing-adopter Template Update to immutable Bootstrap v1.0.8 release commit `ff348abf385b83321c51c683806499839613e701`; retain Bootstrap v1.0.6 and older source revisions only for exact compatibility-bound work.
+- Initialize all enrolled-consumer and legacy-rollout outcome counters before processing; prevent a missing self-adoption/legacy lifecycle counter from aborting a verified read-only Preview or Apply run.
 
 ## [0.3.12] - 2026-12-24
 
