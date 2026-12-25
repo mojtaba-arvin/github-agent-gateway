@@ -60,6 +60,16 @@ class OpenStrategistDiscoveryWorkflowTests(unittest.TestCase):
         self.assertIn("source/*/api-usage.json", workflow)
         self.assertIn("retention-days: 7", workflow)
 
+    def test_ingestion_serializes_batches_to_respect_hourly_api_budget(self):
+        workflow = INGESTION_WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("permissions:\\n  actions: read\\n  contents: read", workflow)
+        self.assertIn("Enforce the owner-portfolio hourly API budget", workflow)
+        self.assertIn("actions/workflows/openstrategist-evidence-ingestion.yml/runs?per_page=50&event=workflow_dispatch", workflow)
+        self.assertIn("time.sleep(delay)", workflow)
+        self.assertIn("timeout-minutes: 90", workflow)
+        self.assertIn("group: openstrategist-evidence-ingestion", workflow)
+        self.assertIn("cancel-in-progress: false", workflow)
+
     def test_ingest_script_requires_owner_policy_allowlist_ids(self):
         script = (ROOT / "scripts/openstrategist_ingest.py").read_text(encoding="utf-8")
         self.assertIn("allowlisted_repository_ids", script)
