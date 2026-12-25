@@ -2083,8 +2083,7 @@ def _release_workflow_artifact_inventory(
             event = candidate.get("event")
             if event == "workflow_dispatch":
                 correlation = candidate.get("display_title") or candidate.get("name") or ""
-                if (isinstance(correlation, str) and request.request_id in correlation
-                        and tag_name in correlation):
+                if isinstance(correlation, str) and request.request_id in correlation:
                     exact_dispatches.append(candidate)
                 else:
                     other_dispatches.append(candidate)
@@ -2196,7 +2195,6 @@ def _release_workflow_artifact_inventory(
             and candidate.get("html_url") == expected_html_url
             and isinstance(correlation, str)
             and request.request_id in correlation
-            and tag_name in correlation
         )
 
     if selected_run is None:
@@ -2327,8 +2325,7 @@ def _release_workflow_artifact_inventory(
         raise TaskError("release workflow run failed exact tag, source, workflow, event, or completion read-back")
     if run.get("event") == "workflow_dispatch":
         correlation = run.get("display_title") or run.get("name") or ""
-        if (not isinstance(correlation, str) or request.request_id not in correlation
-                or tag_name not in correlation):
+        if not isinstance(correlation, str) or request.request_id not in correlation:
             raise TaskError("completed release workflow run lacks exact Gateway request correlation")
     artifacts = client.paginate(f"{repo}/actions/runs/{run_id}/artifacts")
     matches = [item for item in artifacts if item.get("name") == artifact_name]
