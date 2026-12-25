@@ -1211,6 +1211,7 @@ class P0WorkflowExecutionTests(unittest.TestCase):
 
         self.assertEqual(result["status"], "dispatched")
         self.assertEqual(result["data"]["run_id"], 123)
+        self.assertEqual(result["data"]["readback_attempts"], 5)
         self.assertEqual(client.run_id_reads, 5)
         self.assertEqual(sleep.call_count, 4)
 
@@ -1236,6 +1237,7 @@ class P0WorkflowExecutionTests(unittest.TestCase):
         self.assertEqual(result["data"]["run_id"], 123)
         self.assertEqual(result["data"]["run_url"], "https://github.com/example-org/example-repo/actions/runs/123")
         self.assertEqual(result["data"]["readback_attempts"], 5)
+        self.assertEqual(result["data"]["readback_http_status"], 404)
         self.assertFalse(result["data"]["retry_authorized"])
         self.assertEqual(client.run_id_reads, 5)
         self.assertEqual(sleep.call_count, 4)
@@ -1262,6 +1264,7 @@ class P0WorkflowExecutionTests(unittest.TestCase):
 
         self.assertEqual(result["status"], "result_unconfirmed")
         self.assertEqual(result["data"]["readback_attempts"], 1)
+        self.assertEqual(result["data"]["readback_http_status"], 403)
         self.assertFalse(result["data"]["retry_authorized"])
         self.assertEqual(client.run_id_reads, 1)
         self.assertEqual(sleep.call_count, 0)
