@@ -1805,7 +1805,7 @@ class SerializedInboxSelfDispatchTests(unittest.TestCase):
         self.assertIn("orphan_reconcile", workflow)
         self.assertIn("orphan_grace_minutes", workflow)
         preview = (root / ".github/workflows/gateway-inbox-preview.yml").read_text(encoding="utf-8")
-        self.assertIn("issue-${{ github.event.issue.number }}", preview)
+        self.assertIn("issue-${{ inputs.issue_number || github.event.issue.number }}", preview)
         source = (root / "scripts/process_gateway_queue.py").read_text(encoding="utf-8")
         self.assertIn("queue_continuation_decision", workflow)
         self.assertIn("steps.wakeup.outputs.dispatch == 'true'", workflow)
