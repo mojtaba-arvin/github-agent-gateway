@@ -187,7 +187,7 @@ jobs:
           fi
           python3 -m scripts.evidence_contract "${bundles[@]}"
           python3 -m scripts.audit_evidence_bundle "${bundles[@]}"
-          python scripts/persist_evidence_bundles.py \
+          python -m scripts.persist_evidence_bundles \
             --input-dir "$FLAT_BUNDLE_DIR" \
             --output-root data/ingestion/github \
             > "$RUNNER_TEMP/persisted-bundles.json"
@@ -229,7 +229,7 @@ jobs:
           SOURCE_ARTIFACT_ATTEMPT: ${{ inputs.source_artifact_attempt }}
         run: |
           set -euo pipefail
-          branch="feat/issue-312-source-bundles-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          branch="feat/issue-312-recovery-${GITHUB_RUN_ID}"
           git config user.name "mojtaba-repository-automation[bot]"
           git config user.email "6056661+mojtaba-repository-automation[bot]@users.noreply.github.com"
           git checkout -b "$branch"
