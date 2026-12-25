@@ -8,6 +8,7 @@ from pathlib import Path
 import urllib.error
 from unittest.mock import patch
 
+from gateway.operation_recovery import RecoveryJournalError
 from scripts.recover_operation_artifact import download_mutation_journal, semantic_readback_matches
 
 
@@ -70,7 +71,7 @@ class MutationArtifactDownloadTests(unittest.TestCase):
             Path(command[command.index("--dir") + 1]).mkdir(parents=True, exist_ok=True)
 
         with patch("scripts.recover_operation_artifact.subprocess.run", side_effect=fake_run):
-            with self.assertRaises(Exception):
+            with self.assertRaises(RecoveryJournalError):
                 download_mutation_journal(
                     51736091401,
                     "mojtaba-arvin/github-agent-gateway",
