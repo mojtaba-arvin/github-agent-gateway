@@ -51,6 +51,22 @@ class DuplicateValidationMetricsTests(unittest.TestCase):
         self.assertNotIn("issues?state=all",step)
         self.assertIn("group: gateway-inbox-admission",workflow)
 
+    def test_workflow_dispatch_duplicate_search_uses_exact_admission_marker(self):
+        root = Path(__file__).resolve().parents[1]
+        for relative in (
+            ".github/workflows/gateway-inbox-preview.yml",
+            ".github/workflows/gateway-inbox-apply.yml",
+        ):
+            workflow = (root / relative).read_text(encoding="utf-8")
+            self.assertIn(
+                'IDEMPOTENCY_QUERY="repo:${GITHUB_REPOSITORY} is:issue in:comments \\"${IDEMPOTENCY_KEY}\\"',
+                workflow,
+            )
+            self.assertNotIn(
+                'IDEMPOTENCY_QUERY="repo:${GITHUB_REPOSITORY} is:issue in:body \\"${TARGET_REPOSITORY}\\" \\"${WORKFLOW}\\" \\"${TARGET_REF}\\""',
+                workflow,
+            )
+
     def test_duplicate_validator_exports_graphql_cost_and_summary_metrics(self):
         root=Path(__file__).resolve().parents[1]
         helper=(root/"scripts/check_duplicate_request.py").read_text(encoding="utf-8")
@@ -97,7 +113,7 @@ class DuplicateValidationMetricsTests(unittest.TestCase):
             self.assertIn("comments(last:50)", step)
 
 
-    def test_workflow_dispatch_idempotency_search_scans_bounded_gateway_request_inventory(self):
+    def test_workflow_dispatch_idempotency_search_uses_exact_admission_marker(self):
         root=Path(__file__).resolve().parents[1]
         for path, start_marker, end_marker in (
             (".github/workflows/gateway-inbox-apply.yml", "Reject duplicate request IDs and completed replays", "Mint a Gateway-repository App token"),
@@ -109,7 +125,7 @@ class DuplicateValidationMetricsTests(unittest.TestCase):
             step=workflow[start:end]
             self.assertIn('"workflow.dispatch"', step)
             self.assertIn('elif [[ "$OPERATION" == "workflow.dispatch" ]]; then', step)
-            self.assertIn(r'IDEMPOTENCY_QUERY="repo:${GITHUB_REPOSITORY} is:issue in:body \"${TARGET_REPOSITORY}\" \"${WORKFLOW}\" \"${TARGET_REF}\"', step)
+            self.assertIn(r'IDEMPOTENCY_QUERY="repo:${GITHUB_REPOSITORY} is:issue in:comments \"${IDEMPOTENCY_KEY}\"', step)
 
     def test_preview_and_queue_admission_have_bounded_concurrency(self):
         root=Path(__file__).resolve().parents[1]
