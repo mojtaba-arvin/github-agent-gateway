@@ -27,6 +27,15 @@ class BootstrapRolloutWorkflowDispatchContractTests(unittest.TestCase):
                 self.assertIn("        type: string", workflow)
             self.assertIn('cron: "*/15 * * * *"', workflow)
 
+    def test_consumer_rollout_has_no_schedule_and_requires_explicit_scope(self):
+        workflow = (ROOT / ".github/workflows/bootstrap-consumer-rollout.yml").read_text(encoding="utf-8")
+        self.assertNotIn("schedule:", workflow)
+        self.assertIn("workflow_dispatch:", workflow)
+        self.assertIn("scope_expanded:", workflow)
+        self.assertIn("if: inputs.scope_expanded == true", workflow)
+        self.assertIn("mode:", workflow)
+        self.assertIn("apply_scope_confirmed:", workflow)
+
     def test_discovery_and_classification_remain_read_only(self):
         for relative in WORKFLOWS:
             workflow = (ROOT / relative).read_text(encoding="utf-8")
