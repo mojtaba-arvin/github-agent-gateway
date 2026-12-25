@@ -17,7 +17,9 @@ The format follows the categories in the [Gateway product release policy](docs/p
 - Treat queued-run inventory as an explicit available/unavailable state and fail closed on incomplete or permission-denied inventory instead of treating it as an empty queue.
 
 ### Fixed
-- Align GH-021 initial adoption, Template Update, and self-adoption with the verified Bootstrap v1.0.13 source while keeping the immutable self-adoption engine pin separate and preserving historical Apply compatibility.
+- Keep GH-021 initial adoption (destinations without a schema-v2 manifest) on immutable Bootstrap v1.0.12 release commit `052716a23467266e4e081dc3482a72f58100dde3`.
+- Keep GH-021 existing-adopter Template Update (schema-v2 manifests) on immutable Bootstrap v1.0.13 release commit `876d8c1164c120be2a3c0fba8c6c67045ab32bc2`, whose release manifest pins functional source `e137d7e8a411b4c0768ee9c2f780803548e28d20` and Gateway child `0.4.0` at `1adf15e1a814099b07c9430b4a83ce0162de8e26`; v1.0.12 is compatibility-only for already-bound Template Update work.
+- Keep GH-021 self-adoption on the independently verified v1.0.13 source while retaining its separate immutable self-adoption engine pin and historical Apply compatibility.
 - Preserve safe Template Update Preview error codes and aggregate validated conflict reason counts without exposing repository identities, paths, or raw conflict payloads.
 - Verify workflow dispatch and release outcomes against stable, complete run inventories and exact tag, workflow, request, branch, and source-SHA evidence.
 - Recover closed unconfirmed request receipts and publish their verified results without replaying potentially completed target mutations.
