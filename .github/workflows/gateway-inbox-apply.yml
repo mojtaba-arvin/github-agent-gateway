@@ -611,7 +611,10 @@ jobs:
 
       - name: Derive the exact initialization PR binding for branch Ruleset verification
         id: initialization-pr
-        if: success() && steps.execute.outcome == 'success'
+        if: >-
+          success() && steps.execute.outcome == 'success' &&
+          (steps.validate-request.outputs.operation == 'bootstrap.adoption' ||
+           steps.validate-request.outputs.operation == 'bootstrap.self_adoption')
         env:
           REQUEST_FILE: gateway-request.txt
           RESULT_FILE: gateway-result.json
