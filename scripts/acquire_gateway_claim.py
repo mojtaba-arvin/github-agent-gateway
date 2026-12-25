@@ -22,7 +22,8 @@ ROOT = next(
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from gateway.api_contract import release_workflow_idempotency_key, request_digest
+from gateway.api_contract import release_workflow_idempotency_key
+from gateway.release_retry import ReleaseRetryValidationError, verify_release_retry_predecessor
 from gateway.mutation_lifecycle import (
     begin_mutation, finish_mutation, mutation_evidence_scope,
     mutation_evidence_summary, record_readback,
@@ -126,25 +127,7 @@ def api_request(token: str, repository: str, method: str, path: str, payload: di
             raise GitHubAPIError(None) from error
 
 
-def same_authorized_release_retry(
-    existing: dict, expected: dict[str, str], authorized_retry: dict[str, str] | None
-) -> bool:
-    if not authorized_retry:
-        return False
-    return (
-        existing.get("kind") == "idempotency"
-        and existing.get("key_sha256") == expected.get("key_sha256")
-        and existing.get("issue_number") == authorized_retry.get("issue_number")
-        and existing.get("request_digest") == authorized_retry.get("request_digest")
-        and existing.get("target_repository") == expected.get("target_repository")
-        and existing.get("operation") == "rest.releases.publish_from_workflow"
-    )
-
-
-def resolve_existing_claim(
-    api, tag_name: str, expected_metadata: dict[str, str],
-    authorized_retry: dict[str, str] | None = None,
-) -> dict:
+def resolve_existing_claim(api, tag_name: str, expected_metadata: dict[str, str]) -> dict:
     try:
         _, ref_data = api('GET', f'/git/ref/tags/{tag_name}')
     except GitHubAPIError as error:
@@ -166,15 +149,52 @@ def resolve_existing_claim(
             'commit_sha': commit_sha,
             'recovered_after_ambiguous_create': True,
         }
-    if same_authorized_release_retry(existing, expected_metadata, authorized_retry):
-        return {
-            'ref': f'refs/tags/{tag_name}',
-            'commit_sha': commit_sha,
-            'recovered_after_ambiguous_create': False,
-            'reused_authorized_retry': True,
-            'predecessor_issue_number': authorized_retry.get("issue_number"),
-        }
     raise ClaimError('CLAIM_ALREADY_HELD')
+
+
+
+def load_release_retry_predecessor(api, issue_number: int, target_repository: str, idempotency_key: str) -> dict:
+    if type(issue_number) is not int or issue_number <= 0:
+        raise ClaimError("RELEASE_RETRY_PREDECESSOR_NOT_AUTHORIZED")
+    try:
+        _, issue = api("GET", f"/issues/{issue_number}")
+        _, comments = api("GET", f"/issues/{issue_number}/comments?per_page=100")
+        if not isinstance(comments, list) or len(comments) >= 100:
+            raise ClaimError("RELEASE_RETRY_PREDECESSOR_NOT_AUTHORIZED")
+        return verify_release_retry_predecessor(
+            issue,
+            comments,
+            expected_issue_number=issue_number,
+            expected_repository=target_repository,
+            expected_idempotency_key=idempotency_key,
+        )
+    except (GitHubAPIError, ReleaseRetryValidationError, KeyError, TypeError, ValueError) as error:
+        raise ClaimError("RELEASE_RETRY_PREDECESSOR_NOT_AUTHORIZED") from error
+
+
+def reuse_idempotency_claim(api, *, key: str, target_repository: str, operation: str, predecessor: dict) -> dict:
+    expected_metadata = {
+        "kind": "idempotency",
+        "key_sha256": sha256_text(key),
+        "issue_number": str(predecessor["issue_number"]),
+        "request_id_sha256": sha256_text(str(predecessor["request_id"])),
+        "target_repository": target_repository,
+        "operation": operation,
+        "request_digest": str(predecessor["request_digest"]),
+    }
+    try:
+        existing = resolve_existing_claim(api, claim_tag_name("idempotency", key), expected_metadata)
+    except ClaimError as error:
+        if str(error) == "CLAIM_REF_NOT_FOUND":
+            raise ClaimError("RELEASE_RETRY_IDEMPOTENCY_CLAIM_MISSING") from error
+        if str(error) == "CLAIM_ALREADY_HELD":
+            raise ClaimError("RELEASE_RETRY_IDEMPOTENCY_CLAIM_MISMATCH") from error
+        raise
+    existing["recovered_after_ambiguous_create"] = False
+    existing["reused_existing_tombstone"] = True
+    existing["predecessor_issue_number"] = str(predecessor["issue_number"])
+    existing["verified"] = True
+    return existing
 
 
 def acquire_claim(api, *, kind: str, key: str, metadata: dict[str, str], main_sha: str, tree_sha: str) -> dict:
@@ -299,111 +319,21 @@ def parse_request_body(body: str) -> dict:
     return request
 
 
-def _parse_prefixed_marker(body: str, marker: str) -> dict | None:
-    if not body.startswith(marker + "\n"):
-        return None
-    try:
-        payload = json.loads(body.split("\n", 1)[1])
-    except (IndexError, json.JSONDecodeError):
-        return None
-    return payload if isinstance(payload, dict) else None
-
-
-def verify_release_retry_predecessor(
-    api, predecessor_issue_number: int, target_repository: str,
-    current_params: dict, current_idempotency_key: str,
-) -> dict[str, str]:
-    """Require a closed, bot-reconciled predecessor with the same exact release identity."""
-    if type(predecessor_issue_number) is not int or predecessor_issue_number <= 0:
-        raise ClaimError("RELEASE_RETRY_PREDECESSOR_NOT_AUTHORIZED")
-    try:
-        issue_status, predecessor = api("GET", f"/issues/{predecessor_issue_number}")
-        comments_status, comments = api("GET", f"/issues/{predecessor_issue_number}/comments?per_page=100")
-    except GitHubAPIError as error:
-        raise ClaimError("RELEASE_RETRY_PREDECESSOR_NOT_AUTHORIZED") from error
-    if (
-        issue_status != 200 or not isinstance(predecessor, dict)
-        or predecessor.get("state") != "closed"
-        or comments_status != 200 or not isinstance(comments, list) or len(comments) >= 100
-    ):
-        raise ClaimError("RELEASE_RETRY_PREDECESSOR_NOT_AUTHORIZED")
-    predecessor_body = predecessor.get("body")
-    if not isinstance(predecessor_body, str):
-        raise ClaimError("RELEASE_RETRY_PREDECESSOR_NOT_AUTHORIZED")
-    original = parse_request_body(predecessor_body)
-    original_params = original.get("params") or {}
-    original_target = (original.get("target") or {}).get("repository")
-    original_key = release_workflow_idempotency_key(original_target, original_params)
-    if (
-        original.get("operation") != "rest.releases.publish_from_workflow"
-        or original_target != target_repository
-        or original_key != current_idempotency_key
-        or original_params.get("retry_of_issue_number") is not None
-    ):
-        raise ClaimError("RELEASE_RETRY_PREDECESSOR_NOT_AUTHORIZED")
-    semantic_defaults = {
-        "tag_name": None, "target_sha": None, "tag_message": None, "body": None,
-        "workflow_path": None, "artifact_name": None, "tag_input": "tag",
-        "version_file": "VERSION", "changelog_file": "CHANGELOG.md", "tag_prefix": "v",
-        "tag_suffix": "",
-    }
-    for field, default in semantic_defaults.items():
-        if original_params.get(field, default) != current_params.get(field, default):
-            raise ClaimError("RELEASE_RETRY_PREDECESSOR_NOT_AUTHORIZED")
-    original_digest = request_digest(predecessor_body)
-    reconciliation = None
-    for comment in comments:
-        author = (comment.get("user") or {}).get("login")
-        body = comment.get("body")
-        if author not in {"github-actions[bot]", "mojtaba-repository-automation[bot]"} or not isinstance(body, str):
-            continue
-        marker = _parse_prefixed_marker(body, "gateway-reconciliation:v1")
-        if marker and marker.get("request_id") == original.get("request_id"):
-            reconciliation = marker
-    if not isinstance(reconciliation, dict):
-        raise ClaimError("RELEASE_RETRY_PREDECESSOR_NOT_AUTHORIZED")
-    evidence = reconciliation.get("evidence") if isinstance(reconciliation.get("evidence"), dict) else {}
-    resolution = reconciliation.get("resolution")
-    conclusion = evidence.get("workflow_run_conclusion")
-    artifact_count = evidence.get("artifact_count")
-    artifact_safe = (
-        resolution == "release_retry_safe" and conclusion in {"failure", "cancelled", "timed_out"}
-        and artifact_count == 0
-    ) or (
-        resolution == "release_artifact_available" and conclusion == "success"
-        and artifact_count == 1 and evidence.get("artifact_name") == current_params.get("artifact_name")
-        and evidence.get("artifact_expired") is False
-    )
-    if (
-        reconciliation.get("issue_number") != predecessor_issue_number
-        or reconciliation.get("request_digest") != original_digest
-        or reconciliation.get("repository") != target_repository
-        or reconciliation.get("operation") != "rest.releases.publish_from_workflow"
-        or reconciliation.get("retry_authorized") is not False
-        or not artifact_safe
-        or evidence.get("tag_name") != current_params.get("tag_name")
-        or evidence.get("target_sha") != current_params.get("target_sha")
-        or evidence.get("workflow_path") != current_params.get("workflow_path")
-        or type(evidence.get("workflow_run_id")) is not int
-        or evidence.get("release_count") != 0
-        or evidence.get("release_state") != "absent"
-        or not isinstance(evidence.get("tag_object_sha"), str)
-        or not re.fullmatch(r"[0-9a-f]{40}", evidence.get("tag_object_sha", ""))
-    ):
-        raise ClaimError("RELEASE_RETRY_PREDECESSOR_NOT_AUTHORIZED")
-    return {"issue_number": str(predecessor_issue_number), "request_digest": original_digest}
-
-
 def claim_failure_outputs(error_code: str) -> dict[str, str]:
     if error_code == "RELEASE_RETRY_PREDECESSOR_NOT_AUTHORIZED":
         return {
-            "error_category": "RELEASE_RETRY_NOT_AUTHORIZED",
-            "error_summary": "Release retry was withheld because its closed predecessor does not prove the exact same tag, source, failed workflow, no artifact, and no release/draft state.",
+            "error_category": "EXECUTOR_REJECTED",
+            "error_summary": "The closed predecessor has no trusted safe-to-retry release receipt; no target mutation was attempted.",
+        }
+    if error_code in {"RELEASE_RETRY_IDEMPOTENCY_CLAIM_MISSING", "RELEASE_RETRY_IDEMPOTENCY_CLAIM_MISMATCH"}:
+        return {
+            "error_category": "DUPLICATE_IDEMPOTENCY_KEY",
+            "error_summary": "The predecessor's existing semantic idempotency tombstone could not be verified; no target mutation was attempted.",
         }
     if error_code == "DUPLICATE_IDEMPOTENCY_KEY":
         return {
             "error_category": "DUPLICATE_IDEMPOTENCY_KEY",
-            "error_summary": "An identical workflow.dispatch semantic claim already exists; no second target dispatch was attempted.",
+            "error_summary": "An identical semantic claim already exists; no second target operation was attempted.",
         }
     if error_code == "CLAIM_ALREADY_HELD":
         return {
@@ -423,6 +353,10 @@ def write_outputs(result: dict) -> None:
             output.write("claim_status=acquired\n")
             output.write(f"request_claim_ref={result['request_claim']['ref']}\n")
             output.write(f"idempotency_claim_ref={result.get('idempotency_claim', {}).get('ref', '')}\n")
+            output.write(f"idempotency_claim_reused={str(bool(result.get('idempotency_claim', {}).get('reused_existing_tombstone'))).lower()}\n")
+            output.write(f"retry_predecessor_verified={str(bool(result.get('retry_predecessor_verified'))).lower()}\n")
+            output.write(f"retry_predecessor_issue_number={result.get('retry_predecessor_issue_number', '')}\n")
+            output.write(f"retry_failed_run_id={result.get('retry_failed_run_id', '')}\n")
             summary = mutation_evidence_summary(MUTATION_EVIDENCE)
             output.write(f"mutation_count={summary['mutation_count']}\n")
             output.write(f"mutation_evidence_sha256={summary['mutation_evidence_sha256']}\n")
@@ -434,15 +368,11 @@ def write_outputs(result: dict) -> None:
             f"- Request claim: acquired ({result['request_claim']['ref']})",
         ]
         if result.get("idempotency_claim"):
-            if result["idempotency_claim"].get("reused_authorized_retry"):
-                lines.append(
-                    f"- Idempotency claim: reused from verified predecessor issue #{result['idempotency_claim'].get('predecessor_issue_number')} ({result['idempotency_claim']['ref']})"
-                )
-            else:
-                lines.append(f"- Idempotency claim: acquired ({result['idempotency_claim']['ref']})")
+            claim_state = "reused existing tombstone" if result["idempotency_claim"].get("reused_existing_tombstone") else "acquired"
+            lines.append(f"- Idempotency claim: {claim_state} ({result['idempotency_claim']['ref']})")
         else:
             lines.append("- Idempotency claim: not applicable")
-        lines.append("- Claims are durable tombstones; no automatic release or retry is performed.")
+        lines.append("- Claims are durable tombstones; an authorized same-key release retry reuses the predecessor tombstone without replacing or releasing it.")
         with open(summary_path, "a", encoding="utf-8") as summary:
             summary.write("\n".join(lines) + "\n")
 
@@ -500,13 +430,14 @@ def main() -> int:
             "lifecycle_state": "prepared",
         }
         api = lambda method, path, payload=None: api_request(token, gateway_repository, method, path, payload)
-        retry_of_issue_number = params.get("retry_of_issue_number")
-        authorized_retry = None
-        if retry_of_issue_number is not None:
-            if operation != "rest.releases.publish_from_workflow" or type(retry_of_issue_number) is not int:
+
+        retry_predecessor = None
+        retry_issue_number = params.get("retry_of_issue_number")
+        if retry_issue_number is not None:
+            if operation != "rest.releases.publish_from_workflow" or type(retry_issue_number) is not int or retry_issue_number == int(issue_number):
                 raise ClaimError("RELEASE_RETRY_PREDECESSOR_NOT_AUTHORIZED")
-            authorized_retry = verify_release_retry_predecessor(
-                api, retry_of_issue_number, target_repository, params, idempotency_key
+            retry_predecessor = load_release_retry_predecessor(
+                api, retry_issue_number, target_repository, idempotency_key
             )
 
         _, repository_data = api("GET", "")
@@ -533,14 +464,11 @@ def main() -> int:
             if operation == "workflow.dispatch":
                 claim_key = workflow_dispatch_idempotency_key(request)
             try:
-                if authorized_retry is not None:
-                    result["idempotency_claim"] = resolve_existing_claim(
-                        api, claim_tag_name("idempotency", claim_key),
-                        {**metadata, "kind": "idempotency", "key_sha256": sha256_text(claim_key)},
-                        authorized_retry=authorized_retry,
+                if retry_predecessor is not None:
+                    result["idempotency_claim"] = reuse_idempotency_claim(
+                        api, key=claim_key, target_repository=target_repository,
+                        operation=operation, predecessor=retry_predecessor,
                     )
-                    if not result["idempotency_claim"].get("reused_authorized_retry"):
-                        raise ClaimError("RELEASE_RETRY_PREDECESSOR_NOT_AUTHORIZED")
                 else:
                     result["idempotency_claim"] = acquire_claim(
                         api, kind="idempotency", key=claim_key, metadata=metadata, main_sha=main_sha, tree_sha=tree_sha
@@ -557,6 +485,9 @@ def main() -> int:
             "issue_number": issue_number,
             "run_id": run_id,
             "run_attempt": run_attempt,
+            "retry_predecessor_verified": retry_predecessor is not None,
+            "retry_predecessor_issue_number": retry_predecessor.get("issue_number", "") if retry_predecessor else "",
+            "retry_failed_run_id": retry_predecessor.get("failed_run_id", "") if retry_predecessor else "",
             **mutation_evidence_summary(MUTATION_EVIDENCE),
         })
         write_outputs(result)

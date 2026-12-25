@@ -360,7 +360,7 @@ class DuplicateRequestValidationTests(unittest.TestCase):
                     "body": old_result,
                     "author": {"login": "mojtaba-repository-automation[bot]"},
                 }],
-                "pageInfo": {"hasPreviousPage": False},
+                "pageInfo": {"hasPreviousPage": False, "hasNextPage": False},
             },
         }
         new_body = "gateway-request:v1\n" + json.dumps({
@@ -379,6 +379,99 @@ class DuplicateRequestValidationTests(unittest.TestCase):
             idempotency_key=key, operation="rest.releases.publish_from_workflow",
             target_repository="mojtaba-arvin/android-sim-call-recorder",
             request_digest=request_digest(new_body), retry_of_issue_number=14368,
+        )
+        self.assertEqual(result["idempotency_matches"], 1)
+
+    def test_allows_exact_release_retry_with_safe_reconciliation_receipt(self):
+        from gateway.api_contract import request_digest, release_workflow_idempotency_key
+
+        params = {
+            "tag_name": "v1.0.9",
+            "target_sha": "4f3b7fad6e5a3d1ce0d53601d7e7d2ce0ef3b059",
+            "tag_message": "Bootstrap v1.0.9 release",
+            "body": "## [1.0.9] - 2026-12-25",
+            "workflow_path": ".github/workflows/release-distribution.yml",
+            "artifact_name": "bootstrap-1.0.9-distribution",
+            "tag_input": "source_tag",
+            "version_file": "VERSION",
+            "changelog_file": "CHANGELOG.md",
+            "tag_prefix": "v",
+            "poll_timeout_seconds": 900,
+        }
+        repository = "mojtaba-arvin/github-repository-bootstrap"
+        key = release_workflow_idempotency_key(repository, params)
+        old_body = "gateway-request:v1\n" + json.dumps({
+            "schema_version": 1, "request_id": "bootstrap-release-original",
+            "operation": "rest.releases.publish_from_workflow",
+            "target": {"repository": repository}, "params": params,
+        })
+        digest = request_digest(old_body)
+        receipt = {
+            "schema_version": 1,
+            "issue_number": 15167,
+            "request_id": "bootstrap-release-original",
+            "request_digest": digest,
+            "repository": repository,
+            "operation": "rest.releases.publish_from_workflow",
+            "diagnosis_status": "resolved",
+            "reason_code": "RELEASE_WORKFLOW_SAFE_TO_RETRY",
+            "resolution": "safe_to_retry",
+            "retry_authorized": True,
+            "close_reason": "not_planned",
+            "evidence_complete": True,
+            "missing_evidence": [],
+            "reconciliation_key": "safe-release-retry",
+            "evidence": {
+                "idempotency_key": key,
+                "tag_name": "v1.0.9",
+                "target_sha": params["target_sha"],
+                "workflow_path": params["workflow_path"],
+                "tag_message_matches": True,
+                "tag_target_sha": params["target_sha"],
+                "tag_ref_sha": "96df3df032eddec077d467b4d20da6fdbce95c67",
+                "workflow_matches": True,
+                "workflow_id": 455985559,
+                "run_count": 1,
+                "failed_run_id": 51736176345,
+                "failed_run_event": "push",
+                "failed_run_status": "completed",
+                "failed_run_conclusion": "failure",
+                "failed_run_ref": "refs/tags/v1.0.9",
+                "failed_run_head_sha": params["target_sha"],
+                "artifact_count": 0,
+                "release_count": 0,
+                "draft_count": 0,
+            },
+        }
+        retry_issue = {
+            "number": 15167,
+            "state": "CLOSED",
+            "body": old_body,
+            "comments": {
+                "nodes": [{
+                    "body": "gateway-reconciliation:v1\n" + json.dumps(receipt),
+                    "author": {"login": "github-actions[bot]"},
+                    "createdAt": "2026-12-25T06:10:00Z",
+                }],
+                "pageInfo": {"hasPreviousPage": False, "hasNextPage": False},
+            },
+        }
+        new_body = "gateway-request:v1\n" + json.dumps({
+            "schema_version": 1, "request_id": "bootstrap-release-retry",
+            "operation": "rest.releases.publish_from_workflow",
+            "target": {"repository": repository},
+            "params": {**params, "retry_of_issue_number": 15167},
+        })
+        data = response(
+            request_nodes=[{"number": 15190, "body": new_body}],
+            idempotency_nodes=[{"number": 15167, "body": old_body}],
+            retry_issue=retry_issue,
+        )
+        result = validate_duplicate_request(
+            data, current_issue=15190, request_id="bootstrap-release-retry",
+            idempotency_key=key, operation="rest.releases.publish_from_workflow",
+            target_repository=repository, request_digest=request_digest(new_body),
+            retry_of_issue_number=15167,
         )
         self.assertEqual(result["idempotency_matches"], 1)
 
