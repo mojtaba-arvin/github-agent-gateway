@@ -17,9 +17,20 @@ class TargetedFinalizedReceiptTests(unittest.TestCase):
         self.assertFalse(is_manual_review_candidate(issue, labels, 15168))
         self.assertTrue(is_manual_review_candidate(issue, labels, 15167))
 
-    def test_active_gateway_request_is_never_manual_review_candidate(self):
+    def test_closed_finalized_gateway_request_is_eligible_only_for_exact_target(self):
         issue = {"number": 15167, "state": "closed"}
         labels = {"gateway-result-unconfirmed", "gateway-request"}
+        self.assertFalse(is_manual_review_candidate(issue, labels, 15168))
+        self.assertTrue(is_manual_review_candidate(issue, labels, 15167))
+
+    def test_open_gateway_request_is_never_manual_review_candidate(self):
+        issue = {"number": 15167, "state": "open"}
+        labels = {"gateway-result-unconfirmed", "gateway-request"}
+        self.assertFalse(is_manual_review_candidate(issue, labels, 15167))
+
+    def test_closed_gateway_request_without_finalized_unconfirmed_label_is_excluded(self):
+        issue = {"number": 15167, "state": "closed"}
+        labels = {"gateway-request", "gateway-reconciliation-required"}
         self.assertFalse(is_manual_review_candidate(issue, labels, 15167))
 
 
