@@ -743,7 +743,7 @@ class GatewayResultTerminalPublicationTests(unittest.TestCase):
         self.assertEqual(updated["data"]["plan_digest"], "c" * 64)
         self.assertEqual(updated["data"]["idempotency_key"], "template-update-v1:" + "d" * 64)
         body = patch_call.args[3]["body"]
-        self.assertIn("JSON result:\\n{", body)
+        self.assertIn("JSON result:\n{", body)
         self.assertNotIn(chr(96) * 3 + "json", body)
         self.assertLess(body.index('"plan_digest"'), body.index('"plan"'))
         self.assertLess(body.index('"idempotency_key"'), body.index('"plan"'))
@@ -762,8 +762,8 @@ class GatewayResultTerminalPublicationTests(unittest.TestCase):
         comment = {
             "id": 556,
             "user": {"id": 41898282, "login": "github-actions[bot]", "type": "Bot"},
-            "body": "gateway-result:v1\\n\\nRequest: " + REQUEST_ID
-                + "\\nStatus: dispatched\\nJSON result:\\n" + json.dumps(result),
+            "body": "gateway-result:v1\n\nRequest: " + REQUEST_ID
+                + "\nStatus: dispatched\nJSON result:\n" + json.dumps(result),
         }
         paginate.return_value = [comment]
         updated_body = ""
@@ -783,7 +783,7 @@ class GatewayResultTerminalPublicationTests(unittest.TestCase):
             {"request_id": REQUEST_ID, "run_id": 123, "run_url": result["data"]["run_url"]},
             "target_succeeded", "success",
         )
-        self.assertIn("JSON result:\\n{", updated_body)
+        self.assertIn("JSON result:\n{", updated_body)
         self.assertNotIn(chr(96) * 3 + "json", updated_body)
         self.assertIn(("github-actions[bot]", 41898282), observer.RESULT_BOT_IDENTITIES)
 
