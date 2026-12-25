@@ -15,6 +15,7 @@ from scripts.acquire_gateway_claim import (
     claim_tag_name,
     format_claim_message,
     reuse_idempotency_claim,
+    load_bootstrap_apply_retry_predecessor,
     parse_claim_message,
     should_claim_idempotency,
     workflow_dispatch_idempotency_key,
@@ -318,6 +319,147 @@ class AtomicGatewayClaimTests(unittest.TestCase):
         self.assertEqual(result["commit_sha"], commit_sha)
         self.assertEqual(fake.create_ref_calls, 0)
         self.assertEqual(len(fake.commits), 1)
+
+    def test_bootstrap_apply_retry_requires_exact_no_write_predecessor_and_reuses_tombstone_once(self):
+        target = "mojtaba-arvin/creatorsignalmesh"
+        predecessor_issue = 16395
+        source = "876d8c1164c120be2a3c0fba8c6c67045ab32bc2"
+        base = "b" * 40
+        digest = "c" * 64
+        key = "template-update-v1:" + "d" * 64
+        predecessor_request_id = "bootstrap-apply-predecessor"
+        predecessor_digest = "a" * 64
+        predecessor_body = "gateway-request:v1\n" + json.dumps({
+            "schema_version": 1,
+            "request_id": predecessor_request_id,
+            "operation": "bootstrap.adoption",
+            "target": {"repository": target},
+            "params": {
+                "contract_version": 1,
+                "operation": "template_update_apply",
+                "source_commit": source,
+                "destination_base_sha": base,
+                "plan_digest": digest,
+                "idempotency_key": key,
+            },
+        })
+        result = {
+            "status": "error",
+            "capability_id": "GH-021",
+            "operation": "bootstrap.adoption",
+            "repository": target,
+            "request_id": predecessor_request_id,
+            "request_digest": predecessor_digest,
+            "data": {
+                "adoption_status": "FAILED_NO_TARGET_MUTATION",
+                "source_commit": source,
+                "destination_base_sha": base,
+                "plan_digest": digest,
+                "idempotency_key": key,
+                "no_writes": True,
+                "writes_performed": False,
+                "retry_authorized": True,
+                "reconciliation": {
+                    "verified": True,
+                    "verifier_id": "gh021-no-target-mutation-v1",
+                    "no_reachable_change": True,
+                    "automatic_replay_allowed": False,
+                    "retry_authorized": True,
+                    "reachable_mutations": 0,
+                    "readback_count": 1,
+                    "evidence_sha256": "e" * 64,
+                    "target_state_sha256": "f" * 64,
+                    "observed_default_branch_sha": base,
+                },
+            },
+        }
+        queue = {
+            "request_id": predecessor_request_id,
+            "request_digest": predecessor_digest,
+            "repository": target,
+            "operation": "bootstrap.adoption",
+            "idempotency_key": key,
+        }
+        reconciliation = {
+            "status": "resolved",
+            "reason_code": "NO_REACHABLE_CHANGE",
+            "resolution": "no_target_mutation",
+            "retry_authorized": True,
+            "evidence_complete": True,
+            "issue_number": predecessor_issue,
+            "repository": target,
+            "operation": "bootstrap.adoption",
+            "request_id": predecessor_request_id,
+            "request_digest": predecessor_digest,
+            "evidence": {
+                "target_mutation_count": 0,
+                "default_branch_readback_sha": base,
+                "mutation_evidence_sha256": "e" * 64,
+            },
+        }
+        bot = {"login": "mojtaba-repository-automation[bot]"}
+        comments = [
+            {"user": bot, "body": "gateway-queue:v1\n" + json.dumps(queue)},
+            {"user": bot, "body": "gateway-result:v1\nRequest: predecessor\nJSON result:\n```json\n" + json.dumps(result) + "\n```"},
+            {"user": bot, "body": "gateway-reconciliation:v1\n" + json.dumps(reconciliation)},
+        ]
+        class RetryFakeGitHub(FakeGitHub):
+            def __call__(self, method, path, payload=None):
+                if method == "GET" and path == f"/issues/{predecessor_issue}":
+                    return 200, {"number": predecessor_issue, "state": "closed", "body": predecessor_body}
+                if method == "GET" and path == f"/issues/{predecessor_issue}/comments?per_page=100":
+                    return 200, comments
+                return super().__call__(method, path, payload)
+
+        fake = RetryFakeGitHub()
+        original_claim_metadata = {
+            "kind": "idempotency",
+            "key_sha256": hashlib.sha256(key.encode()).hexdigest(),
+            "issue_number": str(predecessor_issue),
+            "request_id_sha256": hashlib.sha256(predecessor_request_id.encode()).hexdigest(),
+            "target_repository": target,
+            "operation": "bootstrap.adoption",
+            "request_digest": predecessor_digest,
+        }
+        original_commit = "9" * 40
+        fake.refs[f"refs/tags/{claim_tag_name('idempotency', key)}"] = original_commit
+        fake.commits[original_commit] = {
+            "message": format_claim_message("idempotency", key, original_claim_metadata),
+            "tree": {"sha": TREE_SHA},
+            "parents": [{"sha": MAIN_SHA}],
+        }
+        retry_request = {
+            "operation": "bootstrap.adoption",
+            "target": {"repository": target},
+            "params": {
+                "operation": "template_update_apply",
+                "source_commit": source,
+                "destination_base_sha": base,
+                "plan_digest": digest,
+                "idempotency_key": key,
+                "retry_of_issue_number": predecessor_issue,
+            },
+        }
+        predecessor = load_bootstrap_apply_retry_predecessor(
+            fake, predecessor_issue, target, retry_request
+        )
+        self.assertEqual(predecessor["request_id"], predecessor_request_id)
+        reused = reuse_idempotency_claim(
+            fake, key=key, target_repository=target,
+            operation="bootstrap.adoption", predecessor=predecessor,
+        )
+        self.assertTrue(reused["reused_existing_tombstone"])
+        retry_key = "bootstrap-template-update-retry-v1:" + str(predecessor_issue)
+        retry_claim = acquire_claim(
+            fake, kind="bootstrap-retry", key=retry_key,
+            metadata=metadata(issue_number="16429"), main_sha=MAIN_SHA, tree_sha=TREE_SHA,
+        )
+        self.assertTrue(retry_claim["ref"].startswith("refs/tags/gateway-claims-bootstrap-retry-"))
+        with self.assertRaisesRegex(ClaimError, "CLAIM_ALREADY_HELD"):
+            acquire_claim(
+                fake, kind="bootstrap-retry", key=retry_key,
+                metadata=metadata(issue_number="16430"), main_sha=MAIN_SHA, tree_sha=TREE_SHA,
+            )
 
     def test_preview_does_not_claim_bootstrap_idempotency_key(self):
         preview = {
