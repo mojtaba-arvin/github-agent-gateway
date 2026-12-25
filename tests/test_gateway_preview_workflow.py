@@ -18,7 +18,7 @@ class GatewayPreviewWorkflowTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         preview = (root / ".github/workflows/gateway-inbox-preview.yml").read_text(encoding="utf-8")
         apply = (root / ".github/workflows/gateway-inbox-apply.yml").read_text(encoding="utf-8")
-        expected_query = 'IDEMPOTENCY_QUERY="repo:${GITHUB_REPOSITORY} is:issue in:body \\"gateway-request:v1\\""'
+        expected_query = 'IDEMPOTENCY_QUERY="repo:${GITHUB_REPOSITORY} is:issue in:body \\"${TARGET_REPOSITORY}\\" \\"${WORKFLOW}\\" \\"${TARGET_REF}\\""'
         self.assertIn('elif [[ "$OPERATION" == "workflow.dispatch" ]]; then', preview)
         self.assertIn('elif [[ "$OPERATION" == "workflow.dispatch" ]]; then', apply)
         self.assertIn(expected_query, preview)

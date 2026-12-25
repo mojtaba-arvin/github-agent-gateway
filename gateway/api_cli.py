@@ -274,6 +274,8 @@ def validate(args: argparse.Namespace) -> int:
         if request.operation == "bootstrap.adoption":
             values["bootstrap_mode"] = request.params.get("operation", "")
     elif request.operation == "workflow.dispatch":
+        values["workflow"] = request.params["workflow"]
+        values["ref"] = request.params["ref"]
         values["idempotency_key"] = workflow_dispatch_idempotency_key({
             "operation": request.operation,
             "target": {"repository": request.repository},

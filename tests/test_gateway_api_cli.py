@@ -89,6 +89,8 @@ class WorkflowDispatchCliOutputTests(unittest.TestCase):
             values = output.read_text(encoding="utf-8")
         self.assertEqual(result, 0)
         self.assertIn("idempotency_key=" + expected_key, values)
+        self.assertIn("workflow=gateway-inbox-recovery.yml", values)
+        self.assertIn("ref=main", values)
 
 
 class ExplicitDiscardCliValidationTests(unittest.TestCase):
