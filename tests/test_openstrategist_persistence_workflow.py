@@ -63,7 +63,7 @@ class OpenStrategistEvidencePersistenceWorkflowTests(unittest.TestCase):
         self.assertIn("--auto", workflow)
         self.assertIn("--squash", workflow)
         self.assertNotIn("git push origin main", workflow)
-        self.assertIn("feat/issue-312-source-bundles-", workflow)
+        self.assertIn('branch="feat/issue-312-recovery-${GITHUB_RUN_ID}"', workflow)
         self.assertIn('git commit -m "feat(evidence): persist gateway evidence bundles"', workflow)
 
     def test_idempotent_replay_does_not_create_branch_or_pr(self):
