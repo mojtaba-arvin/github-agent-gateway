@@ -2504,7 +2504,7 @@ def _actions_policy_preflight(
 
 
 def _actions_policy_preserves_existing(current: dict[str, Any], desired_body: dict[str, Any]) -> None:
-    """Permit only additive event/actor allowlist changes; preserve every other rule."""
+    """Allow additive policy rules only; never remove existing events or actors."""
     for field in ("name", "enforcement", "conditions"):
         if current.get(field) != desired_body.get(field):
             raise TaskError(f"Actions policy update must preserve the existing {field}")
@@ -2512,47 +2512,38 @@ def _actions_policy_preserves_existing(current: dict[str, Any], desired_body: di
     desired_rules = desired_body.get("rules")
     if not isinstance(current_rules, list) or not isinstance(desired_rules, list):
         raise TaskError("Actions policy update requires complete existing and desired rule lists")
-    def index_rules(rules: list[Any]) -> dict[str, dict[str, Any]]:
-        indexed: dict[str, dict[str, Any]] = {}
-        for rule in rules:
-            if not isinstance(rule, dict) or not isinstance(rule.get("type"), str) or rule["type"] in indexed:
-                raise TaskError("Actions policy update requires well-formed unique rule types")
-            indexed[rule["type"]] = rule
-        return indexed
-    current_by_type = index_rules(current_rules)
-    desired_by_type = index_rules(desired_rules)
-    for rule_type, current_rule in current_by_type.items():
+    desired_by_type = {
+        rule.get("type"): rule for rule in desired_rules if isinstance(rule, dict)
+    }
+    for current_rule in current_rules:
+        if not isinstance(current_rule, dict):
+            raise TaskError("Actions policy contains an invalid existing rule")
+        rule_type = current_rule.get("type")
         desired_rule = desired_by_type.get(rule_type)
         if desired_rule is None:
-            raise TaskError("Actions policy update must preserve every existing rule")
+            raise TaskError("Actions policy update cannot remove an existing rule")
         current_parameters = current_rule.get("parameters")
         desired_parameters = desired_rule.get("parameters")
+        if not isinstance(current_parameters, dict) or not isinstance(desired_parameters, dict):
+            raise TaskError("Actions policy update requires complete rule parameters")
         if rule_type == "restrict_action_events":
-            current_events = current_parameters.get("allowed_events") if isinstance(current_parameters, dict) else None
-            desired_events = desired_parameters.get("allowed_events") if isinstance(desired_parameters, dict) else None
-            if (not isinstance(current_events, list) or not isinstance(desired_events, list)
-                    or any(not isinstance(event, str) for event in current_events + desired_events)
-                    or not set(current_events).issubset(set(desired_events))):
-                raise TaskError("Actions policy update may add allowed events but cannot remove existing events")
+            current_events = current_parameters.get("allowed_events")
+            desired_events = desired_parameters.get("allowed_events")
+            if not isinstance(current_events, list) or not isinstance(desired_events, list):
+                raise TaskError("Actions policy event rule is incomplete")
+            if not set(current_events).issubset(set(desired_events)):
+                raise TaskError("Actions policy update cannot remove existing events")
         elif rule_type == "restrict_actions_actors":
-            current_actors = current_parameters.get("allowed_actors") if isinstance(current_parameters, dict) else None
-            desired_actors = desired_parameters.get("allowed_actors") if isinstance(desired_parameters, dict) else None
+            current_actors = current_parameters.get("allowed_actors")
+            desired_actors = desired_parameters.get("allowed_actors")
             if not isinstance(current_actors, list) or not isinstance(desired_actors, list):
-                raise TaskError("Actions policy actor update requires complete actor allowlists")
-            def actor_identities(actors: list[Any]) -> set[tuple[str, int]]:
-                identities: set[tuple[str, int]] = set()
-                for actor in actors:
-                    if (not isinstance(actor, dict) or not isinstance(actor.get("type"), str)
-                            or type(actor.get("id")) is not int or actor["id"] <= 0):
-                        raise TaskError("Actions policy actor allowlists must contain valid actor identities")
-                    identities.add((actor["type"], actor["id"]))
-                return identities
-            current_identities = actor_identities(current_actors)
-            desired_identities = actor_identities(desired_actors)
-            if not current_identities.issubset(desired_identities):
-                raise TaskError("Actions policy update may add allowed actors but cannot remove existing actors")
-        elif json.dumps(current_rule, sort_keys=True, separators=(",", ":"), ensure_ascii=False) != json.dumps(desired_rule, sort_keys=True, separators=(",", ":"), ensure_ascii=False):
-            raise TaskError("Actions policy update must preserve every unsupported or unrelated rule exactly")
+                raise TaskError("Actions policy actor rule is incomplete")
+            canonical = lambda actor: json.dumps(actor, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+            desired_actor_set = {canonical(actor) for actor in desired_actors}
+            if any(canonical(actor) not in desired_actor_set for actor in current_actors):
+                raise TaskError("Actions policy update cannot remove existing actors")
+        elif current_rule != desired_rule:
+            raise TaskError("Actions policy update cannot rewrite an existing rule")
 
 
 def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None = None, source_issue_number: int | None = None, actor_id: int | None = None, actor_login: str | None = None, gateway_token: str | None = None, target_app_id: int | None = None, target_installation_id: int | None = None, owner_standing_authorization: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -3402,8 +3393,6 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
         method = p["method"]
         resource_path = repo + p["path"]
         query = p.get("query", {})
-        if p["path"].startswith("/actions/policies") and query:
-            raise TaskError("Actions policy endpoints do not accept caller-controlled query parameters")
         if query:
             resource_path += "?" + urllib.parse.urlencode(query, doseq=True)
         try:
