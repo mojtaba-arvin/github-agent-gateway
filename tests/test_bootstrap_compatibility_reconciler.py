@@ -324,7 +324,7 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
         self.assertIn("Gateway child version `0.3.3`", contract_test)
         self.assertIn("8b0b156156411db9cc4ba964e71cbe420a0dc75a", contract_test)
         self.assertIn("Gateway child v0.3.3 at `8b0b156156411db9cc4ba964e71cbe420a0dc75a`", rendered[".github/agent-capabilities.md"])
-        self.assertIn("Gateway child version `0.3.3` at `8b0b156156411db9cc4ba964e71cbe420a0dc75a`", rendered["skills/github-agent-gateway/SKILL.md"])
+        self.assertIn("Gateway child version 0.3.3 at 8b0b156156411db9cc4ba964e71cbe420a0dc75a", rendered["skills/github-agent-gateway/SKILL.md"])
         self.assertEqual(rendered["CHANGELOG.md"], original_changelog)
 
 
