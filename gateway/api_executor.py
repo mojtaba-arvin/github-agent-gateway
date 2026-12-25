@@ -3273,6 +3273,7 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
                 "status": run.get("status"),
                 "conclusion": run.get("conclusion"),
                 "correlation_source": "workflow_dispatch_response",
+                "readback_attempts": readback_attempts,
             })
 
         # Compatibility fallback for GitHub API versions that do not return
