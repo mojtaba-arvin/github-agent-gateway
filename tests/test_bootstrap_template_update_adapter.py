@@ -15,7 +15,7 @@ from gateway.api_contract import (
     BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS,
     BOOTSTRAP_TEMPLATE_UPDATE_THREE_VALUE_SOURCE_COMMITS,
 )
-from gateway.bootstrap_template_update import execute, _call_with_template_update_source_compat
+from gateway.bootstrap_template_update import execute, _call_with_template_update_source_compat, _reconcile_prewrite_apply_failure
 from gateway.result_rendering import render_result_json, render_result_summary
 from gateway.task import TaskError
 
@@ -502,6 +502,37 @@ class BootstrapTemplateUpdateAdapterTests(unittest.TestCase):
         self.assertEqual(compact["plan_digest"], DIGEST)
         self.assertEqual(compact["destination_base_sha"], BASE)
         self.assertEqual(compact["idempotency_key"], KEY)
+
+    def test_apply_exception_with_empty_target_journal_and_unchanged_base_is_retryable_no_write(self):
+        self.client = SimpleNamespace(mutation_evidence=[])
+        self.template_module.graphql_ref.return_value = {"target": {"oid": BASE}}
+        self.apply_function.side_effect = ValueError("not enough values to unpack (expected 3, got 2)")
+        result = self.execute_with_mocks(self.request(
+            "template_update_apply",
+            destination_base_sha=BASE,
+            plan_digest=DIGEST,
+            idempotency_key=KEY,
+        ))
+        self.assertEqual(result["status"], "error")
+        data = result["data"]
+        self.assertEqual(data["adoption_status"], "FAILED_NO_TARGET_MUTATION")
+        self.assertTrue(data["no_writes"])
+        self.assertFalse(data["writes_performed"])
+        self.assertTrue(data["retry_authorized"])
+        self.assertTrue(data["reconciliation"]["verified"])
+        self.assertEqual(data["reconciliation"]["verifier_id"], "gh021-no-target-mutation-v1")
+        self.assertEqual(data["reconciliation"]["reachable_mutations"], 0)
+        self.assertFalse(data["reconciliation"]["automatic_replay_allowed"])
+
+    def test_prewrite_reconciliation_fails_closed_when_target_write_was_attempted(self):
+        client = SimpleNamespace(mutation_evidence=[{"method": "POST", "path": "repos/example-org/example-repo/git/refs"}])
+        self.template_module.graphql_ref.return_value = {"target": {"oid": BASE}}
+        self.assertIsNone(_reconcile_prewrite_apply_failure(REPOSITORY, "main", BASE, client))
+
+    def test_prewrite_reconciliation_fails_closed_when_default_branch_moved(self):
+        client = SimpleNamespace(mutation_evidence=[])
+        self.template_module.graphql_ref.return_value = {"target": {"oid": "f" * 40}}
+        self.assertIsNone(_reconcile_prewrite_apply_failure(REPOSITORY, "main", BASE, client))
 
     def test_apply_requires_exact_preview_and_forwards_trusted_identity(self):
         result = self.execute_with_mocks(self.request(
