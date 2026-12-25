@@ -465,6 +465,50 @@ class ReleaseWorkflowSafeRetryDiagnosisTests(unittest.TestCase):
             self.assertEqual(diagnosis["status"], "unresolved")
             self.assertFalse(diagnosis["retry_authorized"])
 
+
+    def test_expired_exact_artifact_does_not_block_safe_retry(self):
+        artifact_path = f"/repos/{self.repository}/actions/runs/51736176345/artifacts?per_page=100"
+        diagnosis = self.diagnose({
+            artifact_path: {
+                "total_count": 1,
+                "artifacts": [{
+                    "id": 900, "name": "bootstrap-1.0.9-distribution",
+                    "expired": True, "size_in_bytes": 2048,
+                }],
+            },
+        })
+        self.assertEqual(diagnosis["reason_code"], ReasonCode.RELEASE_WORKFLOW_SAFE_TO_RETRY.value)
+        self.assertTrue(diagnosis["retry_authorized"])
+        self.assertEqual(diagnosis["evidence"]["expired_artifact_count"], 1)
+        self.assertEqual(diagnosis["evidence"]["usable_artifact_count"], 0)
+
+    def test_exact_published_release_is_classified_as_completed_not_retryable(self):
+        release_path = f"/repos/{self.repository}/releases?per_page=100"
+        release = {
+            "id": 990,
+            "tag_name": self.tag_name,
+            "name": self.tag_name,
+            "body": "## [1.0.9] - 2026-12-25",
+            "draft": False,
+            "prerelease": False,
+            "html_url": "https://github.com/mojtaba-arvin/github-repository-bootstrap/releases/tag/v1.0.9",
+            "assets": [{
+                "id": 991, "name": "bootstrap-1.0.9-distribution.zip",
+                "state": "uploaded", "size": 2048, "digest": "sha256:" + "d" * 64,
+            }],
+        }
+        diagnosis = self.diagnose({release_path: [release]})
+        self.assertEqual(diagnosis["status"], "resolved")
+        self.assertEqual(diagnosis["reason_code"], ReasonCode.SEMANTIC_POSTCONDITION_VERIFIED.value)
+        self.assertEqual(diagnosis["resolution"], "published")
+        self.assertEqual(diagnosis["close_reason"], "completed")
+        self.assertFalse(diagnosis["retry_authorized"])
+        notice = build_reconciliation_notice(
+            15167, self.record, "mojtaba-arvin", "2026-12-25T10:00:00Z", diagnosis=diagnosis
+        )
+        self.assertTrue(notice["evidence_complete"])
+        self.assertFalse(notice["retry_authorized"])
+
     def test_unexpected_mutation_or_tag_mismatch_blocks_safe_retry(self):
         self.record["mutation_evidence"].append({
             "method": "POST", "path": f"/repos/{self.repository}/actions/workflows/455985559/dispatches",
