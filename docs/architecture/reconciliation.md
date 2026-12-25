@@ -57,6 +57,7 @@ The `RELEASE_WORKFLOW_SAFE_TO_RETRY` verifier is intentionally narrower than ord
 - A trusted, closed `gateway-reconciliation:v1` receipt records `reason_code=RELEASE_WORKFLOW_SAFE_TO_RETRY`, `resolution=safe_to_retry`, `evidence_complete=true`, and `retry_authorized=true`.
 
 The authorized follow-up is a distinct Gateway request with a new request ID and body digest, `retry_of_issue_number` pointing to the predecessor, and the identical semantic release idempotency key. Preview, claim admission, and execution independently validate the receipt. Claim admission reads and reuses the predecessor's existing idempotency tombstone; it never creates a second tombstone. Execution verifies the same annotated tag and workflow identity, ignores only the exact predecessor failed tag-push run, and dispatches at most one `workflow_dispatch` correlated to the new request. An exact correlated retry run is reused; multiple runs, an existing artifact/release/draft, a changed tag, an unreadable receipt, or any mismatch fails closed. No other reconciliation reason code authorizes replay.
+If the exact published release already exists with matching tag/name/body/prerelease metadata and a complete uploaded asset inventory, reconciliation returns `SEMANTIC_POSTCONDITION_VERIFIED` with `resolution=published` and closes the predecessor as completed without authorizing retry. A draft, partial asset inventory, or unknown release state remains unresolved.
 
 ## Resolution rules
 
