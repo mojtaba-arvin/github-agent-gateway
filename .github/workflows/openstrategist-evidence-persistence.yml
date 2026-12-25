@@ -252,5 +252,9 @@ jobs:
             --repo mojtaba-arvin/openstrategist \
             --base main \
             --head "$branch" \
-            --title "feat(evidence): persist Gateway collector bundles" \
+            --title "feat(evidence): persist gateway collector bundles" \
             --body-file "$RUNNER_TEMP/persist-pr-body.md"
+          gh pr merge "$branch" \
+            --repo mojtaba-arvin/openstrategist \
+            --auto \
+            --squash
