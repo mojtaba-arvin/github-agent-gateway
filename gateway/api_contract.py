@@ -521,10 +521,11 @@ def _resolve_generic_rest(params: dict[str, Any]) -> Operation:
                 raise TaskError("generic REST body exceeds 48 KB")
     elif body is not None:
         raise TaskError("generic REST body is not allowed for this method")
+    required = {"method", "path"}
     optional = {"query", "body"}
     if method == "PUT" and re.fullmatch(r"/actions/policies/[1-9][0-9]*", path):
-        optional.add("expected_policy_sha256")
-    return Operation("GH-003", permissions, frozenset({"method", "path"}),
+        required.add("expected_policy_sha256")
+    return Operation("GH-003", permissions, frozenset(required),
                      frozenset(optional), high_risk=method != "GET", collection=collection)
 
 
