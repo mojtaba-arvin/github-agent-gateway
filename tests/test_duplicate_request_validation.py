@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 
 from scripts.check_duplicate_request import DuplicateValidationError, validate_duplicate_request
+from gateway.api_contract import workflow_dispatch_idempotency_key
 
 
 REQUEST_ID = "request-20261212-0001"
@@ -116,6 +117,40 @@ class DuplicateRequestValidationTests(unittest.TestCase):
             target_repository="owner/repo",
         )
         self.assertEqual(result["idempotency_matches"], 1)
+
+    def test_dispatch_without_explicit_key_matches_the_same_derived_atomic_claim(self):
+        params = {"workflow": "initialize-template.yml", "ref": "main", "inputs": {"preview_only": "false"}}
+        payload = {
+            "schema_version": 1, "request_id": "previous-dispatch",
+            "operation": "workflow.dispatch", "target": {"repository": "owner/repo"},
+            "params": params,
+        }
+        derived_key = workflow_dispatch_idempotency_key(payload)
+        previous = {"number": 9, "body": "gateway-request:v1\\n" + json.dumps(payload)}
+        current = {"number": 10, "body": "gateway-request:v1\\n" + json.dumps({
+            **payload, "request_id": "current-dispatch"
+        })}
+        with self.assertRaises(DuplicateValidationError) as caught:
+            validate_duplicate_request(
+                response(request_nodes=[current], idempotency_nodes=[previous]),
+                current_issue=10, request_id="current-dispatch",
+                idempotency_key=derived_key, operation="workflow.dispatch",
+                target_repository="owner/repo",
+            )
+        self.assertEqual(caught.exception.code, "DUPLICATE_IDEMPOTENCY_KEY")
+
+    def test_dispatch_derived_key_is_target_scoped_and_payload_sensitive(self):
+        payload = {
+            "operation": "workflow.dispatch", "target": {"repository": "owner/repo"},
+            "params": {"workflow": "initialize-template.yml", "ref": "main", "inputs": {"preview_only": "false"}},
+        }
+        baseline = workflow_dispatch_idempotency_key(payload)
+        other_target = json.loads(json.dumps(payload))
+        other_target["target"]["repository"] = "owner/other"
+        other_input = json.loads(json.dumps(payload))
+        other_input["params"]["inputs"]["preview_only"] = "true"
+        self.assertNotEqual(baseline, workflow_dispatch_idempotency_key(other_target))
+        self.assertNotEqual(baseline, workflow_dispatch_idempotency_key(other_input))
 
     def test_dispatch_idempotency_key_rejects_same_target_replay(self):
         other = {"number": 9, "body": envelope("another-request", operation="workflow.dispatch", apply=True)}
