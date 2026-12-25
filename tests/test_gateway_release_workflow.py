@@ -279,7 +279,7 @@ class ArtifactInventoryTests(unittest.TestCase):
         from gateway.api_executor import _release_workflow_artifact_inventory
         request = make_request(retry_of_issue_number=15167)
         predecessor = {"issue_number": 15167, "failed_run_id": 517, "workflow_id": 55,
-                       "tag_name": "v1.2.3", "target_sha": SHA, "workflow_path": request.params["workflow_path"]}
+                       "tag_name": "v1.2.3", "target_sha": SHA, "workflow_path": request.params["workflow_path"], "artifact_count": 0}
         client = RetryArtifactInventoryClient(dispatch_already_exists=True)
         def download(command, **kwargs):
             root = __import__("pathlib").Path(command[command.index("--dir") + 1])
@@ -377,6 +377,7 @@ class ArtifactInventoryTests(unittest.TestCase):
                     return [{
                         "id": 123, "workflow_id": 55, "event": "workflow_dispatch",
                         "status": "completed", "conclusion": "success",
+                        "ref": "refs/tags/v1.2.3", "run_attempt": 1,
                         "head_branch": "v1.2.3", "head_sha": SHA,
                         "path": ".github/workflows/release-distribution.yml",
                         "display_title": "Release workflow / release-workflow-test-0001 / v1.2.3",
