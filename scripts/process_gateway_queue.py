@@ -59,16 +59,17 @@ def has_reconciliation_label(labels:set[str])->bool:
     return bool({MANUAL_REVIEW_LABEL,LEGACY_MANUAL_REVIEW_LABEL,LEGACY_AWAITING_MERGE_LABEL}&labels)
 
 def is_manual_review_candidate(issue:dict[str,Any],labels:set[str],targeted_issue_number:int|None=None)->bool:
-    """Allow explicit read-only re-diagnosis of one closed unconfirmed receipt."""
-    if "gateway-request" in labels:
-        return False
+    """Allow exact read-only re-diagnosis of a closed finalized-unconfirmed receipt."""
     targeted_finalized_receipt=(
         type(targeted_issue_number) is int
         and issue.get("number")==targeted_issue_number
+        and issue.get("state")=="closed"
         and FINALIZED_UNCONFIRMED_LABEL in labels
     )
     if targeted_finalized_receipt:
         return True
+    if "gateway-request" in labels:
+        return False
     return issue.get("state")=="open" and has_reconciliation_label(labels)
 
 def add_manual_review(items:list[dict[str,Any]],issue:dict[str,Any],record:dict[str,Any])->None:
@@ -2371,7 +2372,13 @@ def main()->int:
             candidate,_headers=api(token,"GET",f"/repos/{owner}/{name}/issues/{int(issue_number)}")
             if isinstance(candidate,dict):
                 labels={item.get("name") for item in (candidate.get("labels") or []) if isinstance(item,dict)}
-                if (has_reconciliation_label(labels) or "gateway-result-unconfirmed" in labels) and "gateway-request" not in labels:
+                targeted_closed_receipt=(
+                    candidate.get("state")=="closed"
+                    and FINALIZED_UNCONFIRMED_LABEL in labels
+                )
+                if (has_reconciliation_label(labels) or FINALIZED_UNCONFIRMED_LABEL in labels) and (
+                    "gateway-request" not in labels or targeted_closed_receipt
+                ):
                     review_issues=[candidate]
         else:
             review_state="open" if scan_mode=="manual_review" else "all"
