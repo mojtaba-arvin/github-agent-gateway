@@ -601,6 +601,7 @@ def _diagnose_release_workflow_retry(
         for artifact in artifacts:
             if (
                 not isinstance(artifact, dict)
+                or type(artifact.get("id")) is not int or artifact.get("id") <= 0
                 or artifact.get("name") != artifact_name
                 or type(artifact.get("expired")) is not bool
                 or type(artifact.get("size_in_bytes")) is not int
@@ -663,19 +664,23 @@ def _diagnose_release_workflow_retry(
             if (
                 release.get("name") != tag_name
                 or release.get("body") != params.get("body")
-                or release.get("prerelease") is not ("-" in tag_name)
+                or type(release.get("prerelease")) is not bool
+                or release.get("prerelease") != ("-" in tag_name)
+                or type(release.get("id")) is not int or release.get("id") <= 0
+                or not isinstance(release.get("html_url"), str) or not release.get("html_url")
                 or not isinstance(assets, list)
                 or not assets
                 or len(assets) >= 100
                 or any(
                     not isinstance(asset, dict)
+                    or type(asset.get("id")) is not int or asset.get("id") <= 0
                     or asset.get("state") != "uploaded"
                     or type(asset.get("size")) is not int
                     or asset.get("size") <= 0
                     or not isinstance(asset.get("name"), str)
                     or not asset.get("name")
                     or not isinstance(asset.get("digest"), str)
-                    or not asset.get("digest")
+                    or not re.fullmatch(r"sha256:[0-9a-f]{64}", asset.get("digest"))
                     for asset in assets
                 )
             ):
