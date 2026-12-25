@@ -102,7 +102,10 @@ class ReleaseWorkflowClient:
                 raise GitHubAPIError(404, "not found")
             return {"object": {"sha": TAG_OBJECT, "type": "tag"}}
         if path.endswith("/git/tags/" + TAG_OBJECT):
-            return {"object": {"sha": ("c" * 40) if self.conflicting_tag else SHA, "type": "commit"}}
+            return {
+                "tag": "v1.2.3", "message": "Release v1.2.3",
+                "object": {"sha": ("c" * 40) if self.conflicting_tag else SHA, "type": "commit"},
+            }
         if path.endswith("/commits/" + SHA):
             return {"sha": SHA}
         if path.endswith("/commits/" + ("c" * 40)):
@@ -164,6 +167,134 @@ class MismatchedWorkflowPathClient(ArtifactInventoryClient):
                 "path": ".github/workflows/other-release.yml",
             }]
         return super().paginate(path)
+
+
+class ReleaseWorkflowRetryInventoryTests(unittest.TestCase):
+    def test_failed_tag_push_is_replaced_by_one_correlated_dispatch_only_with_retry_predecessor(self):
+        from gateway.api_executor import _release_workflow_artifact_inventory
+
+        class FailedTagPushRetryClient(ArtifactInventoryClient):
+            def __init__(self):
+                self.dispatched = False
+                self.dispatch_payload = None
+                self.runs = [{
+                    "id": 122, "workflow_id": 55, "event": "push", "status": "completed",
+                    "conclusion": "failure", "head_branch": "v1.2.3", "head_sha": SHA,
+                    "path": ".github/workflows/release-distribution.yml",
+                }]
+
+            def paginate(self, path):
+                if path.endswith("/actions/workflows"):
+                    return super().paginate(path)
+                if "/actions/workflows/55/runs?" in path:
+                    return list(self.runs)
+                if path.endswith("/actions/runs/122/artifacts"):
+                    return []
+                if path.endswith("/actions/runs/123/artifacts"):
+                    return [{"id": 88, "name": "release-distribution", "expired": False, "size_in_bytes": 100}]
+                if path.endswith("/releases"):
+                    return []
+                raise AssertionError("unexpected PAGINATE " + path)
+
+            def get(self, path):
+                if path.endswith("/actions/runs/123"):
+                    return {
+                        "id": 123, "workflow_id": 55, "event": "workflow_dispatch",
+                        "status": "completed", "conclusion": "success",
+                        "head_branch": "v1.2.3", "head_sha": SHA,
+                        "path": ".github/workflows/release-distribution.yml",
+                        "display_title": "Release workflow / release-workflow-test-0001 / v1.2.3",
+                    }
+                raise AssertionError("unexpected GET " + path)
+
+            def request(self, method, path, payload=None, **kwargs):
+                self.dispatch_payload = payload
+                self.dispatched = True
+                self.runs.append({
+                    "id": 123, "workflow_id": 55, "event": "workflow_dispatch",
+                    "status": "completed", "conclusion": "success",
+                    "head_branch": "v1.2.3", "head_sha": SHA,
+                    "path": ".github/workflows/release-distribution.yml",
+                    "display_title": "Release workflow / release-workflow-test-0001 / v1.2.3",
+                })
+                return {}, {}
+
+        client = FailedTagPushRetryClient()
+        request = make_request(retry_of_issue_number=15167)
+
+        def download(command, **kwargs):
+            root = __import__("pathlib").Path(command[command.index("--dir") + 1])
+            (root / "distribution.zip").write_bytes(b"archive")
+            (root / "release-manifest.json").write_text('{"version":"1.2.3"}', encoding="utf-8")
+
+        with patch("gateway.api_executor.time.monotonic", side_effect=[0, 5, 11, 12, 13]), \
+             patch("gateway.api_executor.time.sleep"), \
+             patch("gateway.api_executor.subprocess.run", side_effect=download):
+            run_id, _, assets, source = _release_workflow_artifact_inventory(
+                client, request, "token", 55, "v1.2.3", SHA, "release-distribution", 60,
+            )
+        self.assertEqual(run_id, 123)
+        self.assertTrue(client.dispatched)
+        self.assertEqual(client.dispatch_payload["inputs"]["gateway_request_id"], request.request_id)
+        self.assertEqual(source["event"], "workflow_dispatch")
+        self.assertTrue(source["dispatch_requested"])
+        self.assertEqual(len(assets), 2)
+
+    def test_failed_tag_push_retry_fails_closed_when_artifact_or_release_exists(self):
+        from gateway.api_executor import _release_workflow_artifact_inventory
+
+        class UnsafeRetryClient(ArtifactInventoryClient):
+            def __init__(self, artifact=False, release=False):
+                self.artifact = artifact
+                self.release = release
+
+            def paginate(self, path):
+                if path.endswith("/actions/workflows"):
+                    return super().paginate(path)
+                if "/actions/workflows/55/runs?" in path:
+                    return [{
+                        "id": 122, "workflow_id": 55, "event": "push", "status": "completed",
+                        "conclusion": "failure", "head_branch": "v1.2.3", "head_sha": SHA,
+                        "path": ".github/workflows/release-distribution.yml",
+                    }]
+                if path.endswith("/actions/runs/122/artifacts"):
+                    return [{"id": 88, "name": "release-distribution", "expired": False}] if self.artifact else []
+                if path.endswith("/releases"):
+                    return [{"tag_name": "v1.2.3", "draft": True}] if self.release else []
+                raise AssertionError("unexpected PAGINATE " + path)
+
+        request = make_request(retry_of_issue_number=15167)
+        for client, message in (
+            (UnsafeRetryClient(artifact=True), "produced artifacts"),
+            (UnsafeRetryClient(release=True), "already references the tag"),
+        ):
+            with self.subTest(message=message), patch("gateway.api_executor.time.monotonic", side_effect=[0, 5, 11]):
+                with self.assertRaisesRegex(TaskError, message):
+                    _release_workflow_artifact_inventory(
+                        client, request, "token", 55, "v1.2.3", SHA, "release-distribution", 60,
+                    )
+
+    def test_failed_tag_push_without_retry_predecessor_remains_terminal(self):
+        from gateway.api_executor import _release_workflow_artifact_inventory
+
+        class FailedTagPushClient(ArtifactInventoryClient):
+            def paginate(self, path):
+                if path.endswith("/actions/workflows"):
+                    return super().paginate(path)
+                if "/actions/workflows/55/runs?" in path:
+                    return [{
+                        "id": 122, "workflow_id": 55, "event": "push", "status": "completed",
+                        "conclusion": "failure", "head_branch": "v1.2.3", "head_sha": SHA,
+                        "path": ".github/workflows/release-distribution.yml",
+                    }]
+                return super().paginate(path)
+
+        with patch("gateway.api_executor.time.monotonic", side_effect=[0, 1]):
+            with self.assertRaisesRegex(TaskError, "completed with failure"):
+                _release_workflow_artifact_inventory(
+                    FailedTagPushClient(), make_request(), "token", 55,
+                    "v1.2.3", SHA, "release-distribution", 60,
+                )
 
 
 class ArtifactInventoryTests(unittest.TestCase):
