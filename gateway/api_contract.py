@@ -960,8 +960,11 @@ def parse_request(body: str) -> GatewayRequest:
     if not isinstance(params, dict):
         raise TaskError("params must be a JSON object")
     _check_json_depth(params)
-    if operation == "rest.repository.auto_merge.update" and type(params.get("allow_auto_merge")) is not bool:
-        raise TaskError("allow_auto_merge must be a boolean")
+    if operation == "rest.repository.auto_merge.update":
+        if type(params.get("allow_auto_merge")) is not bool:
+            raise TaskError("allow_auto_merge must be a boolean")
+        if "delete_branch_on_merge" in params and type(params.get("delete_branch_on_merge")) is not bool:
+            raise TaskError("delete_branch_on_merge must be a boolean")
     if operation == "rest.repository.default_branch.update":
         for field in ("expected_current_default_branch", "default_branch"):
             branch = params.get(field)
