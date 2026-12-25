@@ -1765,6 +1765,8 @@ class ReleaseWorkflowPublishedResultDiagnosisTests(unittest.TestCase):
         return request, record, result, responses, read_public
 
     def test_exact_dispatched_release_run_and_published_assets_resolve_without_retry(self):
+        from gateway.reconciliation import mutation_evidence_digest
+
         request, record, result, _responses, read_public = self._case()
         decision = diagnose_read_only(request, record, result, read_public)
         self.assertEqual(decision["status"], "resolved", decision)
