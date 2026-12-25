@@ -310,6 +310,9 @@ jobs:
           IDEMPOTENCY_KEY: ${{ inputs.idempotency_key }}
           OPERATION: ${{ inputs.operation }}
           EXPECTED_REPOSITORY: ${{ inputs.repository }}
+          TARGET_REPOSITORY: ${{ inputs.repository }}
+          WORKFLOW: ${{ inputs.workflow }}
+          TARGET_REF: ${{ inputs.ref }}
         run: |
           set -euo pipefail
           monotonic_ms() {
