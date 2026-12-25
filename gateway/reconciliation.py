@@ -785,6 +785,7 @@ def _diagnose_release_create(
 ) -> dict[str, Any]:
     tag_name = params.get("tag_name")
     expected_target_sha = data.get("target_sha")
+    expected_release_id = data.get("id")
     expected_draft = params.get("draft", True)
     expected_prerelease = params.get("prerelease")
     if (
@@ -793,6 +794,7 @@ def _diagnose_release_create(
         or not isinstance(params.get("body"), str)
         or type(expected_draft) is not bool
         or type(expected_prerelease) is not bool
+        or type(expected_release_id) is not int or expected_release_id <= 0
         or not isinstance(expected_target_sha, str)
         or not re.fullmatch(r"[0-9a-f]{40}", expected_target_sha)
         or (params.get("target_commitish") is not None and params.get("target_commitish") != expected_target_sha)
@@ -821,6 +823,8 @@ def _diagnose_release_create(
         "prerelease": expected_prerelease,
     }
     mismatches = [field for field in verified_fields if release.get(field) != expected_values[field]]
+    if release.get("id") != expected_release_id:
+        mismatches.append("id")
     if mismatches:
         return _unresolved(
             ReasonCode.SEMANTIC_READBACK_UNVERIFIED.value,
@@ -1170,6 +1174,7 @@ def diagnose_read_only(
             and isinstance(params.get("body"), str)
             and type(params.get("prerelease")) is bool
             and type(params.get("draft", True)) is bool
+            and type(data.get("id")) is int and data["id"] > 0
             and isinstance(data.get("target_sha"), str)
             and re.fullmatch(r"[0-9a-f]{40}", data["target_sha"])
         ):
