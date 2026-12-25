@@ -9,10 +9,6 @@ The format follows the categories in the [Gateway product release policy](docs/p
 ### Fixed
 - Correlate GH-008 workflow dispatches by the unique Gateway request ID while verifying the tag independently from the exact run branch and source SHA.
 
-
-## [Unreleased]
-
-### Changed
 - Approve the verified Bootstrap v1.0.12 immutable release as the primary Gateway Template Update source pin; retain the prior source only for already-bound plans.
 
 ## [0.5.0] - 2026-12-25
