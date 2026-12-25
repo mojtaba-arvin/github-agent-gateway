@@ -1174,6 +1174,40 @@ def diagnose_read_only(
     data = payload.get("data") if isinstance(payload.get("data"), dict) else {}
     if (
         operation == "bootstrap.adoption"
+        and params.get("operation") == "template_update_apply"
+        and payload.get("status") == "error"
+        and data.get("adoption_status") == "FAILED_NO_TARGET_MUTATION"
+        and data.get("no_writes") is True
+        and data.get("writes_performed") is False
+        and is_verified_no_reachable_change(payload.get("capability_id"), operation, data)
+    ):
+        proof = data["reconciliation"]
+        return {
+            "status": "resolved",
+            "reason_code": ReasonCode.NO_REACHABLE_CHANGE.value,
+            "reason": "Bootstrap Template Update Apply failed before any target mutation; the trusted empty mutation journal and exact default-branch read-back prove no target change. One explicit predecessor-bound retry is authorized.",
+            "resolution": "no_target_mutation",
+            "close_reason": "not_planned",
+            "evidence": {
+                "request_id": request_id,
+                "request_digest": request_digest,
+                "repository": repository,
+                "operation": "bootstrap.adoption",
+                "source_commit": data.get("source_commit"),
+                "destination_base_sha": data.get("destination_base_sha"),
+                "plan_digest": data.get("plan_digest"),
+                "idempotency_key": data.get("idempotency_key"),
+                "terminal_result_comment_id": str(record.get("terminal_result_comment_id") or ""),
+                "workflow_run": str(record.get("terminal_result_run") or ""),
+                "target_mutation_count": proof.get("reachable_mutations"),
+                "default_branch_readback_sha": proof.get("observed_default_branch_sha"),
+                "mutation_evidence_sha256": proof.get("evidence_sha256"),
+                "target_state_sha256": proof.get("target_state_sha256"),
+            },
+            "retry_authorized": True,
+        }
+    if (
+        operation == "bootstrap.adoption"
         and params.get("operation") == "template_update_preview"
         and payload.get("status") == "error"
         and data.get("adoption_status") == "TEMPLATE_UPDATE_PREVIEW_FAILED"
@@ -1638,7 +1672,10 @@ NO_REACHABLE_CHANGE_VERIFIERS: dict[tuple[str, str], frozenset[str]] = {
     # GH-021 is the only verifier with a trusted producer in the executor today.
     # Do not register REST or workflow-dispatch contracts until their read-back
     # producers are implemented and independently bind the journal evidence.
-    ("GH-021", "bootstrap.adoption"): frozenset({"gh021-blob-only-v1"}),
+    ("GH-021", "bootstrap.adoption"): frozenset({
+        "gh021-blob-only-v1",
+        "gh021-no-target-mutation-v1",
+    }),
 }
 
 
