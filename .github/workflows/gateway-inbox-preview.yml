@@ -1,11 +1,17 @@
 name: Gateway Issue Inbox preview
-run-name: Gateway Issue Inbox preview / issue-${{ github.event.issue.number }}
+run-name: Gateway Issue Inbox preview / issue-${{ inputs.issue_number || github.event.issue.number }}
 
 on:
   issues:
     types: [opened]
   issue_comment:
     types: [created]
+  workflow_dispatch:
+    inputs:
+      issue_number:
+        description: Exact open Gateway request Issue to recover through normal Preview admission
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -14,7 +20,7 @@ permissions:
 # Different event types must share one lock: otherwise both can observe an empty
 # queue-marker history and append incompatible initial-admission preview_run values.
 concurrency:
-  group: gateway-inbox-admission-${{ github.event.issue.number }}
+  group: gateway-inbox-admission-${{ inputs.issue_number || github.event.issue.number }}
   cancel-in-progress: false
 
 jobs:
@@ -26,14 +32,13 @@ jobs:
       idempotency_key: ${{ steps.request.outputs.idempotency_key }}
       operation: ${{ steps.request.outputs.operation }}
       queued: ${{ steps.enqueue.outputs.queued }}
-      issue_number: ${{ github.event.issue.number }}
+      issue_number: ${{ steps.extract-request.outputs.issue_number }}
     if: >-
-      github.event.issue.pull_request == null &&
       github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
-      startsWith(github.event.issue.body || '', 'gateway-request:v1') &&
       (
-        (github.event_name == 'issues' && github.event.action == 'opened') ||
-        (github.event_name == 'issue_comment' && github.event.comment.body == '/gateway retry' && github.event.comment.user.id == github.event.issue.user.id)
+        (github.event_name == 'issues' && github.event.action == 'opened' && github.event.issue.pull_request == null && startsWith(github.event.issue.body || '', 'gateway-request:v1')) ||
+        (github.event_name == 'issue_comment' && github.event.issue.pull_request == null && startsWith(github.event.issue.body || '', 'gateway-request:v1') && github.event.comment.body == '/gateway retry' && github.event.comment.user.id == github.event.issue.user.id) ||
+        (github.event_name == 'workflow_dispatch' && inputs.issue_number != '')
       )
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -53,34 +58,63 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Extract the request without logging its contents
+      - name: Extract and authenticate the exact source Issue without logging its contents
         id: extract-request
         env:
           GH_TOKEN: ${{ github.token }}
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          ISSUE_NUMBER_INPUT: ${{ inputs.issue_number }}
         run: |
           set -euo pipefail
           python - <<'PY'
           import json, os, subprocess
           from pathlib import Path
           event=json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
-          issue=event["issue"]
-          if "pull_request" in issue:
-              raise SystemExit("Gateway requests must be Issues, not pull requests")
-          if event.get("action") == "created":
-              comment=event.get("comment") or {}
-              if comment.get("body") != "/gateway retry" or str((comment.get("user") or {}).get("id")) != str((issue.get("user") or {}).get("id")):
-                  raise SystemExit("Only the original request author may explicitly resubmit with /gateway retry")
+          recovery=os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch"
+          if recovery:
+              number=os.environ.get("ISSUE_NUMBER_INPUT", "")
+              if not number.isdigit() or int(number) <= 0:
+                  raise SystemExit("recovery requires one exact positive Issue number")
+              issue=json.loads(subprocess.check_output(
+                  ["gh","api",f"repos/{os.environ['GITHUB_REPOSITORY']}/issues/{number}"],text=True
+              ))
+              if "pull_request" in issue:
+                  raise SystemExit("Gateway requests must be Issues, not pull requests")
+              if issue.get("state") != "open":
+                  raise SystemExit("recovery accepts only open Gateway request Issues")
               labels={item.get("name") for item in (issue.get("labels") or []) if isinstance(item,dict)}
               if labels & {"gateway-result-unconfirmed", "gateway-manual-review", "gateway-reconciliation-required"}:
-                  raise SystemExit("Finalized or legacy review receipts cannot be reopened or retried; create a new request ID")
-              if issue.get("state") != "open":
-                  subprocess.run(["gh","api","--method","PATCH",f"repos/{os.environ['GITHUB_REPOSITORY']}/issues/{issue['number']}", "-f","state=open"],check=True,stdout=subprocess.DEVNULL)
-          elif issue.get("state") != "open":
-              raise SystemExit("Gateway requests must be open Issues")
+                  raise SystemExit("finalized or manual-review requests cannot be automatically re-admitted")
+              comments=json.loads(subprocess.check_output(
+                  ["gh","api","--paginate","--slurp",f"repos/{os.environ['GITHUB_REPOSITORY']}/issues/{number}/comments?per_page=100"],text=True
+              ))
+              all_comments=[item for page in comments for item in page]
+              if any(isinstance(item.get("body"),str) and item["body"].startswith(("gateway-queue:v1","gateway-preview:v1","gateway-inbox:v1","gateway-result:v1")) for item in all_comments):
+                  raise SystemExit("source Issue already has a Preview, admission, diagnosis, or terminal result marker")
+          else:
+              issue=event["issue"]
+              if "pull_request" in issue:
+                  raise SystemExit("Gateway requests must be Issues, not pull requests")
+              if event.get("action") == "created":
+                  comment=event.get("comment") or {}
+                  if comment.get("body") != "/gateway retry" or str((comment.get("user") or {}).get("id")) != str((issue.get("user") or {}).get("id")):
+                      raise SystemExit("Only the original request author may explicitly resubmit with /gateway retry")
+                  labels={item.get("name") for item in (issue.get("labels") or []) if isinstance(item,dict)}
+                  if labels & {"gateway-result-unconfirmed", "gateway-manual-review", "gateway-reconciliation-required"}:
+                      raise SystemExit("Finalized or legacy review receipts cannot be reopened or retried; create a new request ID")
+                  if issue.get("state") != "open":
+                      subprocess.run(["gh","api","--method","PATCH",f"repos/{os.environ['GITHUB_REPOSITORY']}/issues/{issue['number']}", "-f","state=open"],check=True,stdout=subprocess.DEVNULL)
+              elif issue.get("state") != "open":
+                  raise SystemExit("Gateway requests must be open Issues")
           body=issue.get("body") or ""
           if not body.startswith("gateway-request:v1\n"):
               raise SystemExit("Gateway request envelope is missing")
           Path("gateway-request.txt").write_text(body,encoding="utf-8")
+          with open(os.environ["GITHUB_OUTPUT"],"a",encoding="utf-8") as output:
+              output.write(f"issue_number={issue['number']}\n")
+              output.write(f"actor_id={issue['user']['id']}\n")
+              output.write(f"actor_login={issue['user']['login']}\n")
           PY
 
       - name: Validate envelope, schema, and operation parameters
@@ -94,7 +128,7 @@ jobs:
         if: always() && steps.extract-request.outcome == 'success'
         env:
           GATEWAY_APP_TOKEN: ${{ github.token }}
-          ACTOR_ID: ${{ github.event.issue.user.id }}
+          ACTOR_ID: ${{ steps.extract-request.outputs.actor_id }}
         run: |
           set -euo pipefail
           python scripts/check_target_visibility.py --body-file gateway-request.txt --actor-id "$ACTOR_ID"
@@ -108,7 +142,7 @@ jobs:
         if: steps.normalize-title.outputs.title != ''
         env:
           GH_TOKEN: ${{ github.token }}
-          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          ISSUE_NUMBER: ${{ steps.extract-request.outputs.issue_number }}
           CANONICAL_TITLE: ${{ steps.normalize-title.outputs.title }}
         run: gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER" -f "title=$CANONICAL_TITLE" >/dev/null
 
@@ -116,8 +150,8 @@ jobs:
         id: request
         if: steps.contract.outcome == 'success' && steps.target-visibility.outcome == 'success'
         env:
-          ACTOR_ID: ${{ github.event.issue.user.id }}
-          ACTOR_LOGIN: ${{ github.event.issue.user.login }}
+          ACTOR_ID: ${{ steps.extract-request.outputs.actor_id }}
+          ACTOR_LOGIN: ${{ steps.extract-request.outputs.actor_login }}
         run: |
           set -euo pipefail
           python -m gateway.api_cli validate --body-file gateway-request.txt --actor-id "$ACTOR_ID" --actor-login "$ACTOR_LOGIN"
@@ -127,7 +161,7 @@ jobs:
         if: steps.request.outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
-          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          ISSUE_NUMBER: ${{ steps.extract-request.outputs.issue_number }}
           REQUEST_ID: ${{ steps.request.outputs.request_id }}
           IDEMPOTENCY_KEY: ${{ steps.request.outputs.idempotency_key }}
           OPERATION: ${{ steps.request.outputs.operation }}
@@ -216,10 +250,10 @@ jobs:
         if: steps.request.outcome == 'success' && steps.duplicate-validation.outcome == 'success' && steps.target-visibility.outputs.private_target != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          ISSUE_NUMBER: ${{ steps.extract-request.outputs.issue_number }}
           REQUEST_ID: ${{ steps.request.outputs.request_id }}
           REQUEST_DIGEST: ${{ steps.request.outputs.request_digest }}
-          ACTOR_ID: ${{ github.event.issue.user.id }}
+          ACTOR_ID: ${{ steps.extract-request.outputs.actor_id }}
           REPOSITORY: ${{ steps.request.outputs.repository }}
           IDEMPOTENCY_KEY: ${{ steps.request.outputs.idempotency_key }}
           OPERATION: ${{ steps.request.outputs.operation }}
@@ -292,7 +326,7 @@ jobs:
         if: steps.enqueue.outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
-          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          ISSUE_NUMBER: ${{ steps.extract-request.outputs.issue_number }}
         run: |
           set -euo pipefail
           python scripts/reconcile_gateway_request_label.py
@@ -300,7 +334,7 @@ jobs:
         if: always() && steps.target-visibility.outputs.private_target == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          ISSUE_NUMBER: ${{ steps.extract-request.outputs.issue_number }}
           RUN_ID: ${{ github.run_id }}
         run: |
           set -euo pipefail
@@ -331,7 +365,7 @@ jobs:
         if: failure() && steps.target-visibility.outputs.private_target != 'true' && steps.enqueue.outputs.queued != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          ISSUE_NUMBER: ${{ steps.extract-request.outputs.issue_number }}
           REQUEST_ID: ${{ steps.request.outputs.request_id || '' }}
           REQUEST_DIGEST: ${{ steps.request.outputs.request_digest || '' }}
           TARGET_REPOSITORY: ${{ steps.request.outputs.repository || '' }}
