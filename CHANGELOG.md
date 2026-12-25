@@ -13,6 +13,11 @@ The format follows the categories in the [Gateway product release policy](docs/p
 ### Added
 - Permit one reconciliation-authorized reuse of an exact successful tag-push artifact after a prior non-retryable GH-008 executor rejection proves zero target mutations; preserve the existing failed-run/expired-artifact retry constraints.
 
+## [0.4.1] - 2026-12-25
+
+### Fixed
+- Upload the exact release provenance manifest as an Actions artifact so GH-008 can verify and retrieve the tag-bound workflow output.
+
 ## [0.4.0] - 2026-12-25
 
 ### Fixed
