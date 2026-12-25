@@ -3192,18 +3192,23 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
                     "run_id": run_id if type(run_id) is int and run_id > 0 else None,
                     "retry_authorized": False,
                 }, warning="GitHub accepted the workflow dispatch but returned incomplete or mismatched run details. Do not redispatch; reconcile the target run read-only.")
-            try:
-                run = client.get(f"{repo}/actions/runs/{run_id}")
-            except Exception:
-                return _result(op, "result_unconfirmed", {
-                    "request_id": request.request_id,
-                    "workflow_id": workflow_id,
-                    "workflow_path": workflow_path,
-                    "target_ref": ref,
-                    "run_id": run_id,
-                    "run_url": html_url,
-                    "retry_authorized": False,
-                }, warning="GitHub returned a run ID, but exact run read-back failed. Do not redispatch; reconcile the target run read-only.")
+            run = None
+            readback_attempts = 0
+            for attempt in range(5):
+                readback_attempts = attempt + 1
+                try:
+                    run = client.get(f"{repo}/actions/runs/{run_id}")
+                    break
+                except GitHubAPIError as exc:
+                    # GitHub can acknowledge workflow_dispatch before the new
+                    # run resource is visible. Retry only an exact-run 404;
+                    # never redispatch and never turn a missing run into success.
+                    if exc.status == 404 and attempt < 4:
+                        time.sleep(1)
+                        continue
+                    break
+                except Exception as exc:
+                    break
             if not isinstance(run, dict):
                 return _result(op, "result_unconfirmed", {
                     "request_id": request.request_id,
@@ -3213,8 +3218,9 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
                     "target_ref": ref,
                     "run_id": run_id,
                     "run_url": html_url,
+                    "readback_attempts": readback_attempts,
                     "retry_authorized": False,
-                }, warning="GitHub returned a run ID, but the run read-back was not an object. Do not redispatch; reconcile the target run read-only.")
+                }, warning="GitHub accepted the workflow dispatch and returned a run ID, but exact run read-back remained unavailable after bounded polling. Do not redispatch; reconcile the target run read-only.")
             run_repository = str(((run.get("repository") or {}).get("full_name")) or "")
             run_path = str(run.get("path") or "").split("@", 1)[0]
             run_branch = run.get("head_branch")
