@@ -497,6 +497,7 @@ def _is_additive_optional_schema_extension(
                 return (
                     isinstance(old_value, list)
                     and isinstance(new_value, list)
+                    and all(isinstance(item, str) for item in old_value + new_value)
                     and len(old_value) == len(set(old_value))
                     and len(new_value) == len(set(new_value))
                     and set(old_value).issubset(new_value)
