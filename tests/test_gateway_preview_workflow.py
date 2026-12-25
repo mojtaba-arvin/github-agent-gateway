@@ -18,7 +18,7 @@ class GatewayPreviewWorkflowTests(unittest.TestCase):
         workflow = Path(__file__).resolve().parents[1] / ".github/workflows/gateway-inbox-preview.yml"
         content = workflow.read_text(encoding="utf-8")
         self.assertIn("group: gateway-inbox-admission-${{ inputs.issue_number || github.event.issue.number }}", content)
-        self.assertNotIn("group: gateway-inbox-admission-${{ github.event.issue.number }}-${{ github.event_name }}", content)
+        self.assertNotIn("group: gateway-inbox-admission-${{ inputs.issue_number || github.event.issue.number }}-${{ github.event_name }}", content)
         self.assertIn("cancel-in-progress: false", content)
 
     def test_exact_issue_recovery_reuses_normal_preview_and_original_actor_identity(self):
