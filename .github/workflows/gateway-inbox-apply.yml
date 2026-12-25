@@ -228,6 +228,7 @@ jobs:
           EXPECTED_REQUEST_ID: ${{ inputs.request_id }}
           EXPECTED_DIGEST: ${{ inputs.request_digest }}
           EXPECTED_REPOSITORY: ${{ inputs.repository }}
+          TARGET_REPOSITORY: ${{ inputs.repository }}
           WORKFLOW: ${{ steps.validate-request.outputs.workflow }}
           TARGET_REF: ${{ steps.validate-request.outputs.ref }}
         run: |
@@ -324,7 +325,7 @@ jobs:
           if [[ "$OPERATION" == "rest.releases.publish_from_workflow" ]]; then
             IDEMPOTENCY_QUERY="repo:${GITHUB_REPOSITORY} is:issue in:comments \"${IDEMPOTENCY_KEY}\""
           elif [[ "$OPERATION" == "workflow.dispatch" ]]; then
-            IDEMPOTENCY_QUERY="repo:${GITHUB_REPOSITORY} is:issue in:body \"${EXPECTED_REPOSITORY}\" \"${WORKFLOW}\" \"${TARGET_REF}\""
+            IDEMPOTENCY_QUERY="repo:${GITHUB_REPOSITORY} is:issue in:body \"${TARGET_REPOSITORY}\" \"${WORKFLOW}\" \"${TARGET_REF}\""
           else
             IDEMPOTENCY_QUERY="repo:${GITHUB_REPOSITORY} is:issue in:body \"${IDEMPOTENCY_KEY}\""
           fi
