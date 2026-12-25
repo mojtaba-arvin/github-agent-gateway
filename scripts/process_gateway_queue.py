@@ -58,6 +58,19 @@ METRICS={"api_calls":0,"api_reads":0,"api_writes":0,"api_errors":0,"http_error_r
 def has_reconciliation_label(labels:set[str])->bool:
     return bool({MANUAL_REVIEW_LABEL,LEGACY_MANUAL_REVIEW_LABEL,LEGACY_AWAITING_MERGE_LABEL}&labels)
 
+def is_manual_review_candidate(issue:dict[str,Any],labels:set[str],targeted_issue_number:int|None=None)->bool:
+    """Allow explicit read-only re-diagnosis of one closed unconfirmed receipt."""
+    if "gateway-request" in labels:
+        return False
+    targeted_finalized_receipt=(
+        type(targeted_issue_number) is int
+        and issue.get("number")==targeted_issue_number
+        and FINALIZED_UNCONFIRMED_LABEL in labels
+    )
+    if targeted_finalized_receipt:
+        return True
+    return issue.get("state")=="open" and has_reconciliation_label(labels)
+
 def add_manual_review(items:list[dict[str,Any]],issue:dict[str,Any],record:dict[str,Any])->None:
     number=issue.get("number")
     if type(number) is not int or any(item.get("issue_number")==number for item in items): return
@@ -2387,7 +2400,9 @@ def main()->int:
         if not isinstance(issue.get("number"),int) or not is_gateway_request_issue(issue): continue
         issue_labels={item.get("name") for item in (issue.get("labels") or []) if isinstance(item,dict)}
         if scan_mode=="active_queue" and "gateway-request" not in issue_labels: continue
-        if scan_mode=="manual_review" and (issue.get("state")!="open" or not has_reconciliation_label(issue_labels) or "gateway-request" in issue_labels): continue
+        targeted_number_raw=os.environ.get("GATEWAY_MANUAL_REVIEW_ISSUE_NUMBER","").strip()
+        targeted_number=int(targeted_number_raw) if targeted_number_raw.isdigit() else None
+        if scan_mode=="manual_review" and not is_manual_review_candidate(issue,issue_labels,targeted_number): continue
         comment_group=comment_scan_group(issue)
         METRICS[f"{comment_group}_issues_scanned"]+=1
         comments=comments_by_issue.get(issue["number"],[])
