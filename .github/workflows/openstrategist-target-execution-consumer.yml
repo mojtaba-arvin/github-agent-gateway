@@ -1,36 +1,30 @@
 name: OpenStrategist target execution consumer
+run-name: OpenStrategist target consumer / ${{ inputs.gateway_request_id }} / ${{ inputs.preflight_run_id }}
 
 on:
   workflow_dispatch:
     inputs:
-      preflight_run_id:
-        description: Exact successful OpenStrategist preflight run
-        required: true
-        type: string
-      expected_preflight_request_id:
-        description: Request ID bound into the OpenStrategist preflight artifact
-        required: true
-        type: string
       gateway_request_id:
-        description: Gateway request ID that dispatched this consumer
         required: true
         type: string
       gateway_source_issue_number:
-        description: Gateway request issue number
         required: true
         type: string
       gateway_requester_id:
-        description: Requesting GitHub actor ID
         required: true
         type: string
       gateway_requester_login:
-        description: Requesting GitHub actor login
+        required: true
+        type: string
+      preflight_run_id:
+        required: true
+        type: string
+      expected_preflight_request_id:
         required: true
         type: string
 
 permissions:
   contents: read
-  issues: write
 
 concurrency:
   group: openstrategist-target-execution-${{ inputs.gateway_request_id }}
@@ -38,37 +32,78 @@ concurrency:
 
 jobs:
   consume:
+    if: github.ref == 'refs/heads/main' && github.actor == 'mojtaba-repository-automation[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    permissions:
+      contents: read
+      issues: write
     steps:
-      - name: Checkout Gateway consumer
-        uses: actions/checkout@v4
+      - name: Checkout protected Gateway source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
 
       - name: Validate owner-authored Gateway request
         env:
           GH_TOKEN: ${{ github.token }}
-          REQUEST_ID: ${{ inputs.gateway_request_id }}
           ISSUE_NUMBER: ${{ inputs.gateway_source_issue_number }}
-          REQUESTER_ID: ${{ inputs.gateway_requester_id }}
-          REQUESTER_LOGIN: ${{ inputs.gateway_requester_login }}
+          REQUEST_ID: ${{ inputs.gateway_request_id }}
+          ACTOR_ID: ${{ inputs.gateway_requester_id }}
+          ACTOR_LOGIN: ${{ inputs.gateway_requester_login }}
+          PREFLIGHT_RUN_ID: ${{ inputs.preflight_run_id }}
+          EXPECTED_PREFLIGHT_REQUEST_ID: ${{ inputs.expected_preflight_request_id }}
         run: |
           set -euo pipefail
-          issue="$(gh api "repos/\${GITHUB_REPOSITORY}/issues/\${ISSUE_NUMBER}")"
-          test "$(jq -r '.state' <<<"$issue")" = "open"
-          test "$(jq -r '.user.id' <<<"$issue")" = "$REQUESTER_ID"
-          test "$(jq -r '.user.login' <<<"$issue")" = "$REQUESTER_LOGIN"
-          test "$REQUESTER_LOGIN" = "mojtaba-arvin"
-          body="$(jq -r '.body // ""' <<<"$issue")"
-          grep -Fq "request_id" <<<"$body"
-          grep -Fq "$REQUEST_ID" <<<"$body"
+          gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER" > source-issue.json
+          python3 - <<'PY'
+          import json, os, re
+          from pathlib import Path
+          issue=json.loads(Path("source-issue.json").read_text(encoding="utf-8"))
+          user=issue.get("user") or {}
+          if "pull_request" in issue or issue.get("state") != "open":
+              raise SystemExit("source must be an open Gateway Issue")
+          if user.get("id") != 6056661 or user.get("login") != "mojtaba-arvin":
+              raise SystemExit("source Issue is not authored by the repository owner")
+          if str(user.get("id")) != os.environ["ACTOR_ID"] or user.get("login") != os.environ["ACTOR_LOGIN"]:
+              raise SystemExit("Gateway-injected requester identity does not match the source Issue")
+          lines=(issue.get("body") or "").splitlines()
+          if not lines or lines[0].strip() != "gateway-request:v1":
+              raise SystemExit("source Issue is not a Gateway request")
+          try:
+              payload=json.loads("\n".join(lines[1:]))
+          except json.JSONDecodeError:
+              raise SystemExit("Gateway request payload is invalid JSON") from None
+          params=payload.get("params") or {}
+          inputs=params.get("inputs") or {}
+          if (
+              payload.get("request_id") != os.environ["REQUEST_ID"]
+              or payload.get("operation") != "workflow.dispatch"
+              or (payload.get("target") or {}).get("repository") != os.environ["GITHUB_REPOSITORY"]
+              or params.get("workflow") != ".github/workflows/openstrategist-target-execution-consumer.yml"
+              or params.get("ref") != "main"
+              or params.get("request_id_input") != "gateway_request_id"
+              or params.get("source_issue_number_input") != "gateway_source_issue_number"
+              or params.get("actor_id_input") != "gateway_requester_id"
+              or params.get("actor_login_input") != "gateway_requester_login"
+              or params.get("idempotency_key") != os.environ["REQUEST_ID"]
+              or set(inputs) != {"preflight_run_id", "expected_preflight_request_id"}
+              or inputs.get("preflight_run_id") != os.environ["PREFLIGHT_RUN_ID"]
+              or inputs.get("expected_preflight_request_id") != os.environ["EXPECTED_PREFLIGHT_REQUEST_ID"]
+          ):
+              raise SystemExit("Gateway request does not match exact target-execution consumer invocation")
+          if not re.fullmatch(r"[1-9][0-9]{0,19}", os.environ["PREFLIGHT_RUN_ID"]):
+              raise SystemExit("preflight run ID is invalid")
+          if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{7,127}", os.environ["EXPECTED_PREFLIGHT_REQUEST_ID"]):
+              raise SystemExit("expected preflight request ID is invalid")
+          print("Verified owner-authored exact-scope target-execution request.")
 
       - name: Mint OpenStrategist record token
         id: openstrategist-token
-        uses: actions/create-github-app-token@v1
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
         with:
-          app-id: ${{ vars.GATEWAY_APP_ID }}
+          client-id: ${{ vars.GATEWAY_APP_ID }}
           private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
           owner: mojtaba-arvin
           repositories: openstrategist
@@ -84,7 +119,7 @@ jobs:
           PREFLIGHT_RUN_ID: ${{ inputs.preflight_run_id }}
         run: |
           set -euo pipefail
-          run="$(gh api "repos/mojtaba-arvin/openstrategist/actions/runs/\${PREFLIGHT_RUN_ID}")"
+          run="$(gh api "repos/mojtaba-arvin/openstrategist/actions/runs/$PREFLIGHT_RUN_ID")"
           test "$(jq -r '.status' <<<"$run")" = "completed"
           test "$(jq -r '.conclusion' <<<"$run")" = "success"
           sha="$(jq -r '.head_sha' <<<"$run")"
@@ -92,11 +127,12 @@ jobs:
           echo "head_sha=$sha" >> "$GITHUB_OUTPUT"
 
       - name: Checkout exact OpenStrategist preflight source
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: mojtaba-arvin/openstrategist
           ref: ${{ steps.preflight.outputs.head_sha }}
           path: openstrategist
+          fetch-depth: 1
           token: ${{ steps.openstrategist-token.outputs.token }}
           persist-credentials: false
 
@@ -106,8 +142,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install OpenStrategist validation dependencies
-        run: |
-          python -m pip install --disable-pip-version-check -r openstrategist/requirements-test.txt
+        run: python -m pip install --disable-pip-version-check -r openstrategist/requirements-test.txt
 
       - name: Validate target execution plan before token minting
         id: inspect
@@ -123,9 +158,9 @@ jobs:
       - name: Mint least-privilege target token for pull request
         if: steps.inspect.outputs.target_action == 'pull_request.create'
         id: target-pr-token
-        uses: actions/create-github-app-token@v1
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
         with:
-          app-id: ${{ vars.GATEWAY_APP_ID }}
+          client-id: ${{ vars.GATEWAY_APP_ID }}
           private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
           owner: ${{ steps.inspect.outputs.target_owner }}
           repositories: ${{ steps.inspect.outputs.target_repository }}
@@ -139,9 +174,9 @@ jobs:
       - name: Mint least-privilege target token for issue close
         if: steps.inspect.outputs.target_action == 'issue.close'
         id: target-issue-token
-        uses: actions/create-github-app-token@v1
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
         with:
-          app-id: ${{ vars.GATEWAY_APP_ID }}
+          client-id: ${{ vars.GATEWAY_APP_ID }}
           private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
           owner: ${{ steps.inspect.outputs.target_owner }}
           repositories: ${{ steps.inspect.outputs.target_repository }}
@@ -161,9 +196,23 @@ jobs:
           RESULT_FILE: target-execution-result.json
         run: python scripts/consume_openstrategist_target_execution.py --phase execute
 
+      - name: Record failure before target execution
+        if: failure() && steps.inspect.outcome == 'success' && steps.execute.outcome == 'skipped'
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          path=Path("target-execution-result.json")
+          result=json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+          if result.get("status") == "ready":
+              result.update(status="failed",reason="target_token_mint_or_workflow_step_failed",
+                            target_repo_write_performed=False)
+              path.write_text(json.dumps(result,indent=2,sort_keys=True)+"\n",encoding="utf-8")
+          PY
+
       - name: Upload execution result
         if: always() && hashFiles('target-execution-result.json') != ''
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: target-execution-result-${{ inputs.gateway_request_id }}
           path: target-execution-result.json
@@ -176,25 +225,27 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           ISSUE_NUMBER: ${{ inputs.gateway_source_issue_number }}
           RESULT_FILE: target-execution-result.json
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
-          status="$(jq -r '.status // "failed"' "$RESULT_FILE")"
-          reason="$(jq -r '.reason // ""' "$RESULT_FILE")"
-          execution_id="$(jq -r '.execution_id // ""' "$RESULT_FILE")"
-          target="$(jq -r '.target_repository // ""' "$RESULT_FILE")"
-          action="$(jq -r '.action // ""' "$RESULT_FILE")"
-          record_pr="$(jq -r '.execution_record_pr.pull_request_url // ""' "$RESULT_FILE")"
-          body="$(printf '%s\n' \
-            '<!-- gateway-result:v1 -->' \
-            "Status: \${status}" \
-            "Execution: \${execution_id}" \
-            "Target: \${target}" \
-            "Action: \${action}" \
-            "Reason: \${reason}" \
-            "Execution record PR: \${record_pr}" \
-            '' \
-            'The consumer validates the exact preflight SHA, Gate 1 cohort mapping, owner Decision Record, registered Measurement Contract, evidence ledger digest, and case authorization before minting a target-repository token.')"
-          gh api "repos/\${GITHUB_REPOSITORY}/issues/\${ISSUE_NUMBER}/comments" --method POST -f body="$body"
-          if [[ "$status" == "completed" ]]; then
-            gh api "repos/\${GITHUB_REPOSITORY}/issues/\${ISSUE_NUMBER}" --method PATCH -f state=closed -f state_reason=completed >/dev/null
-          fi
+          python3 - <<'PY'
+          import json, os, subprocess
+          from pathlib import Path
+          result=json.loads(Path(os.environ["RESULT_FILE"]).read_text(encoding="utf-8"))
+          body=("gateway-result:v1\n\n"
+                f"Request: {result.get('execution_id')}\nStatus: {result.get('status')}\n"
+                f"Target: {result.get('target_repository')}\nAction: {result.get('action')}\n"
+                f"Target repository write performed: {result.get('target_repo_write_performed')}\n"
+                f"Reason: {result.get('reason')}\n"
+                f"Execution record PR: {(result.get('execution_record_pr') or {}).get('pull_request_url')}\n"
+                f"Consumer workflow run: {os.environ['RUN_URL']}\n\n"
+                + json.dumps(result,ensure_ascii=False,indent=2,sort_keys=True))
+          subprocess.run(["gh","api","--method","POST",
+              f"repos/{os.environ['GITHUB_REPOSITORY']}/issues/{os.environ['ISSUE_NUMBER']}/comments",
+              "-f",f"body={body}"],check=True,stdout=subprocess.DEVNULL)
+          if result.get("status") == "completed":
+              subprocess.run(["gh","api","--method","PATCH",
+                  f"repos/{os.environ['GITHUB_REPOSITORY']}/issues/{os.environ['ISSUE_NUMBER']}",
+                  "-f","state=closed","-f","state_reason=completed"],
+                  check=True,stdout=subprocess.DEVNULL)
+          PY
