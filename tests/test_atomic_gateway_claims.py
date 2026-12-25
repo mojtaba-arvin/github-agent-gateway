@@ -329,7 +329,7 @@ class AtomicGatewayClaimTests(unittest.TestCase):
         key = "template-update-v1:" + "d" * 64
         predecessor_request_id = "bootstrap-apply-predecessor"
         predecessor_digest = "a" * 64
-        predecessor_body = "gateway-request:v1\\n" + json.dumps({
+        predecessor_body = "gateway-request:v1\n" + json.dumps({
             "schema_version": 1,
             "request_id": predecessor_request_id,
             "operation": "bootstrap.adoption",
