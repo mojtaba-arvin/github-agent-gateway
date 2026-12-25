@@ -1068,7 +1068,7 @@ def update_product_catalog(content: str, newest: dict[str, Any], old_sha: str, o
 def update_test_contract(content: str, newest: dict[str, Any], old_sha: str,
                          compatibility_sources: list[str]) -> str:
     source_assertion = re.compile(
-        rf'(self\.assertEqual\(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,\s*"){re.escape(old_sha)}(")'
+        r'(self\.assertEqual\(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,\s*")[0-9a-f]{40}(")'
     )
     updated, source_count = source_assertion.subn(
         rf'\g<1>{newest["release_commit"]}\g<2>',
