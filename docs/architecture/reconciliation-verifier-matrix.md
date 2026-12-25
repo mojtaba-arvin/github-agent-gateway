@@ -10,7 +10,7 @@ Reconciliation is a separate, bounded, read-only process. It may inspect public 
 
 | Operation family | Required read-back | Resolved outcome | Retry policy |
 |---|---|---|---|
-| `workflow.dispatch` | Exact target run ID, repository, workflow ID/path, `workflow_dispatch` event, target ref, and request ID correlation | `dispatch_confirmed` | Never redispatch an ambiguous or already-correlated run |
+| `workflow.dispatch` | Exact target run ID when available; otherwise exact workflow metadata plus a complete, bounded (≤1,000 runs) `workflow_dispatch` inventory correlated by request ID, workflow path, event, and target ref. A zero-match result requires a complete inventory and a 10-minute consistency window. | `dispatch_confirmed` or proven `no_target_mutation` | Never redispatch an ambiguous or already-correlated run; inventory absence does not itself authorize retry |
 | `rest.pull_requests.update_branch` | Exact PR, head ref/SHA, base ref/SHA, and complete compare read-back | Update applied or exact HTTP 422 rejection | No automatic retry |
 | `rest.refs.delete` | Exact named ref absence plus pinned default-branch SHA and lifecycle evidence | Ref deletion confirmed or no reachable change | No automatic retry |
 | `rest.request` (`PUT /immutable-releases`) | Exact `enabled` boolean on the public target | Requested postcondition present or absent | No automatic retry |
@@ -20,6 +20,8 @@ Reconciliation is a separate, bounded, read-only process. It may inspect public 
 | `rest.releases.publish_from_workflow` | Exact workflow, run, immutable tag, release, artifact, and source SHA evidence | Published release or narrowly proven safe retry | Retry only when the release-specific verifier explicitly returns `RELEASE_WORKFLOW_SAFE_TO_RETRY` and binds the predecessor Issue |
 
 The verifier for `rest.releases.create` requires the executor result to preserve the exact peeled target commit SHA. A matching release name alone is not sufficient.
+
+A missing executor `run_id` is not treated as proof that no target dispatch occurred. The verifier resolves the target workflow metadata, paginates its public workflow-dispatch inventory up to 1,000 runs, and requires complete stable pagination. Exactly one request-ID match must also match workflow ID/path, event, and ref; zero matches resolve only after the consistency window; duplicates, mismatches, permission errors, and incomplete inventories remain unresolved.
 
 ## Fail-closed operations without a registered verifier
 
