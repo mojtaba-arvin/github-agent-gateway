@@ -368,7 +368,9 @@ def api(token:str,method:str,path:str,payload:Any=None)->tuple[Any,dict[str,str]
     if gateway_repository: gateway_actions_prefixes.append(f"/repos/{gateway_repository}/actions/")
     if gateway_repository_id: gateway_actions_prefixes.append(f"/repositories/{gateway_repository_id}/actions/")
     request_path=path.split("?",1)[0]
-    if (method.upper()=="GET" and any(request_path.startswith(prefix) for prefix in gateway_actions_prefixes)):
+    if (os.environ.get("GATEWAY_FORCE_JOB_TOKEN_ACTIONS_READ") != "true"
+            and method.upper()=="GET"
+            and any(request_path.startswith(prefix) for prefix in gateway_actions_prefixes)):
         actions_read_token=os.environ.get("GATEWAY_ACTIONS_READ_TOKEN","")
         if actions_read_token:
             effective_token=actions_read_token
@@ -424,6 +426,19 @@ def api(token:str,method:str,path:str,payload:Any=None)->tuple[Any,dict[str,str]
             METRICS["api_errors"]+=1
             METRICS["transport_errors"]+=1
             raise
+def api_with_workflow_job_token(token:str,method:str,path:str,payload:Any=None)->tuple[Any,dict[str,str]]:
+    """Use the repository-scoped workflow token for one Actions read, bypassing the App token."""
+    previous=os.environ.get("GATEWAY_FORCE_JOB_TOKEN_ACTIONS_READ")
+    os.environ["GATEWAY_FORCE_JOB_TOKEN_ACTIONS_READ"]="true"
+    try:
+        return api(token,method,path,payload)
+    finally:
+        if previous is None:
+            os.environ.pop("GATEWAY_FORCE_JOB_TOKEN_ACTIONS_READ",None)
+        else:
+            os.environ["GATEWAY_FORCE_JOB_TOKEN_ACTIONS_READ"]=previous
+
+
 def next_page_path(link_header:str,repository:str,repository_id:str)->str|None:
     import re
     match=re.search(r'<([^>]+)>;\s*rel="next"',link_header or "")
@@ -693,7 +708,7 @@ def repository_queued_run_inventory(token:str,owner:str,name:str,now:int,cancel_
         runs=[]; total=None; pages_observed=0; pagination_complete=False
         total_consistent=True; duplicate_run_ids=False; seen_run_ids=set()
         for _ in range(MAX_WORKFLOW_RUN_PAGES):
-            payload,headers=api(token,"GET",path)
+            payload,headers=api_with_workflow_job_token(token,"GET",path)
             page_runs=payload.get("workflow_runs") if isinstance(payload,dict) else None
             page_total=payload.get("total_count") if isinstance(payload,dict) else None
             if not isinstance(page_runs,list) or any(not isinstance(run,dict) for run in page_runs):
@@ -809,9 +824,18 @@ def repository_queued_run_inventory(token:str,owner:str,name:str,now:int,cancel_
             "oldest_queued_age_seconds":oldest,"oldest_queued_run_id":oldest_run,"inventory":inventory,
             "cancelled_run_ids":[item["run_id"] for item in inventory if item.get("cancellation")=="cancelled_verified"],
             "deleted_run_ids":[item["run_id"] for item in inventory if item.get("cancellation")=="deleted_verified"],
-            "inventory_limit":MAX_REPOSITORY_RUN_INVENTORY,"source_lookup_limit":MAX_STALE_RUN_SOURCE_LOOKUPS}
+            "inventory_limit":MAX_REPOSITORY_RUN_INVENTORY,"source_lookup_limit":MAX_STALE_RUN_SOURCE_LOOKUPS,
+            "credential_kind":"workflow_job_token"}
     except QueueAPIError as exc:
-        return {"available":False,"http_status":exc.status,"error":"repository queued-run inventory unavailable"}
+        rate_limited=is_rate_limit_response(exc.status,exc.headers,exc.message)
+        accepted=exc.headers.get("x-accepted-github-permissions","")
+        return {"available":False,"http_status":exc.status,
+            "error_code":"RATE_LIMITED" if rate_limited else "APP_PERMISSION_DENIED" if exc.status==403 and "Resource not accessible by integration" in exc.message else "HTTP_ERROR",
+            "credential_kind":"workflow_job_token",
+            "accepted_permissions":accepted[:200],
+            "rate_limit_resource":exc.headers.get("x-ratelimit-resource","")[:40],
+            "retry_after":exc.headers.get("retry-after","")[:40],
+            "error":"repository queued-run inventory unavailable"}
     except Exception as exc:
         return {"available":False,"error_type":type(exc).__name__,"error":"repository queued-run inventory unavailable"}
 
