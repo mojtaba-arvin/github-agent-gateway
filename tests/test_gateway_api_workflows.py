@@ -17,6 +17,9 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn("needs: [pr-gate]", publisher)
         permissions = publisher.split("    permissions:\n", 1)[1].split("    steps:", 1)[0]
         self.assertEqual(permissions.strip(), "statuses: write")
+        self.assertIn("GH_TOKEN: ${{ github.token }}", publisher)
+        self.assertNotIn("create-github-app-token", publisher)
+        self.assertNotIn("GATEWAY_APP_ID", publisher)
         self.assertIn("GATE_RESULT: ${{ needs.pr-gate.result }}", publisher)
         self.assertIn("HEAD_SHA: ${{ github.event.pull_request.head.sha }}", publisher)
         self.assertIn('success) STATE=success', publisher)
