@@ -13,7 +13,7 @@ Gateway treats branch-name enforcement as part of Bootstrap initialization, not 
 
 ## Enforcement modes
 
-The policy is pinned to Bootstrap v1.0.5 source commit `7851d6633de8749b8567cd02bcc12e2fa36025fd`, file `scripts/github-repository-bootstrap/bootstrap.sh`.
+The policy is pinned to Bootstrap v1.0.13 source commit `876d8c1164c120be2a3c0fba8c6c67045ab32bc2`, file `scripts/github-repository-bootstrap/bootstrap.sh`.
 
 ### Enterprise Organization
 
@@ -42,9 +42,9 @@ Instead, after the exact-head PR gate succeeds, Gateway verifies that the PR hea
 - `.github/workflows/branch-name-enforcement.yml`
 - `scripts/enforce_branch_name.py`
 
-The result is `POST_CREATE_CLEANUP_VERIFIED`, with `pre_create_blocking=false`. This is explicit post-create cleanup, not a pre-receive rejection. The post-merge audit re-reads both files at the exact merge SHA and requires their Git blob SHAs to match the pinned Bootstrap v1.0.5 source; structurally similar but byte-different files are not verified. Invalid refs are removed by the create-event workflow; historical refs are not renamed or deleted by initialization.
+The result is `POST_CREATE_CLEANUP_VERIFIED`, with `pre_create_blocking=false`. This is explicit post-create cleanup, not a pre-receive rejection. The post-merge audit re-reads both files at the exact merge SHA and requires their Git blob SHAs to match the pinned Bootstrap v1.0.13 source; structurally similar but byte-different files are not verified. Invalid refs are removed by the create-event workflow; historical refs are not renamed or deleted by initialization.
 
-The `mojtaba-arvin/github-repository-bootstrap` repository is owned by a personal account, so its applicable mode is this post-create cleanup fallback. The fallback workflow and validator are present in the pinned v1.0.5 source.
+The `mojtaba-arvin/github-repository-bootstrap` repository is owned by a personal account, so its applicable mode is this post-create cleanup fallback. The fallback workflow and validator are present in the pinned v1.0.13 source.
 
 ## Failure and retry behavior
 
