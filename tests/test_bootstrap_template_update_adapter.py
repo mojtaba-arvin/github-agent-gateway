@@ -44,6 +44,41 @@ class BootstrapTemplateUpdateAdapterTests(unittest.TestCase):
         self.assertEqual(result, (source, capabilities, routing))
         self.assertIs(adoption.load_gateway_source_contract, original)
 
+    def test_apply_compatibility_selector_uses_preview_source_without_forwarding_adapter_metadata(self):
+        adoption = types.ModuleType("adoption")
+        source = {"repository": "mojtaba-arvin/github-agent-gateway"}
+        capabilities = {"base": b"capabilities"}
+        routing = {"base": b"routing"}
+        original = lambda *_args, **_kwargs: (source, capabilities, routing)
+        adoption.load_gateway_source_contract = original
+
+        def apply_callback():
+            return adoption.load_gateway_source_contract("root", BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT)
+
+        with patch.dict("sys.modules", {"adoption": adoption}):
+            result = _call_with_template_update_source_compat(
+                apply_callback,
+                compat_source_commit=BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
+            )
+        self.assertEqual(result, (source, capabilities, routing))
+        self.assertIs(adoption.load_gateway_source_contract, original)
+
+    def test_apply_compatibility_selector_keeps_historical_two_value_contract(self):
+        adoption = types.ModuleType("adoption")
+        source = {"repository": "mojtaba-arvin/github-agent-gateway"}
+        capabilities = {"base": b"capabilities"}
+        routing = {"base": b"routing"}
+        original = lambda *_args, **_kwargs: (source, capabilities, routing)
+        adoption.load_gateway_source_contract = original
+        historical = "4aef0587d5adb5b06a1f2405c0f9f803ea65346d"
+        with patch.dict("sys.modules", {"adoption": adoption}):
+            result = _call_with_template_update_source_compat(
+                lambda: adoption.load_gateway_source_contract("root", historical),
+                compat_source_commit=historical,
+            )
+        self.assertEqual(result, (source, capabilities))
+        self.assertIs(adoption.load_gateway_source_contract, original)
+
     def test_historical_two_value_consumer_gets_compatibility_view(self):
         adoption = types.ModuleType("adoption")
         source = {"repository": "mojtaba-arvin/github-agent-gateway"}
