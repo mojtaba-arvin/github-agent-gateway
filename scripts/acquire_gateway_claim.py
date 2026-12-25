@@ -213,11 +213,14 @@ def load_bootstrap_apply_retry_predecessor(
             or predecessor_params.get("plan_digest") != current_params.get("plan_digest")
             or predecessor_params.get("idempotency_key") != current_params.get("idempotency_key")
             or predecessor_params.get("retry_of_issue_number") is not None
+            or current_params.get("retry_of_issue_number") != issue_number
+            or issue.get("number") != issue_number
         ):
             raise ClaimError("BOOTSTRAP_RETRY_PREDECESSOR_NOT_AUTHORIZED")
 
         result_documents = []
         reconciliation_documents = []
+        queue_documents = []
         for comment in comments:
             result = _parse_gateway_result_comment(comment)
             if result is not None:
@@ -225,10 +228,14 @@ def load_bootstrap_apply_retry_predecessor(
             reconciliation = _parse_gateway_comment(comment, "gateway-reconciliation:v1")
             if reconciliation is not None:
                 reconciliation_documents.append(reconciliation)
-        if not result_documents or not reconciliation_documents:
+            queue = _parse_gateway_comment(comment, "gateway-queue:v1")
+            if queue is not None:
+                queue_documents.append(queue)
+        if not result_documents or not reconciliation_documents or not queue_documents:
             raise ClaimError("BOOTSTRAP_RETRY_PREDECESSOR_NOT_AUTHORIZED")
         result_comment = result_documents[-1]
         reconciliation = reconciliation_documents[-1]
+        queue = queue_documents[-1]
         result_data = result_comment.get("data") if isinstance(result_comment.get("data"), dict) else {}
         proof = result_data.get("reconciliation")
         if (
@@ -236,6 +243,12 @@ def load_bootstrap_apply_retry_predecessor(
             or result_comment.get("capability_id") != "GH-021"
             or result_comment.get("operation") != "bootstrap.adoption"
             or result_comment.get("repository") != target_repository
+            or result_comment.get("request_id") != predecessor_request.get("request_id")
+            or queue.get("request_id") != result_comment.get("request_id")
+            or queue.get("request_digest") != result_comment.get("request_digest")
+            or queue.get("repository") != target_repository
+            or queue.get("operation") != "bootstrap.adoption"
+            or queue.get("idempotency_key") != current_params.get("idempotency_key")
             or result_data.get("adoption_status") != "FAILED_NO_TARGET_MUTATION"
             or result_data.get("source_commit") != current_params.get("source_commit")
             or result_data.get("destination_base_sha") != current_params.get("destination_base_sha")
@@ -255,6 +268,8 @@ def load_bootstrap_apply_retry_predecessor(
             or reconciliation.get("operation") != "bootstrap.adoption"
             or reconciliation.get("request_id") != result_comment.get("request_id")
             or reconciliation.get("request_digest") != result_comment.get("request_digest")
+            or reconciliation.get("evidence", {}).get("target_mutation_count") != 0
+            or reconciliation.get("evidence", {}).get("default_branch_readback_sha") != current_params.get("destination_base_sha")
             or not isinstance(proof, dict)
         ):
             raise ClaimError("BOOTSTRAP_RETRY_PREDECESSOR_NOT_AUTHORIZED")
