@@ -10,7 +10,7 @@ class TargetedFinalizedReceiptTests(unittest.TestCase):
         issue = {"number": 15792, "state": "closed", "labels": [{"name": "gateway-result-unconfirmed"}]}
         self.assertTrue(should_load_issue_comments(issue, "manual_review", 15792))
         self.assertFalse(should_load_issue_comments(issue, "manual_review", 15793))
-        self.assertTrue(should_load_issue_comments(issue, "orphan_reconcile"))
+        self.assertFalse(should_load_issue_comments(issue, "orphan_reconcile"))
 
     def test_open_manual_review_comments_continue_to_load_without_target(self):
         issue = {"number": 123, "state": "open", "labels": [{"name": "gateway-reconciliation-required"}]}
