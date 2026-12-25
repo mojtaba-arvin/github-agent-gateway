@@ -354,11 +354,9 @@ class BootstrapReleaseImpactTests(unittest.TestCase):
         old_schema = json.dumps(old_document, sort_keys=True).encode("utf-8")
         safe_document = copy.deepcopy(old_document)
         safe_document["properties"]["update_policy"] = {"$ref": "#/$defs/update_policy"}
-        safe_document["$defs"] = {
-            "update_policy": {
-                "type": "object",
-                "properties": {"enabled": {"type": "boolean"}},
-            }
+        safe_document["$defs"]["update_policy"] = {
+            "type": "object",
+            "properties": {"enabled": {"type": "boolean"}},
         }
         breaking = []
         required = copy.deepcopy(safe_document)
