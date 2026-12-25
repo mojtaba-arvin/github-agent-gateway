@@ -3193,6 +3193,7 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
                     "retry_authorized": False,
                 }, warning="GitHub accepted the workflow dispatch but returned incomplete or mismatched run details. Do not redispatch; reconcile the target run read-only.")
             run = None
+            readback_error = None
             readback_attempts = 0
             for attempt in range(5):
                 readback_attempts = attempt + 1
@@ -3200,6 +3201,7 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
                     run = client.get(f"{repo}/actions/runs/{run_id}")
                     break
                 except GitHubAPIError as exc:
+                    readback_error = exc
                     # GitHub can acknowledge workflow_dispatch before the new
                     # run resource is visible. Retry only an exact-run 404;
                     # never redispatch and never turn a missing run into success.
@@ -3219,6 +3221,7 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
                     "run_id": run_id,
                     "run_url": html_url,
                     "readback_attempts": readback_attempts,
+                    "readback_http_status": getattr(readback_error, "status", None),
                     "retry_authorized": False,
                 }, warning="GitHub accepted the workflow dispatch and returned a run ID, but exact run read-back remained unavailable after bounded polling. Do not redispatch; reconcile the target run read-only.")
             run_repository = str(((run.get("repository") or {}).get("full_name")) or "")
@@ -3262,6 +3265,7 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
                 "status": run.get("status"),
                 "conclusion": run.get("conclusion"),
                 "correlation_source": "workflow_dispatch_response",
+                "readback_attempts": readback_attempts,
             })
 
         # Compatibility fallback for GitHub API versions that do not return
