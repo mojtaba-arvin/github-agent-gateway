@@ -6046,6 +6046,7 @@ class ActionsExecutionPolicyExecutorTests(unittest.TestCase):
             }), "app-token")
         self.assertEqual(result["status"], "ok")
         self.assertTrue(result["data"]["verified"])
+        self.assertEqual(len(result["data"]["policy_sha256"]), 64)
         self.assertEqual([call[0] for call in client.calls], ["GET", "GET", "PUT", "GET"])
         self.assertEqual(len(client.verifications), 1)
 
@@ -6067,4 +6068,5 @@ class ActionsExecutionPolicyExecutorTests(unittest.TestCase):
             }), "app-token")
         self.assertEqual(result["status"], "ok")
         self.assertTrue(result["data"]["verified"])
+        self.assertEqual(len(result["data"]["policy_sha256"]), 64)
         self.assertEqual([call[0] for call in client.calls], ["GET", "POST", "GET"])
