@@ -200,11 +200,23 @@ class GatewayRequestContractTests(unittest.TestCase):
             schema = json.loads((root / schema_path).read_text(encoding="utf-8"))
             self.assertIn("rest.repository.auto_merge.update", schema["properties"]["operation"]["enum"])
 
+    def test_gh024_parser_accepts_only_boolean_delete_branch_on_merge(self):
+        parsed = parse_request(body("rest.repository.auto_merge.update", {
+            "allow_auto_merge": True,
+            "delete_branch_on_merge": True,
+        }))
+        self.assertTrue(parsed.params["delete_branch_on_merge"])
+        with self.assertRaisesRegex(TaskError, "delete_branch_on_merge must be a boolean"):
+            parse_request(body("rest.repository.auto_merge.update", {
+                "allow_auto_merge": True,
+                "delete_branch_on_merge": "true",
+            }))
+
     def test_gh024_accepts_optional_delete_branch_on_merge_parameter(self):
         operation = OPERATIONS["rest.repository.auto_merge.update"]
         self.assertIn("delete_branch_on_merge", operation.optional)
 
-    def test_gh024_repository_auto_merge_is_documented_in_canonical_skill(self):
+    def test_gh024_repository_merge_settings_are_documented_in_canonical_skill(self):
         root = Path(__file__).resolve().parents[1]
         skill = (root / "skills/github-agent-gateway/SKILL.md").read_text(encoding="utf-8")
         catalog = json.loads((root / "docs/reference/gateway/github-app-capabilities.json").read_text(encoding="utf-8"))
