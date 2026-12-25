@@ -88,6 +88,21 @@ class CanonicalContractTests(unittest.TestCase):
         self.assertIn("actions/workflows/gateway-target-workflow-observer.yml/dispatches", discover)
         self.assertIn("inputs[gateway_request_id]=queue-completion-$QUEUE_RUN_ID", discover)
         self.assertNotIn("  wake-observer:", workflow)
+    def test_pending_work_index_refreshes_on_pr_and_issue_branch_events(self):
+        workflow = (ROOT / ".github/workflows/pending-actions.yml").read_text(encoding="utf-8")
+        self.assertIn("pull_request:", workflow)
+        self.assertIn("types: [opened, reopened, synchronize, closed]", workflow)
+        condition = workflow.split("    if: >-", 1)[1].split("    runs-on:", 1)[0]
+        self.assertIn("github.event_name == 'pull_request'", condition)
+        self.assertIn("github.event.pull_request.base.ref == github.event.repository.default_branch", condition)
+        self.assertIn("github.event_name == 'create'", condition)
+        self.assertIn("github.event_name == 'delete'", condition)
+        self.assertIn("github.event.ref_type == 'branch'", condition)
+        self.assertIn("contains(github.event.ref, '/issue-')", condition)
+        self.assertIn("contains(github.ref, '/issue-')", condition)
+        self.assertIn("github.ref == format('refs/heads/{0}', github.event.repository.default_branch)", condition)
+
+
     def test_queue_recovery_is_a_separate_scheduled_workflow(self):
         recovery = (ROOT / ".github/workflows/gateway-inbox-recovery.yml").read_text(encoding="utf-8")
         self.assertIn('    - cron: "*/5 * * * *"', recovery)
