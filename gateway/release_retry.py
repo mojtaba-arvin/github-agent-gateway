@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import datetime
 from typing import Any
 
@@ -160,7 +161,7 @@ def verify_release_retry_predecessor(
     if type(workflow_id) is not int or workflow_id <= 0 or type(failed_run_id) is not int or failed_run_id <= 0:
         raise ReleaseRetryValidationError("predecessor workflow or failed run identity is invalid")
     tag_ref_sha = evidence.get("tag_ref_sha")
-    if not isinstance(tag_ref_sha, str) or not tag_ref_sha:
+    if not isinstance(tag_ref_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", tag_ref_sha):
         raise ReleaseRetryValidationError("predecessor annotated tag ref identity is missing")
 
     return {
