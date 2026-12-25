@@ -41,7 +41,7 @@ try:
 except ModuleNotFoundError:
     from openstrategist_exact_objects import collect_exact_objects, parse_exact_ids
 
-MAX_BATCH_SIZE = 25
+MAX_BATCH_SIZE = 5
 DESTINATION_REPOSITORY = "mojtaba-arvin/openstrategist"
 EVIDENCE_ROOT = "data/ingestion/github"
 CANDIDATE_ROOT = "data/source-candidates/github"
@@ -475,7 +475,7 @@ def _main() -> int:
 
     try:
         exact_repository_ids = parse_exact_ids(
-            args.exact_source_repository_ids, field="--exact-source-repository-ids", maximum=25
+            args.exact_source_repository_ids, field="--exact-source-repository-ids", maximum=5
         )
         exact_object_numbers = parse_exact_ids(
             args.exact_object_numbers, field="--exact-object-numbers"
