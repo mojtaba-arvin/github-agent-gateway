@@ -2725,7 +2725,7 @@
     },
     {
       "id": "GH-024",
-      "name": "Repository Auto-merge setting",
+      "name": "Repository merge settings",
       "priority": "P1",
       "status": "live_e2e_verified",
       "owner_surface": "github_agent_gateway",
@@ -2734,15 +2734,17 @@
         "administration:write"
       ],
       "api_surface": "GET/PATCH /repos/{owner}/{repo}",
-      "required_behavior": "Set only the repository-level allow_auto_merge boolean through the dedicated rest.repository.auto_merge.update operation; read the current value, write only when it differs, then verify the exact requested value by read-back.",
-      "safety_constraints": "Exact target-repository installation token; strict boolean parameter and no other fields; Administration:write only; preserve unrelated repository settings; fail closed if identity or boolean read-back is missing or mismatched; never change per-PR Auto-merge state.",
-      "acceptance_criteria": "Accept true and false only; reject missing, non-boolean, or additional parameters; require Administration:write; test idempotent no-op; verify PATCH payload contains only allow_auto_merge and GET read-back matches the request.",
-      "implementation_notes": "Typed repository setting operation kept separate from GH-012 metadata and generic REST. Live App-backed acceptance on the public Bootstrap target changed allow_auto_merge from false to true and verified the exact read-back. Per-PR Auto-merge remains a separate action.",
+      "required_behavior": "Set the repository-level allow_auto_merge boolean and, when supplied, the delete_branch_on_merge boolean through rest.repository.auto_merge.update. Read current values, write only requested fields that differ, then independently verify every requested value by bounded read-back.",
+      "safety_constraints": "Exact target-repository installation token; strict boolean parameters; Administration:write only; preserve unrelated repository settings; fail closed if identity or any requested boolean read-back is missing or mismatched; never change per-PR Auto-merge state.",
+      "acceptance_criteria": "Require allow_auto_merge true or false; optionally accept delete_branch_on_merge true or false; reject missing/non-boolean required values and all additional parameters; require Administration:write; test idempotent no-op; verify PATCH contains only requested fields and independent GET read-back matches every requested value.",
+      "implementation_notes": "The existing allow_auto_merge field remains live App-backed verified. The optional delete_branch_on_merge field is code-registered and pending target App-backed acceptance. Per-PR Auto-merge remains a separate action.",
       "live_e2e_evidence": {
         "verified_operations": [
           "rest.repository.auto_merge.update"
         ],
-        "pending_operations": [],
+        "pending_operations": [
+          "rest.repository.auto_merge.update.delete_branch_on_merge"
+        ],
         "evidence": [
           {
             "target_repository": "mojtaba-arvin/github-repository-bootstrap",
