@@ -43,7 +43,7 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
             "pull_requests": "write", "checks": "read",
         })
         enforcement = apply["branch_enforcement"]
-        self.assertEqual(enforcement["bootstrap_policy_source"]["commit"], "c1ea065304317d91d117c3d1da6080a5161f1417")
+        self.assertEqual(enforcement["bootstrap_policy_source"]["commit"], "ce28d987559fa8225a08a7e8b2f1f96afce467cb")
         self.assertEqual(enforcement["enterprise_organization"]["mode"], "RULESET")
         self.assertEqual(enforcement["personal_or_non_enterprise"]["mode"], "POST_CREATE_CLEANUP")
         self.assertFalse(enforcement["personal_or_non_enterprise"]["pre_create_blocking"])
@@ -202,7 +202,7 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
         self.assertNotIn("604104d67db2b75e0e70e792d840b3db7c4b4533", catalog)
         self.assertNotIn("b0022e0f41b89c1aca5b31681bb7d0f24c999652", catalog)
         self.assertNotIn("249950ff6854e23864ad0bd71ef1534c3ea58e7e", catalog)
-        self.assertIn(f"Bootstrap v1.1.1 Release commit `{SELF_SOURCE}`", catalog)
+        self.assertIn(f"Bootstrap v1.1.2 Release commit `{SELF_SOURCE}`", catalog)
         self.assertIn(f"immutable Bootstrap commit `{BOOTSTRAP_SELF_ADOPTION_ENGINE_COMMIT}`", catalog)
 
     def test_machine_capability_catalog_matches_initial_adoption_pin_and_apply_compatibility(self):
@@ -226,7 +226,7 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
 
 
     def test_self_adoption_preview_is_read_only_and_target_bound(self):
-        self.assertEqual(SELF_SOURCE, "c1ea065304317d91d117c3d1da6080a5161f1417")
+        self.assertEqual(SELF_SOURCE, "ce28d987559fa8225a08a7e8b2f1f96afce467cb")
         req=parse_request(make_self({"contract_version":1,"operation":"preview",
             "source_commit":SELF_SOURCE,"candidate_commit":"d"*40}))
         self.assertEqual(req.spec.capability_id,"GH-021")
@@ -284,7 +284,7 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
 
 
     def test_gh021_engines_share_current_release_pin_and_keep_initial_adoption_separate(self):
-        self.assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "c1ea065304317d91d117c3d1da6080a5161f1417")
+        self.assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "ce28d987559fa8225a08a7e8b2f1f96afce467cb")
         self.assertIn("9e297a267ea102606bc31cdea201d23c57e8c0a8", BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS)
         self.assertIn("73cb813f298f8d1a7a72ec80e6c1bf401ac341ff", BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS)
         self.assertIn("ff348abf385b83321c51c683806499839613e701", BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS)
@@ -300,7 +300,7 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
         self.assertEqual(BOOTSTRAP_SOURCE_COMMIT, "876d8c1164c120be2a3c0fba8c6c67045ab32bc2")
         self.assertEqual(BOOTSTRAP_LEGACY_SOURCE_COMMIT, "5a970416f0ad503f5f91aca231ab87ec5e30e6cb")
         self.assertEqual(BOOTSTRAP_SELF_ADOPTION_ENGINE_COMMIT, "222f4cfe13f1a578d95fa112c4ba5ab5efca501a")
-        self.assertEqual(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, "c1ea065304317d91d117c3d1da6080a5161f1417")
+        self.assertEqual(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, "ce28d987559fa8225a08a7e8b2f1f96afce467cb")
         self.assertNotEqual(BOOTSTRAP_SELF_ADOPTION_ENGINE_COMMIT, BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT)
         self.assertEqual(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT)
         self.assertNotEqual(BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT)
@@ -532,6 +532,7 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
         preview = next(item for item in variants if item["properties"]["operation"]["const"] == "template_update_preview")
         apply = next(item for item in variants if item["properties"]["operation"]["const"] == "template_update_apply")
         expected_sources = [
+    "ce28d987559fa8225a08a7e8b2f1f96afce467cb",
     "c1ea065304317d91d117c3d1da6080a5161f1417",
     "75fb12ba67215479cb8a706900b64f2b5318c1fc",
     "9e297a267ea102606bc31cdea201d23c57e8c0a8",
