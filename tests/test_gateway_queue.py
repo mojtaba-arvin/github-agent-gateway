@@ -2408,6 +2408,7 @@ class AsynchronousApplyDispatchTests(unittest.TestCase):
         self.assertEqual(failures, [{
             "request_id": "failed-request",
             "error": "workflow_dispatch was not accepted",
+            "outcome_ambiguous": True,
         }])
 
     def test_per_request_dispatch_failure_keeps_batch_job_successful_and_reports_ids(self):
