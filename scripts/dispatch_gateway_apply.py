@@ -7,6 +7,7 @@ workflow has its own target-scoped concurrency group and owns its request lease.
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 import re
@@ -14,6 +15,12 @@ import subprocess
 import sys
 import urllib.parse
 from typing import Any, Callable
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from gateway.queue_config import dispatch_max_workers
 
 APPLY_WORKFLOW = "gateway-inbox-apply.yml"
 REPOSITORY_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
@@ -100,31 +107,33 @@ def dispatch_requests(
     queue: list[dict[str, Any]],
     gateway_repository: str,
     runner: Callable[..., Any] = subprocess.run,
+    max_workers: int = 1,
 ) -> tuple[list[str], list[dict[str, str]]]:
-    """Dispatch each admitted request without waiting for child execution."""
+    """Dispatch admitted requests concurrently within a bounded worker pool.
+
+    The queue selector has already reserved at most one mutation per target.
+    Executor results are collected in input order for deterministic reporting.
+    """
     if not isinstance(gateway_repository, str) or not REPOSITORY_RE.fullmatch(gateway_repository):
         raise ValueError("gateway_repository is invalid")
     if not isinstance(queue, list):
         raise ValueError("queue must be an array")
+    if type(max_workers) is not int or not 1 <= max_workers <= 20:
+        raise ValueError("max_workers must be an integer between 1 and 20")
 
-    accepted: list[str] = []
-    failures: list[dict[str, str]] = []
-    endpoint = (
-        f"repos/{gateway_repository}/actions/workflows/{APPLY_WORKFLOW}/dispatches"
-    )
+    endpoint = f"repos/{gateway_repository}/actions/workflows/{APPLY_WORKFLOW}/dispatches"
 
-    for request in queue:
+    def dispatch_one(request: dict[str, Any]) -> tuple[str | None, dict[str, str] | None]:
         request_id = request.get("request_id", "") if isinstance(request, dict) else ""
         try:
             payload = build_dispatch_payload(request)
         except ValueError as exc:
-            failures.append({
+            return None, {
                 "request_id": str(request_id)[:128],
                 "issue_number": str(request.get("issue_number", "")) if isinstance(request, dict) else "",
                 "error": str(exc),
                 "terminal_validation": True,
-            })
-            continue
+            }
 
         command = ["gh", "api", "--method", "POST", "--input", "-", endpoint]
         result = runner(
@@ -135,15 +144,23 @@ def dispatch_requests(
             check=False,
         )
         if getattr(result, "returncode", 1) == 0:
-            accepted.append(payload["inputs"]["request_id"])
-        else:
-            failures.append({
-                "request_id": payload["inputs"]["request_id"],
-                "error": "workflow_dispatch was not accepted",
-            })
+            return payload["inputs"]["request_id"], None
+        return None, {
+            "request_id": payload["inputs"]["request_id"],
+            "error": "workflow_dispatch was not accepted",
+        }
 
+    with ThreadPoolExecutor(max_workers=max_workers) as executor:
+        outcomes = list(executor.map(dispatch_one, queue))
+
+    accepted: list[str] = []
+    failures: list[dict[str, str]] = []
+    for request_id, failure in outcomes:
+        if request_id is not None:
+            accepted.append(request_id)
+        if failure is not None:
+            failures.append(failure)
     return accepted, failures
-
 
 def finalize_validation_failure(request: dict[str, Any], failure: dict[str, str]) -> None:
     """Publish a terminal rejected result for deterministic pre-dispatch validation failures."""
@@ -199,7 +216,8 @@ def main() -> int:
     try:
         queue = json.loads(os.environ.get("QUEUE", "[]"))
         repository = os.environ.get("GITHUB_REPOSITORY", "")
-        accepted, failures = dispatch_requests(queue, repository)
+        workers = dispatch_max_workers()
+        accepted, failures = dispatch_requests(queue, repository, max_workers=workers)
         for failure in failures:
             if failure.get("terminal_validation") is True:
                 request = next((item for item in queue if isinstance(item, dict) and item.get("request_id") == failure.get("request_id")), {})
@@ -225,6 +243,7 @@ def main() -> int:
     if summary_path:
         with open(summary_path, "a", encoding="utf-8") as summary:
             summary.write("### Asynchronous Apply dispatch\n")
+            summary.write(f"- Dispatch worker limit: {workers}\n")
             summary.write(f"- Accepted: {len(accepted)}\n")
             summary.write(f"- Failed: {len(failures)}\n")
             for request_id in accepted:
@@ -239,6 +258,7 @@ def main() -> int:
     if not isinstance(deferred_ids, list) or any(not isinstance(value, str) for value in deferred_ids):
         deferred_ids = []
     batch_summary = {
+        "max_workers": workers,
         "selected": [str(item.get("request_id", ""))[:128] for item in queue if isinstance(item, dict)],
         "dispatched": accepted,
         "failed": [item["request_id"] for item in failures],
