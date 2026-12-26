@@ -108,7 +108,7 @@ def dispatch_requests(
     gateway_repository: str,
     runner: Callable[..., Any] = subprocess.run,
     max_workers: int = 1,
-) -> tuple[list[str], list[dict[str, str]]]:
+) -> tuple[list[str], list[dict[str, Any]]]:
     """Dispatch admitted requests concurrently within a bounded worker pool.
 
     The queue selector has already reserved at most one mutation per target.
@@ -123,7 +123,7 @@ def dispatch_requests(
 
     endpoint = f"repos/{gateway_repository}/actions/workflows/{APPLY_WORKFLOW}/dispatches"
 
-    def dispatch_one(request: dict[str, Any]) -> tuple[str | None, dict[str, str] | None]:
+    def dispatch_one(request: dict[str, Any]) -> tuple[str | None, dict[str, Any] | None]:
         request_id = request.get("request_id", "") if isinstance(request, dict) else ""
         try:
             payload = build_dispatch_payload(request)
@@ -163,7 +163,7 @@ def dispatch_requests(
         outcomes = list(executor.map(dispatch_one, queue))
 
     accepted: list[str] = []
-    failures: list[dict[str, str]] = []
+    failures: list[dict[str, Any]] = []
     for request_id, failure in outcomes:
         if request_id is not None:
             accepted.append(request_id)
@@ -171,7 +171,7 @@ def dispatch_requests(
             failures.append(failure)
     return accepted, failures
 
-def finalize_validation_failure(request: dict[str, Any], failure: dict[str, str]) -> None:
+def finalize_validation_failure(request: dict[str, Any], failure: dict[str, Any]) -> None:
     """Publish a terminal rejected result for deterministic pre-dispatch validation failures."""
     from datetime import datetime, timezone
     from scripts.process_gateway_queue import QueueAPIError, api, close_terminal_issue, parse_marker, render
@@ -271,13 +271,14 @@ def main() -> int:
         "selected": [str(item.get("request_id", ""))[:128] for item in queue if isinstance(item, dict)],
         "dispatched": accepted,
         "failed": [item["request_id"] for item in failures],
+        "ambiguous": [item["request_id"] for item in failures if item.get("outcome_ambiguous") is True],
         "deferred": [value[:128] for value in deferred_ids],
     }
     print("Queue Apply batch summary: " + json.dumps(batch_summary, sort_keys=True))
     if summary_path:
         with open(summary_path, "a", encoding="utf-8") as summary:
             summary.write("\\n### Queue batch request IDs\\n")
-            for key in ("selected", "dispatched", "failed", "deferred"):
+            for key in ("selected", "dispatched", "failed", "ambiguous", "deferred"):
                 values = ", ".join("`" + value + "`" for value in batch_summary[key]) or "none"
                 summary.write("- " + key.title() + ": " + values + "\\n")
 
