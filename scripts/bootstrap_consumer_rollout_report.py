@@ -126,8 +126,18 @@ def update_target_record(
         record.update(diagnostic_fields(diagnostic, stage))
     if isinstance(preview_data, dict):
         changed_paths = preview_data.get("changed_paths")
+        conflicts = preview_data.get("conflicts")
+        if not isinstance(conflicts, list):
+            plan = preview_data.get("plan")
+            conflicts = plan.get("conflicts") if isinstance(plan, dict) else None
         if isinstance(changed_paths, list):
             record["changed_path_count"] = len(changed_paths)
+        elif isinstance(conflicts, list):
+            record["changed_path_count"] = len(conflicts)
+        if preview_data.get("no_writes") is True or preview_data.get("writes_performed") is False:
+            record["no_writes"] = True
+        elif preview_data.get("no_writes") is False:
+            record["no_writes"] = False
         base_sha = preview_data.get("destination_base_sha")
         if isinstance(base_sha, str) and SHA40.fullmatch(base_sha):
             record["destination_base_sha"] = base_sha
@@ -304,6 +314,13 @@ def validate_report(
             raise ReportError("ROLLOUT_REPORT_WRITE_FLAG_INVALID")
         if report["mode"] == "preview" and record["writes_performed"] is True:
             raise ReportError("ROLLOUT_PREVIEW_WRITE_INVARIANT_VIOLATED")
+        no_writes = record.get("no_writes")
+        if no_writes is not None and type(no_writes) is not bool:
+            raise ReportError("ROLLOUT_REPORT_NO_WRITES_FLAG_INVALID")
+        if report["mode"] == "preview" and no_writes is False:
+            raise ReportError("ROLLOUT_PREVIEW_NO_WRITES_INVARIANT_VIOLATED")
+        if record.get("status") == "preview_ready" and no_writes is not True:
+            raise ReportError("ROLLOUT_PREVIEW_NO_WRITES_EVIDENCE_MISSING")
         code = record.get("diagnostic_code")
         if code is not None:
             if not isinstance(code, str) or not CODE.fullmatch(code):
