@@ -21,7 +21,9 @@ class GatewayApplyIssueLifecycleTests(unittest.TestCase):
         self.assertIn('state_reason={reason}', step)
         queue_script = (ROOT / "scripts/process_gateway_queue.py").read_text(encoding="utf-8")
         reconciliation = queue_script.split("reconciled=terminal_record", 1)[1].split('if scan_mode=="manual_review"', 1)[0]
-        self.assertIn("labels/gateway-request", reconciliation)
+        self.assertIn('issue_labels=issue.get("labels",[])', reconciliation)
+        close_function = queue_script.split("def close_terminal_issue", 1)[1].split("def lease_run_action", 1)[0]
+        self.assertIn('"gateway-request"', close_function)
 
     def test_deterministic_terminal_failure_is_closed_after_failure_comment_publication(self):
         step = self.workflow.split("      - name: Close the source Issue after a deterministic terminal failure", 1)[1].split("\n      - name:", 1)[0]
