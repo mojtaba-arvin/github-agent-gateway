@@ -42,7 +42,7 @@ For each new primary source it generates one deterministic issue and branch keye
 - machine-readable capability catalog and provenance metadata;
 - human-readable capability contract and operator Skill;
 - regression tests proving initial adoption remains independently pinned;
-- Gateway patch version, release changelog, and future-consumer Skill template.
+- Gateway product version, release changelog, and future-consumer Skill template.
 
 All previous immutable sources remain in the explicit compatibility set for already-bound work. They are never promoted to the primary source. New Preview requests without an exact existing-PR binding use only the primary source. Apply remains bound to its exact prior Preview. No consumer Apply is triggered by Bootstrap release discovery.
 
