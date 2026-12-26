@@ -1763,6 +1763,13 @@ class GatewayQueueRecordTests(unittest.TestCase):
             self.assertTrue(close_terminal_issue("token","owner","repo",123,"ok",issue_labels=[]))
         self.assertEqual([call.args[1] for call in api_mock.call_args_list],["PATCH"])
 
+    def test_terminal_issue_closure_accepts_label_names_from_dispatch_payload(self):
+        with patch("scripts.process_gateway_queue.api") as api_mock:
+            self.assertTrue(close_terminal_issue("token","owner","repo",123,"ok",
+                issue_labels=["gateway-request"]))
+        delete_paths=[call.args[2] for call in api_mock.call_args_list if call.args[1]=="DELETE"]
+        self.assertEqual(delete_paths,["/repos/owner/repo/issues/123/labels/gateway-request"])
+
     def test_failed_result_does_not_close_issue(self):
         with patch("scripts.process_gateway_queue.api") as api_mock:
             self.assertFalse(close_terminal_issue("token","owner","repo",123,"failed"))
