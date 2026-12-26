@@ -535,8 +535,8 @@ These five failures are not valid Bootstrap Preview cost samples and do not sati
 
 - No live 100 requests/minute run was attempted. The installed Gateway App exposed 33 owner repositories at the time, and no explicitly disposable 100-target public fixture portfolio was available.
 - The five-iteration same-cohort comment-polling before/after API-demand comparison is complete (run #49212604931: 56 closed requests, five iterations, zero parity mismatches, zero GraphQL errors, zero rate-limit responses, and 78.57% fewer comment reads). This qualifies comment-read demand only; it does not establish a 100 requests/minute or mixed-workload capacity ceiling.
-- No complete Bootstrap Preview/Apply, qualification, mixed read/write, or target-CI matrix exists. Five earlier Bootstrap Preview attempts failed; a later scope-expanded read-only Preview run (#51866493149) is in progress and is not yet a completed per-mode workload sample.
-- No fresh Upload or Secondary budget snapshot was available; the Search snapshot had already passed its reset time.
+- Scope-expanded read-only Bootstrap consumer Preview #51866493149 completed successfully: 20 eligible, 8 preview-ready, 12 deferred, 0 failed, 0 legacy; no Apply or repository writes. This closes only the Preview diagnostic sample, not the Apply/qualification/mixed/target-CI workload matrix.
+- GH-028 produced five fresh installation snapshots for Core, Search, and GraphQL Points (#16713, #16718–#16721; sanitized artifacts 17880153786, 17880459701, 17881288154, 17881905422, and 17880764835). Search remained 30/30 and GraphQL 12,096–12,101/12,300 across the five observations. No generic release-asset Upload budget or Secondary budget is exposed by `GET /rate_limit`; do not treat `code_scanning_upload` as release-asset Upload or deliberately induce a secondary limit.
 - No complete failure-injection population for cancellation races, worker crashes, or scheduled-recovery independence has been added here.
 - Admission policy and shadow decisions remain disabled. This evidence does not justify changing production concurrency or reservation settings.
 
@@ -572,8 +572,29 @@ The successful direct-wake population is now #51375807814, #51404454667, #518649
 | Request | Cancelled direct wake | Continuation queue run / discover job | Cancel → continuation creation | Continuation runner wait | Continuation execution | Apply executor | Target outcome |
 |---:|---:|---:|---:|---:|---:|---:|---|
 | #16691 | #51865706522 | #51865864972 / 160351364408 | 87 s | 66 s | 23 s | #51865857900: 148 s wait, 28 s execution | target #51866157496 rejected stale authorization SHA; `mutation_attempted=false` |
-| #16693 | #51866296631 | #51866316231 / 160352804430 | 12 s | 34 s | 26 s | #51866409932: 25 s wait, 33 s execution | Bootstrap Preview #51866493149 completed successfully at 2026-12-26T00:13:54Z; its source marker remained `dispatching` and was not reconciled because the observer validator rejected that transient status. Follow-up fix #16714 adds `dispatching` to the authenticated marker allowlist; no redispatch occurred |
+| #16693 | #51866296631 | #51866316231 / 160352804430 | 12 s | 34 s | 26 s | #51866409932: 25 s wait, 33 s execution | Bootstrap Preview #51866493149 completed successfully at 2026-12-26T00:13:54Z; its source marker initially remained `dispatching`; after observer fix PR #16717 merged, the scheduled observer read back the exact target run and reconciled the marker to `target_succeeded` at 2026-12-26T00:16:49Z. No redispatch occurred |
 
-The two cancellation cases demonstrate durable-marker recovery without blind replay. They are continuation observations, not direct-wake successes. The first target failed closed on a stale default-branch SHA before any ref mutation; the second target was a read-only Bootstrap Preview that completed successfully, with terminal reconciliation pending the observer fix tracked in #16714.
+The two cancellation cases demonstrate durable-marker recovery without blind replay. They are continuation observations, not direct-wake successes. The first target failed closed on a stale default-branch SHA before any ref mutation; the second target was a read-only Bootstrap Preview that completed successfully; PR #16717 fixed dispatching-marker discovery, and the observer reconciled its terminal result without redispatch.
 
 The direct Preview-wake and five-iteration API-demand criteria tracked by Issue #9900 are now evidenced. This does not close the broader capacity matrix: 100 requests/minute, a distinct-target portfolio, mixed read/write workload, fresh Upload/Secondary budget snapshots, and the full failure-injection matrix remain separate acceptance gaps.
+
+
+## 2026-12-26 installation rate-limit snapshot series (GH-028)
+
+Five read-only Gateway requests used the merged `rest.rate_limit.get` operation with an App installation token and `metadata:read` for target identity preflight. Each result independently required and returned the Core, Search, and GraphQL resource buckets. The snapshot times below are the exact `generated_at_epoch` values from the read-back-verified API-usage artifacts.
+
+| Sample | Captured at (UTC) | Gateway request | Result run | API-usage artifact | Core limit / remaining / used | Search limit / remaining | GraphQL limit / remaining |
+|---:|---|---:|---:|---:|---:|---:|---:|
+| 1 | 00:16:03 | #16713 | #51869493790 | 17880153786 | 12,300 / 11,848 / 452 | 30 / 30 | 12,300 / 12,101 |
+| 2 | 00:20:14 | #16718 | #51869949881 | 17880459701 | 12,300 / 11,761 / 539 | 30 / 30 | 12,300 / 12,096 |
+| 3 | 00:21:03 | #16719 | #51870044043 | 17881288154 | 12,300 / 11,737 / 563 | 30 / 30 | 12,300 / 12,096 |
+| 4 | 00:21:33 | #16720 | #51870097375 | 17881905422 | 12,300 / 11,728 / 572 | 30 / 30 | 12,300 / 12,096 |
+| 5 | 00:21:57 | #16721 | #51870148442 | 17880764835 | 12,300 / 11,715 / 585 | 30 / 30 | 12,300 / 12,096 |
+
+The fifth row's API-usage artifact is **17880764835**. The Core reset was `2026-12-26T00:59:33Z` for all five samples; GraphQL reset was `2026-12-26T01:09:07Z`. Search reset timestamps advanced with the minute window; all five snapshots reported the full 30/30 Search budget. Across the series, Core remaining ranged from 11,715 to 11,848, and GraphQL remaining ranged from 12,096 to 12,101.
+
+Each artifact records two successful REST GET observations (target repository identity preflight and the `/rate_limit` snapshot), total elapsed time 479–733 ms, and `secondary_rate_limit=false`. The response body provides the separate Core/Search/GraphQL budgets; the API-usage artifacts record the request-header resource class. GitHub documents `GET /rate_limit` as exempt from the primary rate limit, so do not interpret its Core response header as a quota decrement; the target identity preflight remains a normal Core request.
+
+These are five comparable budget snapshots, not throughput or 100-requests/minute acceptance evidence. Remaining values are cumulative provider snapshots; do not subtract them or attribute changes to a particular operation without identical installation identity and reset-window evidence.
+
+The endpoint does not expose a generic release-asset Upload budget or a Secondary rate-limit budget. The returned `code_scanning_upload` resource is not a release-asset Upload budget. Upload headroom can only be recorded from a legitimate upload response with an attributable provider resource; Secondary-limit evidence can only be recorded from a natural provider response. No quota exhaustion or synthetic secondary-limit event was attempted.
