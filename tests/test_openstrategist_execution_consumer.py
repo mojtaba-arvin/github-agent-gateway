@@ -1,3 +1,4 @@
+import subprocess
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -11,6 +12,7 @@ from scripts.consume_openstrategist_execution import (
     execution_records_match,
     find_existing_execution_record,
     find_execution_record_commit_sha,
+    gh,
     select_existing_downstream_run,
     select_existing_workflow_run,
     validate_plan,
@@ -18,6 +20,46 @@ from scripts.consume_openstrategist_execution import (
 
 
 class ConsumerValidationTests(unittest.TestCase):
+    def test_gh_accepts_empty_success_only_when_explicitly_allowed(self):
+        completed = subprocess.CompletedProcess(["gh", "api"], 0, stdout="", stderr="")
+        with patch("scripts.consume_openstrategist_execution.subprocess.run", return_value=completed):
+            self.assertIsNone(
+                gh(
+                    ["repos/mojtaba-arvin/openstrategist/actions/workflows/example.yml/dispatches"],
+                    Path("."),
+                    {"ref": "main", "inputs": {}},
+                    allow_empty=True,
+                )
+            )
+
+    def test_gh_rejects_empty_response_without_explicit_opt_in(self):
+        completed = subprocess.CompletedProcess(["gh", "api"], 0, stdout="", stderr="")
+        with patch("scripts.consume_openstrategist_execution.subprocess.run", return_value=completed):
+            with self.assertRaisesRegex(ConsumerError, "github_api_empty_response"):
+                gh(["repos/mojtaba-arvin/openstrategist/actions/runs/1"], Path("."))
+
+    def test_gh_still_rejects_nonempty_malformed_json_when_empty_is_allowed(self):
+        completed = subprocess.CompletedProcess(["gh", "api"], 0, stdout="<html>not json</html>", stderr="")
+        with patch("scripts.consume_openstrategist_execution.subprocess.run", return_value=completed):
+            with self.assertRaisesRegex(ConsumerError, "github_api_invalid_json"):
+                gh(["repos/mojtaba-arvin/openstrategist/actions/workflows/example.yml/dispatches"],
+                   Path("."), {"ref": "main"}, allow_empty=True)
+
+    def test_gh_preserves_nonzero_api_failure(self):
+        completed = subprocess.CompletedProcess(["gh", "api"], 1, stdout="", stderr="permission denied")
+        with patch("scripts.consume_openstrategist_execution.subprocess.run", return_value=completed):
+            with self.assertRaisesRegex(ConsumerError, "github_api_failed"):
+                gh(["repos/mojtaba-arvin/openstrategist/actions/workflows/example.yml/dispatches"],
+                   Path("."), {"ref": "main"}, allow_empty=True)
+
+    def test_gh_parses_json_responses_normally(self):
+        completed = subprocess.CompletedProcess(["gh", "api"], 0, stdout='{"workflow_runs":[]}', stderr="")
+        with patch("scripts.consume_openstrategist_execution.subprocess.run", return_value=completed):
+            self.assertEqual(
+                gh(["repos/mojtaba-arvin/openstrategist/actions/runs"], Path(".")),
+                {"workflow_runs": []},
+            )
+
     def test_execution_record_timestamp_uses_downstream_dispatch_created_at(self):
         created_at = "2026-12-25T05:30:01Z"
         self.assertEqual(execution_record_timestamp({"created_at": created_at}, "fallback"), created_at)
