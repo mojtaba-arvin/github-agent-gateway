@@ -151,7 +151,7 @@ def _rollout_result_diagnostic(result: dict[str, Any], repository: str, stage: s
     summary_text = data.get("summary")
     exception_class = None
     if isinstance(summary_text, str) and summary_text.strip():
-        exception_match = re.search(r"\b([A-Za-z][A-Za-z0-9_]{0,63})\s*:", summary_text)
+        exception_match = re.search(r"\b([A-Za-z][A-Za-z0-9_]{0,63}(?:Error|Exception))\s*:", summary_text)
         if exception_match:
             exception_class = exception_match.group(1)
         sanitized_summary = _rollout_exception_diagnostic(
