@@ -192,12 +192,8 @@ def finalize_validation_failure(request: dict[str, Any], failure: dict[str, str]
         terminal_result_comment_id=str(result.get("id", "")) if isinstance(result, dict) else "",
         terminal_result_run=run_url)
     api(token, "PATCH", f"/repos/{owner}/{name}/issues/comments/{marker['id']}", {"body": render(record)})
-    close_terminal_issue(token, owner, name, int(issue_number), "rejected")
-    try:
-        api(token, "DELETE", f"/repos/{owner}/{name}/issues/{issue_number}/labels/gateway-request")
-    except QueueAPIError as exc:
-        if exc.status != 404:
-            raise
+    close_terminal_issue(token, owner, name, int(issue_number), "rejected",
+        issue_labels=request.get("issue_labels", []))
 
 def main() -> int:
     try:

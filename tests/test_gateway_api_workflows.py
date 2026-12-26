@@ -588,7 +588,7 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertNotIn("Close a terminal result", self.apply)
         queue_script = (ROOT / "scripts/process_gateway_queue.py").read_text(encoding="utf-8")
         self.assertIn("def close_terminal_issue", queue_script)
-        self.assertIn('close_terminal_issue(token,owner,name,issue["number"],reconciled.get("terminal_status"),reconciled.get("terminal_result_payload"))', queue_script)
+        self.assertIn('close_terminal_issue(token,owner,name,issue["number"],reconciled.get("terminal_status"),reconciled.get("terminal_result_payload"),issue_labels=issue.get("labels",[]))', queue_script)
         self.assertIn('{"state":"closed","state_reason":reason,"assignees":[]}', queue_script)
 
     def test_apply_result_carries_parent_queue_run_correlation(self):
@@ -603,7 +603,12 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertNotIn("labels/gateway-request", failure)
         queue_script = (ROOT / "scripts/process_gateway_queue.py").read_text(encoding="utf-8")
         reconciliation = queue_script.split("reconciled=terminal_record", 1)[1].split('if scan_mode=="manual_review"', 1)[0]
-        self.assertIn("labels/gateway-request", reconciliation)
+        self.assertIn("issue_labels=issue.get(\"labels\",[])", reconciliation)
+        close_function = queue_script.split("def close_terminal_issue", 1)[1].split("def lease_run_action", 1)[0]
+        self.assertIn('"gateway-request"', close_function)
+        self.assertIn('"issue_labels":[label.get("name") for label in issue.get("labels",[]) if isinstance(label,dict) and isinstance(label.get("name"),str)]', queue_script)
+        dispatch_script = (ROOT / "scripts/dispatch_gateway_apply.py").read_text(encoding="utf-8")
+        self.assertIn('issue_labels=request.get("issue_labels", [])', dispatch_script)
 
     def test_legacy_pre_executor_verification_has_only_gateway_actions_read(self):
         execute = self.apply.split("  execute:\n", 1)[1].split("  privacy-cleanup:", 1)[0]

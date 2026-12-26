@@ -1486,12 +1486,7 @@ def finalize_duplicate_request(token:str,owner:str,name:str,repository:str,issue
     record["terminal_result_comment_id"]=str(result.get("id","")) if isinstance(result,dict) else ""
     record["terminal_result_run"]=run_url
     api(token,"PATCH",f"/repos/{owner}/{name}/issues/comments/{comment['id']}",{"body":render(record)})
-    close_terminal_issue(token,owner,name,issue["number"],"duplicate")
-    try:
-        api(token,"DELETE",f"/repos/{owner}/{name}/issues/{issue['number']}/labels/gateway-request")
-    except QueueAPIError as exc:
-        if exc.status!=404: raise
-        mark_handled_http_error(exc,404)
+    close_terminal_issue(token,owner,name,issue["number"],"duplicate",issue_labels=issue.get("labels",[]))
 
 
 def terminal_record(record:dict[str,Any],comments:list[dict[str,Any]])->dict[str,Any]|None:
@@ -1583,15 +1578,24 @@ def terminal_record(record:dict[str,Any],comments:list[dict[str,Any]])->dict[str
         updated["reconciliation_required_evidence"]=list(REASON_REQUIRED_EVIDENCE.get(reason_code,()))
     return updated
 
-def close_terminal_issue(token:str,owner:str,name:str,issue_number:int,terminal_status:object,terminal_result:object=None)->bool:
-    """Close only terminal Gateway results and retire their active/manual queue labels."""
+def close_terminal_issue(token:str,owner:str,name:str,issue_number:int,terminal_status:object,terminal_result:object=None,issue_labels:object=())->bool:
+    """Close a terminal Gateway result and remove only labels present on the observed Issue."""
     if type(issue_number) is not int or issue_number<=0:
         raise ValueError("terminal result Issue number is invalid")
     reason=close_reason_for_result(terminal_status,terminal_result)
     if reason is None:
         return False
+    label_names=set()
+    if isinstance(issue_labels,(list,tuple,set)):
+        for item in issue_labels:
+            if isinstance(item,str):
+                label_names.add(item)
+            elif isinstance(item,dict) and isinstance(item.get("name"),str):
+                label_names.add(item["name"])
     api(token,"PATCH",f"/repos/{owner}/{name}/issues/{issue_number}",{"state":"closed","state_reason":reason,"assignees":[]})
     for label in ("gateway-request",MANUAL_REVIEW_LABEL,LEGACY_MANUAL_REVIEW_LABEL,LEGACY_AWAITING_MERGE_LABEL):
+        if label not in label_names:
+            continue
         try:
             api(token,"DELETE",f"/repos/{owner}/{name}/issues/{issue_number}/labels/{label}")
         except QueueAPIError as exc:
@@ -2575,7 +2579,8 @@ def main()->int:
                     closed=close_terminal_issue(
                         token,owner,name,int(issue["number"]),
                         resolved_record.get("terminal_status"),
-                        resolved_record.get("terminal_result_payload")
+                        resolved_record.get("terminal_result_payload"),
+                        issue_labels=issue.get("labels",[])
                     )
                 except QueueAPIError as close_exc:
                     summary.append(f"Issue #{issue['number']}: verified terminal result after marker conflict; closure deferred ({close_exc.status}).")
@@ -2583,14 +2588,6 @@ def main()->int:
                 if not closed:
                     summary.append(f"Issue #{issue['number']}: marker conflict has a verified result but lifecycle policy did not authorize closure; no replay.")
                     continue
-                for label in ("gateway-request",MANUAL_REVIEW_LABEL):
-                    try:
-                        api(token,"DELETE",f"/repos/{owner}/{name}/issues/{issue['number']}/labels/{label}")
-                    except QueueAPIError as label_exc:
-                        if label_exc.status==404:
-                            mark_handled_http_error(label_exc,404)
-                        else:
-                            summary.append(f"Issue #{issue['number']}: terminal result recorded; label cleanup deferred ({label_exc.status}).")
                 summary.append(f"Issue #{issue['number']}: verified terminal Apply result reconciled after preview-marker conflict; original marker comments retained, no replay.")
                 note_due_not_selected(issue,latest_record,"verified terminal result reconciled after marker conflict; no replay required")
                 continue
@@ -2708,14 +2705,10 @@ def main()->int:
                 api(token,"PATCH",f"/repos/{owner}/{name}/issues/comments/{comment['id']}",{"body":render(reconciled)})
             if reconciled.get("status") in {"completed","failed"} and reconciled.get("terminal_result_comment_id"):
                 try:
-                    close_terminal_issue(token,owner,name,issue["number"],reconciled.get("terminal_status"),reconciled.get("terminal_result_payload"))
+                    close_terminal_issue(token,owner,name,issue["number"],reconciled.get("terminal_status"),reconciled.get("terminal_result_payload"),issue_labels=issue.get("labels",[]))
                 except QueueAPIError as exc:
                     summary.append(f"Issue #{issue['number']}: terminal result verified; Issue closure deferred ({exc.status}).")
                     continue
-                try: api(token,"DELETE",f"/repos/{owner}/{name}/issues/{issue['number']}/labels/gateway-request")
-                except QueueAPIError as exc:
-                    if exc.status==404: mark_handled_http_error(exc,404)
-                    else: summary.append(f"Issue #{issue['number']}: terminal result recorded; queue label cleanup deferred.")
             if reconciled.get("status")=="manual_review":
                 diagnosis_record=merge_reconciliation_context(record,reconciled)
                 diagnosis=diagnose_read_only(
@@ -2936,7 +2929,7 @@ def main()->int:
             else:
                 record["batch_authorization"]=batch_authorization
         api(token,"PATCH",f"/repos/{owner}/{name}/issues/comments/{comment['id']}",{"body":render(record)})
-        ready.append({"issue_number":str(issue["number"]),"request_id":request.request_id,"request_digest":digest,"actor_id":str(actor["id"]),"repository":request.repository,"idempotency_key":str(request.params.get("idempotency_key","")),"operation":request.operation,"queue_attempt":str(record["attempt"]),"queue_run_id":queue_run_id,"preview_run_url":record.get("preview_run",""),"gateway_sha":admitted_sha,"self_dispatches_inbox":is_serialized_inbox_self_dispatch(request,repository)})
+        ready.append({"issue_number":str(issue["number"]),"issue_labels":[label.get("name") for label in issue.get("labels",[]) if isinstance(label,dict) and isinstance(label.get("name"),str)],"request_id":request.request_id,"request_digest":digest,"actor_id":str(actor["id"]),"repository":request.repository,"idempotency_key":str(request.params.get("idempotency_key","")),"operation":request.operation,"queue_attempt":str(record["attempt"]),"queue_run_id":queue_run_id,"preview_run_url":record.get("preview_run",""),"gateway_sha":admitted_sha,"self_dispatches_inbox":is_serialized_inbox_self_dispatch(request,repository)})
         try: selected_wait_seconds.append(max(0,now-epoch(str(issue.get("created_at","")))))
         except (ValueError,OverflowError): pass
         summary.append(f"Issue #{issue['number']}: scheduled Apply attempt {record['attempt']} with {lease_minutes}-minute lease.")
