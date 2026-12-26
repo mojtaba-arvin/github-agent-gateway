@@ -598,3 +598,25 @@ Each artifact records two successful REST GET observations (target repository id
 These are five comparable budget snapshots, not throughput or 100-requests/minute acceptance evidence. Remaining values are cumulative provider snapshots; do not subtract them or attribute changes to a particular operation without identical installation identity and reset-window evidence.
 
 The endpoint does not expose a generic release-asset Upload budget or a Secondary rate-limit budget. The returned `code_scanning_upload` resource is not a release-asset Upload budget. Upload headroom can only be recorded from a legitimate upload response with an attributable provider resource; Secondary-limit evidence can only be recorded from a natural provider response. No quota exhaustion or synthetic secondary-limit event was attempted.
+
+## 2026-12-26 live read-only repository metadata workload (GH-012)
+
+Five completed Gateway GH-012 `rest.repository.metadata.get/default` executions provide a comparable read-heavy installation-credential sample (n=5). Each logical operation made one REST Core GET, observed cost 1, known-cost count 1, and returned 2xx. The downloaded artifacts were independently read and their SHA-256 digests matched the GitHub artifact digests.
+
+| Source Issue | Apply run | Artifact ID | Artifact SHA-256 | Sample time (UTC) | API elapsed (ms) | REST Core remaining / limit |
+|---:|---:|---:|---|---|---:|---:|
+| #16905 | [#51916532442](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/51916532442) | 17899771345 | `e96b1c60f6e76c42fd5873100aa2beb31e936e69b717c37ddafec6666701f410` | 07:37:57 | 354 | 11,998 / 12,300 |
+| #16906 | [#51916534102](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/51916534102) | 17900046485 | `6f70b1c5622df80a1ab32a3d4852e868f01ad59cc0881f9b44e77bc37b9d2f80` | 07:38:13 | 373 | 11,989 / 12,300 |
+| #16908 | [#51916537631](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/51916537631) | 17899558896 | `859eed0e364ba31a5a45f595347d6281f57bdad029f6825839bc3ffa1fdfae8b` | 07:38:27 | 239 | 11,973 / 12,300 |
+| #16907 | [#51916535815](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/51916535815) | 17900060563 | `cab69f3e4a50b7f8b216baefd78aa9f5eddf91da629a74a20fabdb9b7d070305` | 07:38:30 | 428 | 11,970 / 12,300 |
+| #16909 | [#51916539345](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/51916539345) | 17899682699 | `bfcb5c3e5cf344a062e377668c559d3660ca01915e598f311f69e9010e8a2564` | 07:38:44 | 469 | 11,966 / 12,300 |
+
+Nearest-rank API elapsed p50/p95 is **373/469 ms**. All five observations use the same installation credential class, REST Core resource, normalized `repository` route family, `GET` method, and operation variant. The five rate-limit remaining values are cumulative provider snapshots from the same reset window; do not subtract them or attribute the difference to these five operations. Each artifact records `secondary_rate_limit=false`.
+
+Runner wait and job execution are deliberately **not reported** in this sample table: the workflow-job listing wrapper did not expose exact `created_at`/`started_at` timestamps. The corresponding read-only `workflow.run.get` requests (#17109–#17113) were submitted to recover exact run timestamps; until their results are independently read back, this population qualifies API cost only, not runner-wait percentiles.
+
+### Live 100-target read-only ingress rehearsal
+
+The complete GH-023 inventory returned 162 public, active repositories installed in the Gateway App; pagination was exhausted and no private repositories were returned. A second clean cohort of 100 distinct targets used only `rest.repository.metadata.get` and no target writes (source Issues #17008–#17107; request IDs `capacity100-fast-20261226-0001..0100`). Its issue creation timestamps span **07:40:05–07:42:35 UTC (150 seconds)**, so it is a live 100-target read-only rehearsal but **not** the required 100-requests/minute acceptance. The initial rehearsal also exposed two duplicate request-ID rejections; both were terminally rejected and a fresh ID was used for the missing target. No public fixture repositories were created.
+
+Do not infer accepted/completed throughput, no-loss reconciliation, or target terminal success from issue creation alone. The 200 read-only requests and their queued Preview/Apply runs remain subject to exact terminal reconciliation; pending runner jobs are censored observations, not completed waits. The repeated-target cohort, write/Apply/Bootstrap/instance-qualification/mixed populations, and cancellation/crash/ambiguous-read-back failure-injection evidence remain separate open acceptance work. Production admission and shadow decisions remain disabled.
