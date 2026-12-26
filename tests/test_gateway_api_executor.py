@@ -6406,3 +6406,74 @@ class RepositoryMergeSettingsExecutionTests(unittest.TestCase):
         self.assertEqual(len(client.writes), 1)
         self.assertEqual(client.writes[0][0], "PATCH")
 
+
+
+class RateLimitSnapshotExecutorTests(unittest.TestCase):
+    class Client:
+        def __init__(self, *, include_search=True, malformed_search=False):
+            self.get_calls = []
+            self.request_calls = []
+            self.snapshot = {
+                "resources": {
+                    "core": {"limit": 5000, "remaining": 4990, "reset": 1900000000, "used": 10},
+                    "search": {"limit": 30, "remaining": 29, "reset": 1900000000, "used": 1},
+                    "graphql": {"limit": 5000, "remaining": 4980, "reset": 1900000000, "used": 20},
+                    "code_scanning_upload": {"limit": 5000, "remaining": 4999, "reset": 1900000000, "used": 1},
+                    "unregistered_resource": {"limit": 1, "remaining": 1, "reset": 1900000000, "secret": "never return"},
+                },
+                "rate": {"limit": 5000, "remaining": 4990, "reset": 1900000000, "used": 10},
+                "token": "never return",
+            }
+            if not include_search:
+                self.snapshot["resources"].pop("search")
+            if malformed_search:
+                self.snapshot["resources"]["search"]["remaining"] = "29"
+
+        def get(self, path):
+            self.get_calls.append(path)
+            if path == "/repos/" + REPO:
+                return {
+                    "id": 123456,
+                    "full_name": REPO,
+                    "default_branch": "main",
+                    "private": False,
+                    "archived": False,
+                    "disabled": False,
+                }
+            if path == "/rate_limit":
+                return self.snapshot
+            raise AssertionError("unexpected GET " + path)
+
+        def request(self, method, path, payload=None, **kwargs):
+            self.request_calls.append((method, path, payload, kwargs))
+            raise AssertionError("rate-limit snapshot must be read-only")
+
+    def test_rate_limit_snapshot_returns_only_sanitized_resource_buckets(self):
+        client = self.Client()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("rest.rate_limit.get", {}), "app-token")
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(result["data"]["snapshot_source"], "GET /rate_limit")
+        self.assertEqual(result["data"]["required_resources_present"], ["core", "search", "graphql"])
+        self.assertEqual(result["data"]["resources"]["search"], {
+            "limit": 30, "remaining": 29, "reset": 1900000000, "used": 1,
+        })
+        self.assertIn("code_scanning_upload", result["data"]["resources"])
+        self.assertNotIn("unregistered_resource", result["data"]["resources"])
+        self.assertNotIn("token", result["data"])
+        self.assertEqual(client.get_calls, ["/repos/" + REPO, "/rate_limit"])
+        self.assertEqual(client.request_calls, [])
+
+    def test_rate_limit_snapshot_fails_closed_when_required_bucket_is_missing(self):
+        client = self.Client(include_search=False)
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            with self.assertRaisesRegex(TaskError, "missing required resource buckets: search"):
+                execute(request("rest.rate_limit.get", {}), "app-token")
+        self.assertEqual(client.request_calls, [])
+
+    def test_rate_limit_snapshot_fails_closed_on_malformed_bucket(self):
+        client = self.Client(malformed_search=True)
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            with self.assertRaisesRegex(TaskError, "invalid remaining value"):
+                execute(request("rest.rate_limit.get", {}), "app-token")
+        self.assertEqual(client.request_calls, [])

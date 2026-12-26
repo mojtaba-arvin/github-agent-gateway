@@ -476,3 +476,24 @@ Use `rest.repository.merge_settings.update` only for the repository's merge-meth
 Require explicit administrator authorization for the exact target and requested fields, a current GH-022 qualification for that repository with `administration:write`, and a consumer Skill pin that documents GH-027. Supply at least one allowlisted field and strict JSON booleans only. Unknown keys, empty requests, and non-boolean values are rejected. The executor reads the exact target repository, records prior values, patches only supplied fields that differ, preserves all omitted fields, and independently reads back every requested value. `allow_update_branch` is intentionally unsupported until its repository PATCH contract is confirmed.
 
 A successful result must be terminal `gateway-result:v1` for the exact request ID and target, with `status=ok`, operation `rest.repository.merge_settings.update`, and `data.verified=true`. Independently verify the exact target's requested settings before recording live acceptance. Code and unit tests alone do not constitute App-backed live acceptance.
+
+
+## Installation rate-limit snapshot (GH-028)
+
+Use `rest.rate_limit.get` to capture a read-only, installation-scoped GitHub REST API budget snapshot. The required target repository selects and identity-preflights the App installation; the operation requests `metadata:read` only and makes one `GET /rate_limit` call.
+
+Request:
+
+```json
+{
+  "schema_version": 1,
+  "request_id": "gateway-rate-limit-snapshot-20261226-01",
+  "operation": "rest.rate_limit.get",
+  "target": {"repository": "owner/repository"},
+  "params": {}
+}
+```
+
+The result contains only allowlisted resource buckets and the integer fields `limit`, `remaining`, `reset`, and `used`. A complete snapshot requires `core`, `search`, and `graphql`; malformed or missing required buckets fail closed. Use the associated API-usage artifact's `captured_at` as the observation time.
+
+This endpoint does **not** expose a generic release-asset Upload budget or a Secondary rate-limit budget. Do not treat `code_scanning_upload` as release-asset Upload, infer a missing bucket, or deliberately trigger a secondary limit. Upload headroom can only be recorded from a legitimate upload response; secondary-limit evidence can only be recorded from a natural provider response.

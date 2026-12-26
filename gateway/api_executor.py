@@ -5117,6 +5117,66 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
             "verified": True,
         })
 
+    if op == "rest.rate_limit.get":
+        raw_snapshot = client.get("/rate_limit")
+        if not isinstance(raw_snapshot, dict) or not isinstance(raw_snapshot.get("resources"), dict):
+            raise TaskError(
+                "GitHub rate-limit response did not contain a resources object",
+                stage="api_execution", field="response.resources", code="INVALID_RATE_LIMIT_RESPONSE",
+            )
+
+        allowed_resources = {
+            "core", "search", "graphql", "integration_manifest", "code_search",
+            "source_import", "code_scanning_upload", "actions_runner_registration",
+            "scim", "dependency_snapshots", "audit_log", "audit_log_streaming",
+            "dependency_sbom", "secret_scanning", "code_scanning_autofix",
+        }
+
+        def sanitize_bucket(name: str, bucket: Any) -> dict[str, int]:
+            if not isinstance(bucket, dict):
+                raise TaskError(
+                    f"GitHub rate-limit bucket {name} is malformed",
+                    stage="api_execution", field=f"response.resources.{name}", code="INVALID_RATE_LIMIT_BUCKET",
+                )
+            normalized: dict[str, int] = {}
+            for field in ("limit", "remaining", "reset"):
+                value = bucket.get(field)
+                if type(value) is not int or value < 0:
+                    raise TaskError(
+                        f"GitHub rate-limit bucket {name} has an invalid {field} value",
+                        stage="api_execution", field=f"response.resources.{name}.{field}", code="INVALID_RATE_LIMIT_BUCKET",
+                    )
+                normalized[field] = value
+            if "used" in bucket:
+                used = bucket["used"]
+                if type(used) is not int or used < 0:
+                    raise TaskError(
+                        f"GitHub rate-limit bucket {name} has an invalid used value",
+                        stage="api_execution", field=f"response.resources.{name}.used", code="INVALID_RATE_LIMIT_BUCKET",
+                    )
+                normalized["used"] = used
+            return normalized
+
+        resources: dict[str, dict[str, int]] = {}
+        for name in sorted(allowed_resources):
+            if name in raw_snapshot["resources"]:
+                resources[name] = sanitize_bucket(name, raw_snapshot["resources"][name])
+        if "core" not in resources and isinstance(raw_snapshot.get("rate"), dict):
+            resources["core"] = sanitize_bucket("core", raw_snapshot["rate"])
+
+        required_resources = ("core", "search", "graphql")
+        missing_resources = [name for name in required_resources if name not in resources]
+        if missing_resources:
+            raise TaskError(
+                "GitHub rate-limit snapshot is missing required resource buckets: " + ", ".join(missing_resources),
+                stage="api_execution", field="response.resources", code="RATE_LIMIT_SNAPSHOT_INCOMPLETE",
+            )
+        return _result(op, "ok", {
+            "snapshot_source": "GET /rate_limit",
+            "resources": resources,
+            "required_resources_present": list(required_resources),
+        })
+
     if op == "rest.repository.metadata.get":
         # The target identity preflight already fetched this exact metadata snapshot.
         return _result(op,"ok",target_info)

@@ -6,6 +6,9 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ## [Unreleased]
 
+### Added
+- Add the read-only GH-028 installation rate-limit snapshot, returning sanitized core, Search, and GraphQL Points buckets with metadata:read only.
+
 ## [0.6.1] - 2026-12-25
 
 ### Added
