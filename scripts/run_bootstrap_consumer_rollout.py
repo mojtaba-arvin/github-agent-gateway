@@ -781,6 +781,15 @@ def _write_rollout_report(
 
 
 def run() -> int:
+    rollout_mode = "preview"
+    counts = _initial_rollout_counts(0, 0)
+    records: list[dict[str, Any]] = []
+    records_by_key: dict[tuple[str, str], dict[str, Any]] = {}
+    inventory_complete = False
+    classification_name = "CLASSIFICATION_UNAVAILABLE"
+    version = "unknown"
+    source_commit = ""
+    report_written = False
     try:
         rollout_mode = _rollout_execution_mode(os.environ)
         app_id = int(os.environ.get("GATEWAY_APP_ID", ""))
@@ -828,6 +837,9 @@ def run() -> int:
                 "target": None,
                 "baseline": None,
             }
+        classification_name = str(
+            classification.get("classification") or "CLASSIFICATION_UNAVAILABLE"
+        )
         target = classification.get("target")
         baseline = classification.get("baseline")
         version = target.get("version", "") if isinstance(target, dict) else (
@@ -862,10 +874,23 @@ def run() -> int:
         if inventory.get("inventory_complete") is not True:
             raise RolloutError("INSTALLATION_INVENTORY_INCOMPLETE")
 
+        inventory_complete = True
         consumers = inventory["enrolled"]
         legacy_candidates = inventory["legacy_migration_candidates"]
         counts = _initial_rollout_counts(len(consumers), len(legacy_candidates))
         diagnostics: dict[str, int] = {}
+        records = []
+        records_by_key = {}
+        for consumer in consumers:
+            repository = consumer["repository"]
+            record = rollout_report.new_target_record(repository, "schema_v2")
+            records.append(record)
+            records_by_key[("schema_v2", repository)] = record
+        for consumer in legacy_candidates:
+            repository = consumer["repository"]
+            record = rollout_report.new_target_record(repository, "legacy")
+            records.append(record)
+            records_by_key[("legacy", repository)] = record
 
         # Legacy migration is independent of release-impact classification.
         # The pinned initial-adoption adapter writes only a reviewed PR.
@@ -1090,6 +1115,18 @@ def run() -> int:
                 counts["no_change"] += len(consumers)
 
         _write_summary(counts, str(classification.get("classification")), str(version))
+        report_status = "failed" if counts["failed"] or counts["legacy_failed"] else "completed"
+        _write_rollout_report(
+            records=records,
+            counts=counts,
+            classification=classification_name,
+            version=str(version),
+            source_commit=source_commit,
+            rollout_mode=rollout_mode,
+            inventory_complete=inventory_complete,
+            status=report_status,
+        )
+        report_written = True
         print(json.dumps({
             "mode": rollout_mode,
             "scope_expanded": True,
@@ -1102,6 +1139,23 @@ def run() -> int:
         return 1 if counts["failed"] or counts["legacy_failed"] else 0
     except (RolloutError, ReconcileError, OSError, ValueError, TypeError) as error:
         print(f"Bootstrap consumer rollout failed closed: {error}", file=sys.stderr)
+        if not report_written:
+            try:
+                _write_rollout_report(
+                    records=records,
+                    counts=counts,
+                    classification=classification_name,
+                    version=str(version),
+                    source_commit=source_commit,
+                    rollout_mode=rollout_mode,
+                    inventory_complete=inventory_complete,
+                    status="failed",
+                )
+            except Exception as report_error:
+                print(
+                    f"Bootstrap consumer rollout report failed closed: {report_error}",
+                    file=sys.stderr,
+                )
         return 1
 
 
