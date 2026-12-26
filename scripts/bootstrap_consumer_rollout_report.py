@@ -73,7 +73,7 @@ def diagnostic_fields(diagnostic: str, stage: str) -> dict[str, Any]:
         if len(parts) == 3 and re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,63}", parts[1])
         else raw_exception.group(1) if raw_exception else None
     )
-    detail = parts[2] if len(parts) == 3 else safe
+    detail = parts[2].lstrip() if len(parts) == 3 else safe
     code_match = re.match(r"([A-Z][A-Z0-9_]{1,79})", detail)
     diagnostic_code = code_match.group(1) if code_match else "UNCLASSIFIED"
     category_match = re.search(r"\bcategory=([A-Z][A-Z0-9_]{1,79})", detail)
