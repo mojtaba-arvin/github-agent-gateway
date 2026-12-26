@@ -155,7 +155,7 @@ def dispatch_requests(
             return payload["inputs"]["request_id"], None
         return None, {
             "request_id": payload["inputs"]["request_id"],
-            "error": "workflow_dispatch was not accepted; reconcile by request_id before retry",
+            "error": "workflow_dispatch was not accepted",
             "outcome_ambiguous": True,
         }
 
