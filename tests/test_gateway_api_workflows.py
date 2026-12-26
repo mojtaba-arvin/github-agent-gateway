@@ -596,6 +596,11 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn("QUEUE_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ inputs.queue_run_id }}", self.apply)
         self.assertIn("Queue workflow run:", self.apply)
 
+    def test_terminal_queue_label_cleanup_uses_observed_inventory(self):
+        queue_script = (ROOT / "scripts/process_gateway_queue.py").read_text(encoding="utf-8")
+        self.assertIn('if label not in issue_labels:', queue_script)
+        self.assertGreaterEqual(queue_script.count('if stale_label not in issue_labels:'), 2)
+
     def test_apply_keeps_gateway_request_index_until_queue_marker_terminal(self):
         success = self.apply.split("Close the source Issue after a publishable successful result", 1)[1].split("\n      - name:", 1)[0]
         failure = self.apply.split("Close the source Issue after a deterministic terminal failure", 1)[1].split("\n      - name:", 1)[0]
