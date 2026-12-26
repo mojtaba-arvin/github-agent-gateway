@@ -268,6 +268,7 @@ class GatewayRequestContractTests(unittest.TestCase):
         self.assertEqual(parsed.spec.permissions, {"metadata": "read"})
         self.assertEqual(parsed.spec.required, frozenset())
         self.assertEqual(required_permissions_for_request(parsed), {"metadata": "read"})
+        self.assertEqual(permission_outputs(parsed)["metadata"], "read")
         self.assertEqual(CAPABILITY_TRANSPORTS["GH-028"], ("rest.rate_limit.get",))
 
         root = Path(__file__).resolve().parents[1]
