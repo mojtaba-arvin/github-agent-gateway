@@ -5,6 +5,7 @@ All notable user-facing changes to GitHub Agent Gateway are documented here. Ent
 The format follows the categories in the [Gateway product release policy](docs/product/release-policy.md).
 
 ## [Unreleased]
+- Advance GH-021 existing-adopter Template Update to immutable Bootstrap v1.1.0 release commit `75fb12ba67215479cb8a706900b64f2b5318c1fc`, binding functional source `2941d6ea642a717bf51eaed95445a0fcec71df23` and retaining v1.0.15 as compatibility-only for already-bound requests.
 - Reconcile GH-021 initial-adoption Preview READY and explicit BLOCKED/no-write terminal results from their immutable result and empty mutation journal; keep retry disabled and prevent known no-write outcomes from entering manual review.
 
 ### Added
