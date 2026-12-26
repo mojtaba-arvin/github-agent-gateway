@@ -9,6 +9,9 @@ The format follows the categories in the [Gateway product release policy](docs/p
 ### Added
 - Add the read-only GH-028 installation rate-limit snapshot, returning sanitized core, Search, and GraphQL Points buckets with metadata:read only.
 
+### Fixed
+- Reconcile authenticated `dispatching` target markers so completed target workflows are not stranded as nonterminal Gateway receipts.
+
 ## [0.6.1] - 2026-12-25
 
 ### Added
