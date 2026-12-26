@@ -406,6 +406,125 @@ class BootstrapPreviewNoWriteDiagnosisTests(unittest.TestCase):
         self.assertFalse(decision["retry_authorized"])
 
 
+class BootstrapInitialAdoptionPreviewDiagnosisTests(unittest.TestCase):
+    repository = "mojtaba-arvin/video-service"
+    source_commit = "876d8c1164c120be2a3c0fba8c6c67045ab32bc2"
+
+    def _case(self, *, status="ok", adoption_status="READY", data_overrides=None, mutation_count=0):
+        request_id = "bootstrap-initial-preview-01"
+        request = SimpleNamespace(
+            repository=self.repository,
+            operation="bootstrap.adoption",
+            params={
+                "contract_version": 1,
+                "operation": "preview",
+                "source_commit": self.source_commit,
+                "profile": "standard-agent",
+            },
+        )
+        record = {
+            "request_id": request_id,
+            "request_digest": "a" * 64,
+            "repository": self.repository,
+            "operation": "bootstrap.adoption",
+            "mutation_count": mutation_count,
+            "mutation_evidence_sha256": "",
+        }
+        data = {
+            "adoption_status": adoption_status,
+            "stage": "bootstrap_preview",
+            "source_commit": self.source_commit,
+            "writes_performed": False,
+            "destination_base_sha": "b" * 40,
+            "plan_digest": "c" * 64,
+            "plan_summary": {
+                "status": "READY",
+                "operation_count": 27,
+                "changed_paths_count": 27,
+            },
+        }
+        if status == "error":
+            data.update({
+                "no_writes": True,
+                "retryable": False,
+                "error_code": "DESTINATION_PATH_COLLISION",
+                "error_category": "DESTINATION_CONFLICT",
+                "preview": {
+                    "operation_count": 0,
+                    "changed_paths": [],
+                    "conflicts": [{"path": "scripts/check_branch_name.py"}],
+                },
+            })
+        data.update(data_overrides or {})
+        result = {
+            "status": status,
+            "payload": {
+                "status": status,
+                "capability_id": "GH-021",
+                "operation": "bootstrap.adoption",
+                "repository": self.repository,
+                "request_id": request_id,
+                "data": data,
+            },
+        }
+        return diagnose_read_only(
+            request,
+            record,
+            result,
+            lambda *_args: (_ for _ in ()).throw(AssertionError("Initial-adoption Preview diagnosis must not need target reads")),
+        )
+
+    def test_ready_initial_adoption_preview_resolves_as_completed_read_only(self):
+        decision = self._case()
+        self.assertEqual(decision["status"], "resolved")
+        self.assertEqual(decision["reason_code"], ReasonCode.NO_REACHABLE_CHANGE.value)
+        self.assertEqual(decision["resolution"], "no_target_mutation")
+        self.assertEqual(decision["close_reason"], "completed")
+        self.assertEqual(decision["evidence"]["source_commit"], self.source_commit)
+        self.assertEqual(decision["evidence"]["plan_digest"], "c" * 64)
+        self.assertFalse(decision["retry_authorized"])
+        self.assertIn("adoption_status=READY", decision["evidence"]["read_only_observation"])
+
+    def test_blocked_initial_adoption_preview_with_explicit_no_write_proof_resolves_not_planned(self):
+        decision = self._case(status="error", adoption_status="BLOCKED")
+        self.assertEqual(decision["status"], "resolved")
+        self.assertEqual(decision["reason_code"], ReasonCode.NO_REACHABLE_CHANGE.value)
+        self.assertEqual(decision["resolution"], "no_target_mutation")
+        self.assertEqual(decision["close_reason"], "not_planned")
+        self.assertEqual(decision["evidence"]["error_code"], "DESTINATION_PATH_COLLISION")
+        self.assertTrue(decision["evidence"]["no_writes"])
+        self.assertFalse(decision["retry_authorized"])
+
+    def test_invalid_manifest_preview_with_explicit_no_write_proof_resolves_not_planned(self):
+        decision = self._case(
+            status="error",
+            adoption_status="BLOCKED_INVALID_MANIFEST",
+            data_overrides={"error_code": "DESTINATION_MANIFEST_INVALID"},
+        )
+        self.assertEqual(decision["status"], "resolved")
+        self.assertEqual(decision["close_reason"], "not_planned")
+        self.assertFalse(decision["retry_authorized"])
+
+    def test_blocked_preview_without_explicit_no_write_proof_stays_unresolved(self):
+        decision = self._case(
+            status="error",
+            adoption_status="BLOCKED",
+            data_overrides={"no_writes": False},
+        )
+        self.assertEqual(decision["status"], "unresolved")
+        self.assertFalse(decision["retry_authorized"])
+
+    def test_blocked_preview_with_nonzero_mutations_stays_unresolved(self):
+        decision = self._case(status="error", adoption_status="BLOCKED", mutation_count=1)
+        self.assertEqual(decision["status"], "unresolved")
+        self.assertFalse(decision["retry_authorized"])
+
+    def test_preview_source_mismatch_stays_unresolved(self):
+        decision = self._case(data_overrides={"source_commit": "d" * 40})
+        self.assertEqual(decision["status"], "unresolved")
+        self.assertFalse(decision["retry_authorized"])
+
+
 class BootstrapLegacyApplyNoTargetMutationDiagnosisTests(unittest.TestCase):
     def _case(self, observed_sha=None):
         request_id = "bootstrap-v1-0-13-legacy-apply-01"

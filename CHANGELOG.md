@@ -5,6 +5,7 @@ All notable user-facing changes to GitHub Agent Gateway are documented here. Ent
 The format follows the categories in the [Gateway product release policy](docs/product/release-policy.md).
 
 ## [Unreleased]
+- Reconcile GH-021 initial-adoption Preview READY and explicit BLOCKED/no-write terminal results from their immutable result and empty mutation journal; keep retry disabled and prevent known no-write outcomes from entering manual review.
 
 ### Added
 - Add the read-only GH-028 installation rate-limit snapshot, returning sanitized core, Search, and GraphQL Points buckets with metadata:read only.

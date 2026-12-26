@@ -1418,6 +1418,81 @@ def diagnose_read_only(
                 "retry_authorized": False,
             }
 
+    if operation == "bootstrap.adoption" and params.get("operation") == "preview":
+        try:
+            mutation_count = int(record.get("mutation_count", 0) or 0)
+        except (TypeError, ValueError, OverflowError):
+            mutation_count = -1
+        source_commit = params.get("source_commit")
+        source_matches = isinstance(source_commit, str) and data.get("source_commit") == source_commit
+        no_mutation_evidence = (
+            mutation_count == 0
+            and not record.get("mutation_evidence_sha256")
+            and not evidence
+        )
+        if source_matches and no_mutation_evidence and data.get("writes_performed") is False:
+            plan_summary = data.get("plan_summary") if isinstance(data.get("plan_summary"), dict) else {}
+            if (
+                payload.get("status") == "ok"
+                and data.get("adoption_status") == "READY"
+                and plan_summary.get("status") == "READY"
+                and isinstance(data.get("destination_base_sha"), str)
+                and re.fullmatch(r"[0-9a-f]{40}", data["destination_base_sha"])
+                and isinstance(data.get("plan_digest"), str)
+                and SHA256_RE.fullmatch(data["plan_digest"])
+            ):
+                return {
+                    "status": "resolved",
+                    "reason_code": ReasonCode.NO_REACHABLE_CHANGE.value,
+                    "reason": "The GH-021 initial-adoption Preview completed READY; its terminal result and empty mutation journal prove that no target write occurred.",
+                    "resolution": "no_target_mutation",
+                    "close_reason": "completed",
+                    "evidence": {
+                        "source_commit": source_commit,
+                        "destination_base_sha": data["destination_base_sha"],
+                        "plan_digest": data["plan_digest"],
+                        "adoption_status": "READY",
+                        "plan_status": "READY",
+                        "operation_count": plan_summary.get("operation_count", 0),
+                        "changed_paths_count": plan_summary.get("changed_paths_count", 0),
+                        "writes_performed": False,
+                        "mutation_count": 0,
+                        "read_only_observation": "GH-021 bootstrap.adoption operation=preview; adoption_status=READY; writes_performed=false; mutation_count=0; no mutation evidence",
+                    },
+                    "retry_authorized": False,
+                }
+
+            preview = data.get("preview") if isinstance(data.get("preview"), dict) else {}
+            if (
+                payload.get("status") == "error"
+                and data.get("adoption_status") in {"BLOCKED", "BLOCKED_INVALID_MANIFEST"}
+                and data.get("stage") == "bootstrap_preview"
+                and data.get("no_writes") is True
+                and data.get("retryable") is False
+                and preview.get("operation_count") == 0
+                and preview.get("changed_paths") == []
+            ):
+                return {
+                    "status": "resolved",
+                    "reason_code": ReasonCode.NO_REACHABLE_CHANGE.value,
+                    "reason": "The GH-021 initial-adoption Preview was explicitly blocked before target writes; the terminal result and empty mutation journal prove no reachable change.",
+                    "resolution": "no_target_mutation",
+                    "close_reason": "not_planned",
+                    "evidence": {
+                        "source_commit": source_commit,
+                        "adoption_status": data.get("adoption_status"),
+                        "error_code": data.get("error_code"),
+                        "error_category": data.get("error_category"),
+                        "no_writes": True,
+                        "writes_performed": False,
+                        "mutation_count": 0,
+                        "preview_operation_count": 0,
+                        "changed_paths_count": 0,
+                        "read_only_observation": "GH-021 bootstrap.adoption operation=preview; adoption_status=BLOCKED; no_writes=true; writes_performed=false; operations=0; changed_paths=0; no mutation evidence",
+                    },
+                    "retry_authorized": False,
+                }
+
     if (
         operation == "bootstrap.adoption"
         and params.get("operation") == "preview"
