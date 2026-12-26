@@ -2844,6 +2844,30 @@
         ],
         "evidence": []
       }
+    },
+    {
+      "id": "GH-028",
+      "name": "Installation rate-limit budget snapshot",
+      "priority": "P1",
+      "status": "code_implemented_pending_live_app_acceptance",
+      "owner_surface": "github_agent_gateway",
+      "authentication": "github_app_installation_access_token",
+      "required_permissions": [
+        "metadata:read"
+      ],
+      "api_surface": "GET /rate_limit (installation-scoped token; no repository write permission)",
+      "required_behavior": "Return a bounded, sanitized snapshot of GitHub REST API resource budgets from the App installation token. Include limit, remaining, reset, and used only for explicitly allowlisted resource buckets, including core, Search, and GraphQL Points.",
+      "safety_constraints": "Read-only, metadata:read only, one GET /rate_limit call, exact target installation context, no pagination or retry on a rate-limit response. Never return raw response headers, token data, or unknown fields. Never infer a generic Upload or secondary-rate-limit budget from absent buckets; Upload is recorded only from a legitimate upload response, and secondary-limit evidence only from a natural provider response. Never intentionally exhaust or induce a rate limit.",
+      "acceptance_criteria": "Contract and protocol schemas register GH-028. Tests verify metadata:read only, required core/search/graphql buckets, strict integer fields, unknown-field redaction, malformed/missing bucket fail-closed, and no mutation. Live App-backed acceptance must independently read back fresh core/search/graphql resource snapshots and persist only sanitized values with captured_at from the usage artifact.",
+      "implementation_notes": "The operation is installation-wide for the App installation that covers target.repository; target.repository selects the installation and is identity-preflighted. /rate_limit exposes core/search/graphql and other named resources, but does not expose a generic release-asset Upload budget or a Secondary rate-limit budget. Do not treat code_scanning_upload as release asset Upload.",
+      "resource_scope": "installation",
+      "live_e2e_evidence": {
+        "verified_operations": [],
+        "pending_operations": [
+          "rest.rate_limit.get"
+        ],
+        "evidence": []
+      }
     }
   ],
   "implementation_phases": [
@@ -2881,7 +2905,8 @@
         "GH-013",
         "GH-014",
         "GH-018",
-        "GH-026"
+        "GH-026",
+        "GH-028"
       ],
       "exit_criteria": "Gateway supports approved repository metadata, governance, and organization Projects operations with explicit high-impact authorization."
     }
