@@ -1093,6 +1093,7 @@ def run() -> int:
                     )
                     continue
                 stage = "preview"
+                preview_data: dict[str, Any] = {}
                 try:
                     preview_request = _request(
                         repository, f"bootstrap-rollout-{version}-{repository_id}-preview",
@@ -1248,7 +1249,7 @@ def run() -> int:
                     diagnostics[diagnostic] = diagnostics.get(diagnostic, 0) + 1
                     rollout_report.update_target_record(
                         record, status="failed", stage=stage, diagnostic=diagnostic,
-                        preview_data=locals().get("preview_data"),
+                        preview_data=preview_data,
                     )
         else:
             if classification.get("consumer_update_required") is True or classification.get("blocked") is True:
