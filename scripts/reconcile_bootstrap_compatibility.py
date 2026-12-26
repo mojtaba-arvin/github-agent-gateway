@@ -1634,11 +1634,16 @@ def reconcile(gh: GitHub, release: dict[str, Any]) -> str:
         branch_content, branch_sha = gh.get_file(path, branch)
         if branch_content != content:
             gh.put_file(path, branch, content, branch_sha, "fix(bootstrap): reconcile verified Bootstrap source pins")
+    release_marker = (
+        f"{MARKER_PREFIX}tag={release['tag']} "
+        f"sha={release['release_commit']} "
+        f"descriptor={release['descriptor_sha256']} -->"
+    )
     pr = gh.api("POST", f"/repos/{GATEWAY_REPOSITORY}/pulls", {
         "title": f"fix(bootstrap): reconcile Bootstrap source pins v{release['version'].replace('.', '-')}",
         "head": branch,
         "base": "main",
-        "body": f"## Summary\n\n- Advance existing-consumer Template Update and GH-021 self-adoption to verified Bootstrap {release['version']}.\n- Preserve previous immutable Template Update sources only for already-bound work.\n- Keep the immutable self-adoption engine and separate initial-adoption source pins unchanged.\n- Update executable pins, strict schemas, capability catalog, branch-enforcement and product documentation, and regression fixtures.\n- Do not bump Gateway VERSION or its product release; Bootstrap and Gateway release lifecycles remain independent.\n\nCloses #{issue_number}\n\nDescriptor SHA-256: {release['descriptor_sha256']}\nTag commit: {release['release_commit']}\nFunctional source commit: {release['functional_source_commit']}",
+        "body": f"{release_marker}\\n\\n## Summary\\n\\n- Advance existing-consumer Template Update and GH-021 self-adoption to verified Bootstrap {release['version']}.\\n- Preserve previous immutable Template Update sources only for already-bound work.\\n- Keep the immutable self-adoption engine and separate initial-adoption source pins unchanged.\\n- Update executable pins, strict schemas, capability catalog, branch-enforcement and product documentation, and regression fixtures.\\n- Do not bump Gateway VERSION or its product release; Bootstrap and Gateway release lifecycles remain independent.\\n\\nCloses #{issue_number}\\n\\nDescriptor SHA-256: {release['descriptor_sha256']}\\nTag commit: {release['release_commit']}\\nFunctional source commit: {release['functional_source_commit']}",
     })
     return pr["html_url"]
 
