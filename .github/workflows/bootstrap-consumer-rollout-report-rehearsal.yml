@@ -37,8 +37,9 @@ jobs:
 
       - name: Write synthetic privacy-safe report fixture
         run: |
+          mkdir -p "$RUNNER_TEMP/report-fixture"
           python scripts/bootstrap_consumer_rollout_report.py \
-            --write-fixture "$RUNNER_TEMP/report-fixture" \
+            --write-fixture "$RUNNER_TEMP/report-fixture/bootstrap-consumer-rollout-report.json" \
             --request-id "$REPORT_REQUEST_ID" \
             --run-id "$GITHUB_RUN_ID" \
             --run-attempt "$GITHUB_RUN_ATTEMPT" \
