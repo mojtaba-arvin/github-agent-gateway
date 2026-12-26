@@ -50,7 +50,7 @@ All previous immutable sources remain in the explicit compatibility set for alre
 
 The generated PR uses the ordinary Gateway PR gate and enables GitHub Auto-merge; no check is bypassed. The new source is not active until the Gateway compatibility PR is merged and a compatible Gateway release is published. The self-consumer stays pinned to the previous immutable Gateway release during release preparation; the existing post-publication self-pin promotion updates it only after publication is read back.
 
-Consumer Preview replay is a separate, bounded rollout step. It must not be coupled to release discovery and must never auto-Apply.
+Consumer Preview replay is a separate, bounded rollout step. It must not be coupled to release discovery and must never auto-Apply. The impact classifier distinguishes destination-managed file changes from changes to the Bootstrap consumer reconciliation engine (`template_update.py` and `adoption_reconciliation.py`). An engine-only release still sets `consumer_update_required=true` and checks out the exact verified source for a bounded full-scope Preview/Apply pass, without inventing destination file changes. Unrelated internal-only changes remain `GATEWAY_INTERNAL_ONLY`.
 
 ## Failure and retry semantics
 
