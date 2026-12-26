@@ -28,7 +28,7 @@ class GatewayRequestContractTests(unittest.TestCase):
         self.assertEqual(BOOTSTRAP_OLDER_RELEASE_SOURCE_COMMIT, "55603992cf3fcc220fe5971596797dc6523fb47f")
         self.assertEqual(BOOTSTRAP_THIRD_RELEASE_SOURCE_COMMIT, "9c9ee1d4e5d7c2e9502c37b5c2a2d93808f3cc4e")
         self.assertEqual(BOOTSTRAP_LEGACY_SOURCE_COMMIT, "5a970416f0ad503f5f91aca231ab87ec5e30e6cb")
-        self.assertEqual(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, "876d8c1164c120be2a3c0fba8c6c67045ab32bc2")
+        self.assertEqual(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, "20bbb2863a341c8cf78095afef59fff6f3b9f6b7")
         self.assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "20bbb2863a341c8cf78095afef59fff6f3b9f6b7")
         self.assertIn("8b6f06de5f2eff53c1d1ed139a394e072af20885", BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS)
         self.assertIn("ff348abf385b83321c51c683806499839613e701", BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS)
@@ -132,7 +132,7 @@ class GatewayRequestContractTests(unittest.TestCase):
             BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
             "20bbb2863a341c8cf78095afef59fff6f3b9f6b7",
         )
-        self.assertNotEqual(
+        self.assertEqual(
             BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
             BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT,
         )
@@ -141,7 +141,7 @@ class GatewayRequestContractTests(unittest.TestCase):
             BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS,
         )
         self.assertIn(
-            BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT,
+            "876d8c1164c120be2a3c0fba8c6c67045ab32bc2",
             BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS,
         )
         for value in (
@@ -346,7 +346,7 @@ class GatewayRequestContractTests(unittest.TestCase):
         )
 
     def test_self_adoption_permission_modes_are_least_privilege(self):
-        source = "876d8c1164c120be2a3c0fba8c6c67045ab32bc2"
+        source = "20bbb2863a341c8cf78095afef59fff6f3b9f6b7"
         candidate = "c" * 40
         preview = parse_request(body("bootstrap.self_adoption", {
             "contract_version": 1,
