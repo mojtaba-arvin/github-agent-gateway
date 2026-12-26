@@ -963,6 +963,7 @@ def run() -> int:
                     app_id, private_key, installation_id, repository_id,
                     _target_permissions(apply_request),
                 )
+                stage = "apply"
                 applied = _execute(
                     apply_request, target_token=write_token, child_token=child_token,
                     gateway_token=gateway_token, app_id=app_id,
