@@ -231,6 +231,7 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
             "skills/github-agent-gateway/SKILL.md",
             ".github/agent-capabilities.md",
             "tests/test_bootstrap_adoption_contract.py",
+            "tests/test_bootstrap_self_adoption.py",
             "tests/test_gateway_api_contract.py",
             "tests/test_gateway_queue.py",
             "VERSION",
@@ -238,6 +239,7 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
             "CHANGELOG.md",
         ]
         files = {path: (ROOT / path).read_text(encoding="utf-8") for path in paths}
+        old_primary = "41b015994c617fd1921d79c96daf1fc04fef08c6"
         baseline_catalog = json.loads(files["docs/reference/gateway/github-app-capabilities.json"])
         baseline_capability = next(item for item in baseline_catalog["capabilities"] if item["id"] == "GH-021")
         baseline_template = baseline_capability["parameters"]["template_update"]
@@ -247,15 +249,74 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
         })
         baseline_template["release_version"] = "0.2.23"
         baseline_template["release_tag"] = "v0.2.23"
-        baseline_template["release_commit"] = "41b015994c617fd1921d79c96daf1fc04fef08c6"
-        baseline_template["preview"]["values"]["source_commit"] = "41b015994c617fd1921d79c96daf1fc04fef08c6"
-        baseline_template["apply"]["values"]["source_commit"] = "41b015994c617fd1921d79c96daf1fc04fef08c6"
+        baseline_template["release_commit"] = old_primary
+        baseline_template["preview"]["values"]["source_commit"] = old_primary
+        baseline_template["apply"]["values"]["source_commit"] = old_primary
+        baseline_self = baseline_capability["parameters"]["self_adoption"]
+        baseline_self["preview"]["values"]["source_commit"] = old_primary
+        baseline_self["apply"]["values"]["source_commit"] = old_primary
+        baseline_capability["parameters"]["apply"]["branch_enforcement"]["bootstrap_policy_source"]["commit"] = old_primary
         files["docs/reference/gateway/github-app-capabilities.json"] = json.dumps(baseline_catalog, indent=2, ensure_ascii=False) + "\n"
-        old_primary = "41b015994c617fd1921d79c96daf1fc04fef08c6"
+
+        baseline_schema = json.loads(files["schemas/gateway-request-v1.schema.json"])
+        baseline_self_schema = next(item for item in baseline_schema["allOf"] if item.get("if", {}).get("properties", {}).get("operation", {}).get("const") == "bootstrap.self_adoption")
+        for operation in ("preview", "apply"):
+            variant = next(item for item in baseline_self_schema["then"]["properties"]["params"]["oneOf"] if item.get("properties", {}).get("operation", {}).get("const") == operation)
+            source = variant["properties"]["source_commit"]
+            source["const"] = old_primary
+            source["default"] = old_primary
+            source["description"] = f"Exact immutable Bootstrap v0.2.23 release SHA {old_primary}, selected as the latest published prior source release for this self-adoption candidate."
+        baseline_adoption_schema = next(item for item in baseline_schema["allOf"] if item.get("if", {}).get("properties", {}).get("operation", {}).get("const") == "bootstrap.adoption")
+        for operation in ("template_update_preview", "template_update_apply"):
+            variant = next(item for item in baseline_adoption_schema["then"]["properties"]["params"]["oneOf"] if item.get("properties", {}).get("operation", {}).get("const") == operation)
+            source = variant["properties"]["source_commit"]
+            source["default"] = old_primary
+            source["enum"] = [old_primary, *[sha for sha in source.get("enum", []) if sha != old_primary]]
+        files["schemas/gateway-request-v1.schema.json"] = json.dumps(baseline_schema, indent=2) + "\n"
+
+        files["gateway/api_contract.py"] = files["gateway/api_contract.py"].replace(
+            "# Latest prior immutable Bootstrap v1.0.14 release used as the source for the next self-adoption candidate.\nBOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT = \"20bbb2863a341c8cf78095afef59fff6f3b9f6b7\"",
+            f"# Latest prior immutable Bootstrap v0.2.23 release used as the source for the next self-adoption candidate.\nBOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT = \"{old_primary}\"",
+        )
+        files["tests/test_bootstrap_self_adoption.py"] = files["tests/test_bootstrap_self_adoption.py"].replace(
+            "self.assertEqual(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, \"20bbb2863a341c8cf78095afef59fff6f3b9f6b7\")",
+            f"self.assertEqual(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, \"{old_primary}\")",
+        )
+        files["tests/test_bootstrap_adoption_contract.py"] = (
+            files["tests/test_bootstrap_adoption_contract.py"]
+            .replace("self.assertEqual(enforcement[\"bootstrap_policy_source\"][\"commit\"], \"20bbb2863a341c8cf78095afef59fff6f3b9f6b7\")", f"self.assertEqual(enforcement[\"bootstrap_policy_source\"][\"commit\"], \"{old_primary}\")")
+            .replace("Bootstrap v1.0.14 Release commit " + chr(96) + "{SELF_SOURCE}" + chr(96), "Bootstrap v0.2.23 Release commit " + chr(96) + "{SELF_SOURCE}" + chr(96))
+            .replace("self.assertEqual(SELF_SOURCE, \"20bbb2863a341c8cf78095afef59fff6f3b9f6b7\")", f"self.assertEqual(SELF_SOURCE, \"{old_primary}\")")
+            .replace("self.assertEqual(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, \"20bbb2863a341c8cf78095afef59fff6f3b9f6b7\")", f"self.assertEqual(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, \"{old_primary}\")")
+        )
+        files["tests/test_gateway_api_contract.py"] = (
+            files["tests/test_gateway_api_contract.py"]
+            .replace("self.assertEqual(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, \"20bbb2863a341c8cf78095afef59fff6f3b9f6b7\")", f"self.assertEqual(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, \"{old_primary}\")")
+            .replace("source = \"20bbb2863a341c8cf78095afef59fff6f3b9f6b7\"", f"source = \"{old_primary}\"")
+            .replace("\"876d8c1164c120be2a3c0fba8c6c67045ab32bc2\",\n            BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS", f"\"{old_primary}\",\n            BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS")
+        )
+        tick = chr(96)
+        files["docs/product/capabilities.md"] = files["docs/product/capabilities.md"].replace(
+            f"source is pinned to the latest prior immutable Bootstrap v1.0.14 Release SHA {tick}20bbb2863a341c8cf78095afef59fff6f3b9f6b7{tick}",
+            f"source is pinned to the latest prior immutable Bootstrap v0.2.23 Release SHA {tick}{old_primary}{tick}",
+        )
+        files[".github/agent-capabilities.md"] = (
+            files[".github/agent-capabilities.md"]
+            .replace("exact Bootstrap v1.0.14 pattern", "exact Bootstrap v0.2.23 pattern")
+            .replace(f"against pinned Bootstrap v1.0.14 commit {tick}20bbb2863a341c8cf78095afef59fff6f3b9f6b7{tick}", f"against pinned Bootstrap v0.2.23 commit {tick}{old_primary}{tick}")
+            .replace(f"the self-adoption prior-release source is the latest published Bootstrap v1.0.14 Release commit {tick}20bbb2863a341c8cf78095afef59fff6f3b9f6b7{tick}", f"the self-adoption prior-release source is the latest published Bootstrap v0.2.23 Release commit {tick}{old_primary}{tick}")
+            .replace(f"request {tick}source_commit{tick} must equal {tick}BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT{tick} (Bootstrap v1.0.14 Release commit {tick}20bbb2863a341c8cf78095afef59fff6f3b9f6b7{tick})", f"request {tick}source_commit{tick} must equal {tick}BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT{tick} (Bootstrap v0.2.23 Release commit {tick}{old_primary}{tick})")
+        )
         files["docs/reference/gateway/bootstrap-branch-enforcement.md"] = (
             files["docs/reference/gateway/bootstrap-branch-enforcement.md"]
             .replace("v1.0.14", "v0.2.23")
             .replace("20bbb2863a341c8cf78095afef59fff6f3b9f6b7", old_primary)
+        )
+        files["docs/product/capabilities.md"] = (
+            files["docs/product/capabilities.md"]
+            .replace("Bootstrap v1.0.0", "Bootstrap v0.2.23")
+            .replace("Bootstrap component version " + "\x60" + "1.0.0" + "\x60", "Bootstrap component version " + "\x60" + "0.2.23" + "\x60")
+            .replace("4aef0587d5adb5b06a1f2405c0f9f803ea65346d", old_primary)
         )
         contract_test, assertion_count = re.subn(
             r'(assertEqual\(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, ")[0-9a-f]{40}("\))',
@@ -272,12 +333,6 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
             count=1,
         )
         self.assertEqual(queue_count, 1)
-        files["docs/product/capabilities.md"] = (
-            files["docs/product/capabilities.md"]
-            .replace("Bootstrap v1.0.0", "Bootstrap v0.2.23")
-            .replace("Bootstrap component version " + "\x60" + "1.0.0" + "\x60", "Bootstrap component version " + "\x60" + "0.2.23" + "\x60")
-            .replace("4aef0587d5adb5b06a1f2405c0f9f803ea65346d", old_primary)
-        )
         files["VERSION"] = "0.3.5\n"
         original_version = files["VERSION"]
         original_target_skill = files["templates/target-agent-skill.json"]
@@ -309,12 +364,21 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
         self.assertEqual(template["preview"]["values"]["source_commit"], "5ee42534d48b3a4ce0ded5daf30e669754735dee")
         self.assertEqual(template["apply"]["values"]["source_commit"], "5ee42534d48b3a4ce0ded5daf30e669754735dee")
         self.assertIn(old_primary, template["accepted_source_commits"])
+        self_adoption = capability["parameters"]["self_adoption"]
+        self.assertEqual(self_adoption["preview"]["values"]["source_commit"], "5ee42534d48b3a4ce0ded5daf30e669754735dee")
+        self.assertEqual(self_adoption["apply"]["values"]["source_commit"], "5ee42534d48b3a4ce0ded5daf30e669754735dee")
+        self.assertEqual(capability["parameters"]["apply"]["branch_enforcement"]["bootstrap_policy_source"]["commit"], "5ee42534d48b3a4ce0ded5daf30e669754735dee")
 
         after_schema = json.loads(rendered["schemas/gateway-request-v1.schema.json"])
         after_adoption = next(item for item in after_schema["allOf"] if item.get("if", {}).get("properties", {}).get("operation", {}).get("const") == "bootstrap.adoption")
         after_variants = after_adoption["then"]["properties"]["params"]["oneOf"]
         after_initial = next(item for item in after_variants if item.get("properties", {}).get("operation", {}).get("const") == "preview")
         self.assertEqual(after_initial["properties"]["source_commit"]["const"], initial_pin)
+        after_self = next(item for item in after_schema["allOf"] if item.get("if", {}).get("properties", {}).get("operation", {}).get("const") == "bootstrap.self_adoption")
+        for operation in ("preview", "apply"):
+            variant = next(item for item in after_self["then"]["properties"]["params"]["oneOf"] if item.get("properties", {}).get("operation", {}).get("const") == operation)
+            self.assertEqual(variant["properties"]["source_commit"]["const"], "5ee42534d48b3a4ce0ded5daf30e669754735dee")
+            self.assertEqual(variant["properties"]["source_commit"]["default"], "5ee42534d48b3a4ce0ded5daf30e669754735dee")
         for operation in ("template_update_preview", "template_update_apply"):
             variant = next(item for item in after_variants if item.get("properties", {}).get("operation", {}).get("const") == operation)
             self.assertEqual(variant["properties"]["source_commit"]["default"], "5ee42534d48b3a4ce0ded5daf30e669754735dee")
@@ -343,7 +407,7 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
         self.assertIn(f"functional source {chr(96)}7d5c3fd57d4207b34ccaf002ae3140508101d24c{chr(96)}", branch_doc)
         self.assertIn(f"Gateway child v0.4.1 at {chr(96)}7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a{chr(96)}", branch_doc)
         self.assertIn(f"previous Bootstrap v0.2.23 release commit {chr(96)}41b015994c617fd1921d79c96daf1fc04fef08c6{chr(96)} remains compatibility-only", branch_doc)
-        self.assertIn("self.assertNotEqual(", rendered["tests/test_gateway_api_contract.py"])
+        self.assertIn("self.assertEqual(", rendered["tests/test_gateway_api_contract.py"])
         self.assertEqual(rendered["CHANGELOG.md"], original_changelog)
 
 
