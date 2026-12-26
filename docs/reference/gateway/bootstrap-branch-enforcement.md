@@ -13,7 +13,7 @@ Gateway treats branch-name enforcement as part of Bootstrap initialization, not 
 
 ## Enforcement modes
 
-The policy is pinned to Bootstrap v1.0.13 source commit `876d8c1164c120be2a3c0fba8c6c67045ab32bc2`, file `scripts/github-repository-bootstrap/bootstrap.sh`.
+The policy is pinned to Bootstrap v1.0.14 release commit `20bbb2863a341c8cf78095afef59fff6f3b9f6b7` (functional source `99ea6c215c817d4fe8bd4d0667cc02095e9576fb` and Gateway child v0.4.0 at `1adf15e1a814099b07c9430b4a83ce0162de8e26`), file `scripts/github-repository-bootstrap/bootstrap.sh`; the previous Bootstrap v1.0.13 release commit `876d8c1164c120be2a3c0fba8c6c67045ab32bc2` remains compatibility-only for already-bound work.
 
 ### Enterprise Organization
 
@@ -44,7 +44,7 @@ Instead, after the exact-head PR gate succeeds, Gateway verifies that the PR hea
 
 The result is `POST_CREATE_CLEANUP_VERIFIED`, with `pre_create_blocking=false`. This is explicit post-create cleanup, not a pre-receive rejection. The post-merge audit re-reads both files at the exact merge SHA and requires their Git blob SHAs to match the pinned Bootstrap v1.0.13 source; structurally similar but byte-different files are not verified. Invalid refs are removed by the create-event workflow; historical refs are not renamed or deleted by initialization.
 
-The `mojtaba-arvin/github-repository-bootstrap` repository is owned by a personal account, so its applicable mode is this post-create cleanup fallback. The fallback workflow and validator are present in the pinned v1.0.13 source.
+The `mojtaba-arvin/github-repository-bootstrap` repository is owned by a personal account, so its applicable mode is this post-create cleanup fallback. The fallback workflow and validator are present in the pinned v1.0.14 source.
 
 ## Failure and retry behavior
 

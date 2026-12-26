@@ -29,7 +29,7 @@ class GatewayRequestContractTests(unittest.TestCase):
         self.assertEqual(BOOTSTRAP_THIRD_RELEASE_SOURCE_COMMIT, "9c9ee1d4e5d7c2e9502c37b5c2a2d93808f3cc4e")
         self.assertEqual(BOOTSTRAP_LEGACY_SOURCE_COMMIT, "5a970416f0ad503f5f91aca231ab87ec5e30e6cb")
         self.assertEqual(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, "876d8c1164c120be2a3c0fba8c6c67045ab32bc2")
-        self.assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "876d8c1164c120be2a3c0fba8c6c67045ab32bc2")
+        self.assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "20bbb2863a341c8cf78095afef59fff6f3b9f6b7")
         self.assertIn("8b6f06de5f2eff53c1d1ed139a394e072af20885", BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS)
         self.assertIn("ff348abf385b83321c51c683806499839613e701", BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS)
         self.assertIn("f15d9003f51495a3998a972b7306a77f71852492", BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS)
@@ -130,9 +130,9 @@ class GatewayRequestContractTests(unittest.TestCase):
         row = next(line for line in summary.splitlines() if line.startswith("| GH-021 |"))
         self.assertEqual(
             BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
-            "876d8c1164c120be2a3c0fba8c6c67045ab32bc2",
+            "20bbb2863a341c8cf78095afef59fff6f3b9f6b7",
         )
-        self.assertEqual(
+        self.assertNotEqual(
             BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
             BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT,
         )
@@ -140,10 +140,14 @@ class GatewayRequestContractTests(unittest.TestCase):
             "7851d6633de8749b8567cd02bcc12e2fa36025fd",
             BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS,
         )
+        self.assertIn(
+            BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT,
+            BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS,
+        )
         for value in (
             BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
-            "Bootstrap v1.0.13",
-            "e137d7e8a411b4c0768ee9c2f780803548e28d20",
+            "Bootstrap v1.0.14",
+            "99ea6c215c817d4fe8bd4d0667cc02095e9576fb",
             "Gateway child version `0.4.0`",
             "1adf15e1a814099b07c9430b4a83ce0162de8e26",
         ):
@@ -152,9 +156,9 @@ class GatewayRequestContractTests(unittest.TestCase):
         contract = (root / "gateway/api_contract.py").read_text(encoding="utf-8")
         source_comment = next(
             line for line in contract.splitlines()
-            if "Immutable Bootstrap v1.0.13 release commit" in line
+            if "Immutable Bootstrap v1.0.14 release commit" in line
         )
-        self.assertIn("e137d7e8a411b4c0768ee9c2f780803548e28d20", source_comment)
+        self.assertIn("99ea6c215c817d4fe8bd4d0667cc02095e9576fb", source_comment)
         self.assertIn("v1.0.8 remains compatibility-only", source_comment)
         self.assertIn("Gateway child v0.4.0 at 1adf15e1a814099b07c9430b4a83ce0162de8e26", source_comment)
         capability_catalog = json.loads((root / "docs/reference/gateway/github-app-capabilities.json").read_text(encoding="utf-8"))
@@ -163,6 +167,9 @@ class GatewayRequestContractTests(unittest.TestCase):
             "gateway_version": "0.4.0",
             "gateway_ref": "1adf15e1a814099b07c9430b4a83ce0162de8e26",
         })
+        branch_doc = (root / "docs/reference/gateway/bootstrap-branch-enforcement.md").read_text(encoding="utf-8")
+        self.assertIn(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, branch_doc)
+        self.assertIn(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, branch_doc)
 
     def test_gateway_failure_close_preserves_request_index_until_reconciliation(self):
         root = Path(__file__).resolve().parents[1]
