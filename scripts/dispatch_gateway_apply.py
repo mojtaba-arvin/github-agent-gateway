@@ -136,18 +136,27 @@ def dispatch_requests(
             }
 
         command = ["gh", "api", "--method", "POST", "--input", "-", endpoint]
-        result = runner(
-            command,
-            input=json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
-            text=True,
-            capture_output=True,
-            check=False,
-        )
+        try:
+            result = runner(
+                command,
+                input=json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+        except Exception as exc:
+            return None, {
+                "request_id": payload["inputs"]["request_id"],
+                "error": "workflow_dispatch outcome is ambiguous; reconcile by request_id before retry",
+                "error_class": type(exc).__name__,
+                "outcome_ambiguous": True,
+            }
         if getattr(result, "returncode", 1) == 0:
             return payload["inputs"]["request_id"], None
         return None, {
             "request_id": payload["inputs"]["request_id"],
-            "error": "workflow_dispatch was not accepted",
+            "error": "workflow_dispatch was not accepted; reconcile by request_id before retry",
+            "outcome_ambiguous": True,
         }
 
     with ThreadPoolExecutor(max_workers=max_workers) as executor:
