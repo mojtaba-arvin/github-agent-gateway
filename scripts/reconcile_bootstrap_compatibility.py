@@ -1570,7 +1570,29 @@ def changed_files(original: dict[str, str], rendered: dict[str, str]) -> dict[st
     }
 
 
+def find_open_compatibility_pr(gh: GitHub, release: dict[str, Any]) -> str | None:
+    """Reuse an open PR for this exact immutable release before reopening an older canonical PR."""
+    marker = (
+        f"{MARKER_PREFIX}tag={release['tag']} "
+        f"sha={release['release_commit']} "
+        f"descriptor={release['descriptor_sha256']} -->"
+    )
+    pulls = gh.api(
+        "GET",
+        f"/repos/{GATEWAY_REPOSITORY}/pulls?state=open&base=main&per_page=100",
+    )
+    for pull in pulls:
+        body = pull.get("body") or ""
+        url = pull.get("html_url")
+        if marker in body and isinstance(url, str) and url.startswith("https://github.com/"):
+            return url
+    return None
+
+
 def reconcile(gh: GitHub, release: dict[str, Any]) -> str:
+    replacement = find_open_compatibility_pr(gh, release)
+    if replacement:
+        return replacement
     issue = create_or_reuse_issue(gh, release)
     issue_number = issue["number"]
     branch = f"fix/issue-{issue_number}"
