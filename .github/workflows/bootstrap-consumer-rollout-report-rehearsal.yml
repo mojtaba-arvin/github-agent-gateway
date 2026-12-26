@@ -1,0 +1,80 @@
+name: Bootstrap consumer rollout report artifact rehearsal
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/bootstrap-consumer-rollout.yml"
+      - ".github/workflows/bootstrap-consumer-rollout-report-rehearsal.yml"
+      - "scripts/bootstrap_consumer_rollout_report.py"
+      - "scripts/run_bootstrap_consumer_rollout.py"
+      - "tests/test_bootstrap_consumer_rollout_report.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bootstrap-consumer-rollout-report-rehearsal-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  artifact-rehearsal:
+    name: Synthetic report upload and read-back (CI rehearsal only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      REPORT_REQUEST_ID: ${{ format('report-rehearsal-{0}-{1}', github.run_id, github.run_attempt) }}
+    steps:
+      - name: Check out protected Gateway source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.12"
+
+      - name: Write synthetic privacy-safe report fixture
+        run: |
+          python scripts/bootstrap_consumer_rollout_report.py \
+            --write-fixture "$RUNNER_TEMP/report-fixture" \
+            --request-id "$REPORT_REQUEST_ID" \
+            --run-id "$GITHUB_RUN_ID" \
+            --run-attempt "$GITHUB_RUN_ATTEMPT" \
+            --mode preview
+
+      - name: Upload synthetic report artifact
+        id: upload-report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bootstrap-consumer-rollout-report-rehearsal-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/report-fixture/
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Download synthetic report artifact
+        id: download-report
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: bootstrap-consumer-rollout-report-rehearsal-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/report-readback
+
+      - name: Verify uploaded report digest and run binding
+        run: |
+          python scripts/bootstrap_consumer_rollout_report.py \
+            --verify "$RUNNER_TEMP/report-readback" \
+            --request-id "$REPORT_REQUEST_ID" \
+            --run-id "$GITHUB_RUN_ID" \
+            --run-attempt "$GITHUB_RUN_ATTEMPT" \
+            --mode preview
+
+      - name: Classify rehearsal evidence
+        run: |
+          {
+            echo "## Evidence classification"
+            echo "- evidence_classification: CI_REHEARSAL_ONLY"
+            echo "- capacity_authorized: false"
+            echo "- target repositories contacted: 0"
+            echo "- uploaded artifact read-back and SHA-256 verification: passed"
+          } >> "$GITHUB_STEP_SUMMARY"
