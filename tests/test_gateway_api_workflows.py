@@ -606,6 +606,9 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn("issue_labels=issue.get(\"labels\",[])", reconciliation)
         close_function = queue_script.split("def close_terminal_issue", 1)[1].split("def lease_run_action", 1)[0]
         self.assertIn('"gateway-request"', close_function)
+        self.assertIn('"issue_labels":[label.get("name") for label in issue.get("labels",[]) if isinstance(label,dict) and isinstance(label.get("name"),str)]', queue_script)
+        dispatch_script = (ROOT / "scripts/dispatch_gateway_apply.py").read_text(encoding="utf-8")
+        self.assertIn('issue_labels=request.get("issue_labels", [])', dispatch_script)
 
     def test_legacy_pre_executor_verification_has_only_gateway_actions_read(self):
         execute = self.apply.split("  execute:\n", 1)[1].split("  privacy-cleanup:", 1)[0]
