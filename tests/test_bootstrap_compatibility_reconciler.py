@@ -267,7 +267,7 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
             source["default"] = old_primary
             source["description"] = f"Exact immutable Bootstrap v0.2.23 release SHA {old_primary}, selected as the latest published prior source release for this self-adoption candidate."
         baseline_adoption_schema = next(item for item in baseline_schema["allOf"] if item.get("if", {}).get("properties", {}).get("operation", {}).get("const") == "bootstrap.adoption")
-        for operation in ("template_update_preview", "template_update_apply"):
+        for operation in ("preview", "apply"):
             variant = next(item for item in baseline_adoption_schema["then"]["properties"]["params"]["oneOf"] if item.get("properties", {}).get("operation", {}).get("const") == operation)
             source = variant["properties"]["source_commit"]
             source["default"] = old_primary
@@ -407,7 +407,30 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
         self.assertIn(f"functional source {chr(96)}7d5c3fd57d4207b34ccaf002ae3140508101d24c{chr(96)}", branch_doc)
         self.assertIn(f"Gateway child v0.4.1 at {chr(96)}7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a{chr(96)}", branch_doc)
         self.assertIn(f"previous Bootstrap v0.2.23 release commit {chr(96)}41b015994c617fd1921d79c96daf1fc04fef08c6{chr(96)} remains compatibility-only", branch_doc)
-        self.assertIn("self.assertEqual(", rendered["tests/test_gateway_api_contract.py"])
+        self.assertIn(
+            "self.assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT)",
+            rendered["tests/test_gateway_api_contract.py"],
+        )
+        self.assertIn(
+            f'self.assertEqual(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, "{release["release_commit"]}")',
+            rendered["tests/test_bootstrap_self_adoption.py"],
+        )
+        self.assertIn(
+            f'BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT = "{release["release_commit"]}"',
+            rendered["gateway/api_contract.py"],
+        )
+        self.assertIn(
+            f"source is pinned to the latest prior immutable Bootstrap v{release['version']} Release SHA {chr(96)}{release['release_commit']}{chr(96)}",
+            rendered["docs/product/capabilities.md"],
+        )
+        self.assertIn(
+            f"the self-adoption prior-release source is the latest published Bootstrap v{release['version']} Release commit {chr(96)}{release['release_commit']}{chr(96)}",
+            rendered[".github/agent-capabilities.md"],
+        )
+        self.assertIn(
+            f"pinned Bootstrap v{release['version']} source",
+            rendered["docs/reference/gateway/bootstrap-branch-enforcement.md"],
+        )
         self.assertEqual(rendered["CHANGELOG.md"], original_changelog)
 
 
