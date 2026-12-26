@@ -223,6 +223,7 @@
                   "source_commit": {
                     "type": "string",
                     "enum": [
+                      "75fb12ba67215479cb8a706900b64f2b5318c1fc",
                       "9e297a267ea102606bc31cdea201d23c57e8c0a8",
                       "20bbb2863a341c8cf78095afef59fff6f3b9f6b7",
                       "876d8c1164c120be2a3c0fba8c6c67045ab32bc2",
@@ -278,8 +279,8 @@
                       "069145619687583c7f3bf0143cf6dc9c0007e9d5"
                     ],
                     "pattern": "^[0-9a-f]{40}$",
-                    "description": "Exact approved immutable Bootstrap 1.0.15 release commit 9e297a267ea102606bc31cdea201d23c57e8c0a8 for new existing-consumer Template Update requests; the release manifest binds functional source commit 927998dcbba02cde41cd09ac926191abb6296069 and Gateway child v0.4.0 at 1adf15e1a814099b07c9430b4a83ce0162de8e26. Older immutable revisions are compatibility-only and require the exact existing PR binding for Preview or exact prior Preview bindings for Apply.",
-                    "default": "9e297a267ea102606bc31cdea201d23c57e8c0a8"
+                    "description": "Exact approved immutable Bootstrap v1.1.0 release commit 75fb12ba67215479cb8a706900b64f2b5318c1fc for new existing-consumer Template Update requests; the release manifest binds component version 1.1.0 to functional source commit 2941d6ea642a717bf51eaed95445a0fcec71df23 and Gateway child v0.4.0 at 1adf15e1a814099b07c9430b4a83ce0162de8e26. Bootstrap v1.0.15 release commit 9e297a267ea102606bc31cdea201d23c57e8c0a8 and older revisions are compatibility-only and require the exact existing PR binding for Preview or exact prior Preview bindings for Apply.",
+                    "default": "75fb12ba67215479cb8a706900b64f2b5318c1fc"
                   },
                   "existing_pr": {
                     "type": "object",
@@ -355,6 +356,7 @@
                   "source_commit": {
                     "type": "string",
                     "enum": [
+                      "75fb12ba67215479cb8a706900b64f2b5318c1fc",
                       "9e297a267ea102606bc31cdea201d23c57e8c0a8",
                       "20bbb2863a341c8cf78095afef59fff6f3b9f6b7",
                       "876d8c1164c120be2a3c0fba8c6c67045ab32bc2",
@@ -410,8 +412,8 @@
                       "069145619687583c7f3bf0143cf6dc9c0007e9d5"
                     ],
                     "pattern": "^[0-9a-f]{40}$",
-                    "description": "Exact approved immutable Bootstrap 1.0.15 release commit 9e297a267ea102606bc31cdea201d23c57e8c0a8 for new existing-consumer Template Update requests; the release manifest binds functional source commit 927998dcbba02cde41cd09ac926191abb6296069 and Gateway child v0.4.0 at 1adf15e1a814099b07c9430b4a83ce0162de8e26. Older immutable revisions are compatibility-only and require the exact existing PR binding for Preview or exact prior Preview bindings for Apply.",
-                    "default": "9e297a267ea102606bc31cdea201d23c57e8c0a8"
+                    "description": "Exact approved immutable Bootstrap v1.1.0 release commit 75fb12ba67215479cb8a706900b64f2b5318c1fc for new existing-consumer Template Update requests; the release manifest binds component version 1.1.0 to functional source commit 2941d6ea642a717bf51eaed95445a0fcec71df23 and Gateway child v0.4.0 at 1adf15e1a814099b07c9430b4a83ce0162de8e26. Bootstrap v1.0.15 release commit 9e297a267ea102606bc31cdea201d23c57e8c0a8 and older revisions are compatibility-only and require the exact existing PR binding for Preview or exact prior Preview bindings for Apply.",
+                    "default": "75fb12ba67215479cb8a706900b64f2b5318c1fc"
                   },
                   "destination_base_sha": {
                     "type": "string",
