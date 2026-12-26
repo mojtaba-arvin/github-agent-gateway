@@ -176,7 +176,7 @@ def main() -> int:
                     summary = "Bootstrap release impact classification failed before consumer inventory completed"
                 diagnostic = (
                     f"classification:{type(error).__name__}: "
-                    "code=BOOTSTRAP_RELEASE_IMPACT_CLASSIFICATION_FAILED | "
+                    "BOOTSTRAP_RELEASE_IMPACT_CLASSIFICATION_FAILED | "
                     f"category={category} | reported_stage=classification | summary={summary}"
                 )
                 write_failure_report(
