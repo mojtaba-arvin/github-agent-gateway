@@ -1044,6 +1044,17 @@ class ReleaseWorkflowArtifactContractTests(unittest.TestCase):
         )
 
 
+    def test_previous_release_lookup_uses_authenticated_api_read(self):
+        root = Path(__file__).resolve().parents[1]
+        workflow = (root / ".github" / "workflows" / "gateway-product-release.yml").read_text(encoding="utf-8")
+        self.assertIn("GITHUB_TOKEN: ${{ github.token }}", workflow)
+        self.assertIn('Authorization: Bearer $GITHUB_TOKEN', workflow)
+        self.assertIn('/releases?per_page=100', workflow)
+        self.assertNotIn(
+            "curl -fsSL -H 'Accept: application/vnd.github+json' \"https://api.github.com/repos/$GITHUB_REPOSITORY/releases",
+            workflow,
+        )
+
     def test_product_release_workflow_installs_pinned_test_dependency_before_full_suite(self):
         root = Path(__file__).resolve().parents[1]
         workflow = (root / ".github" / "workflows" / "gateway-product-release.yml").read_text(encoding="utf-8")
