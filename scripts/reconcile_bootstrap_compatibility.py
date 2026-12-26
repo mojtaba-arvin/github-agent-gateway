@@ -1003,6 +1003,19 @@ def render_updates(files: dict[str, str], releases: list[dict[str, Any]]) -> dic
 
 
 def update_api_contract(content: str, newest: dict[str, Any], compatibility: list[str]) -> str:
+    self_pattern = r'BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT = "[0-9a-f]{40}"'
+    self_replacement = f'BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT = "{newest["release_commit"]}"'
+    updated, self_count = re.subn(self_pattern, self_replacement, content, count=1)
+    if self_count != 1:
+        raise ReconcileError("Cannot locate executable self-adoption primary source pin")
+    self_comment_pattern = r"# Latest prior immutable Bootstrap v[0-9.]+ release used as the source for the next self-adoption candidate\."
+    self_comment_replacement = (
+        f"# Latest prior immutable Bootstrap v{newest['version']} release used as the source for the next self-adoption candidate."
+    )
+    updated, self_comment_count = re.subn(self_comment_pattern, self_comment_replacement, updated, count=1)
+    if self_comment_count != 1:
+        raise ReconcileError("Cannot locate executable self-adoption source provenance comment")
+    content = updated
     pattern = r'BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT = "[0-9a-f]{40}"'
     replacement = f'BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT = "{newest["release_commit"]}"'
     updated, count = re.subn(pattern, replacement, content, count=1)
@@ -1055,7 +1068,8 @@ def update_skill(content: str, newest: dict[str, Any], old_sha: str, old_version
     return updated
 
 
-def update_human_catalog(content: str, newest: dict[str, Any], old_sha: str, old_version: str) -> str:
+def update_human_catalog(content: str, newest: dict[str, Any], old_sha: str, old_version: str,
+                         old_self_adoption_source: str) -> str:
     pattern = (
         r"Existing schema-v2 adopters use immutable Template Update release source `[0-9a-f]{40}` "
         r"\(Bootstrap v[0-9.]+; release manifest binds component version [0-9.]+ to functional source `[0-9a-f]{40}`"
@@ -1074,10 +1088,44 @@ def update_human_catalog(content: str, newest: dict[str, Any], old_sha: str, old
     updated, count = re.subn(pattern, replacement, content, count=1)
     if count != 1:
         raise ReconcileError("Cannot locate the existing-adopter Template Update source paragraph in the human catalog")
+    tick = chr(96)
+    old_branch_version = f"exact Bootstrap v{old_version} pattern"
+    new_branch_version = f"exact Bootstrap v{newest['version']} pattern"
+    if old_branch_version not in updated:
+        raise ReconcileError("Cannot locate the human catalog branch-enforcement version")
+    updated = updated.replace(old_branch_version, new_branch_version, 1)
+    old_branch_commit = f"against pinned Bootstrap v{old_version} commit {tick}{old_sha}{tick}"
+    new_branch_commit = f"against pinned Bootstrap v{newest['version']} commit {tick}{newest['release_commit']}{tick}"
+    if old_branch_commit not in updated:
+        raise ReconcileError("Cannot locate the human catalog branch-enforcement source")
+    updated = updated.replace(old_branch_commit, new_branch_commit, 1)
+    old_self_phrase = (
+        f"the self-adoption prior-release source is the latest published Bootstrap v{old_version} "
+        f"Release commit {tick}{old_self_adoption_source}{tick}"
+    )
+    new_self_phrase = (
+        f"the self-adoption prior-release source is the latest published Bootstrap v{newest['version']} "
+        f"Release commit {tick}{newest['release_commit']}{tick}"
+    )
+    if old_self_phrase not in updated:
+        raise ReconcileError("Cannot locate the human catalog self-adoption source")
+    updated = updated.replace(old_self_phrase, new_self_phrase, 1)
+    old_self_request = (
+        f"request {tick}source_commit{tick} must equal {tick}BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT{tick} "
+        f"(Bootstrap v{old_version} Release commit {tick}{old_self_adoption_source}{tick})"
+    )
+    new_self_request = (
+        f"request {tick}source_commit{tick} must equal {tick}BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT{tick} "
+        f"(Bootstrap v{newest['version']} Release commit {tick}{newest['release_commit']}{tick})"
+    )
+    if old_self_request not in updated:
+        raise ReconcileError("Cannot locate the human catalog self-adoption request source")
+    updated = updated.replace(old_self_request, new_self_request, 1)
     return updated
 
 
-def update_product_catalog(content: str, newest: dict[str, Any], old_sha: str, old_version: str) -> str:
+def update_product_catalog(content: str, newest: dict[str, Any], old_sha: str, old_version: str,
+                           old_self_adoption_source: str) -> str:
     lines = content.splitlines()
     matches = [index for index, line in enumerate(lines) if line.startswith("| GH-021 |")]
     if len(matches) != 1:
@@ -1105,7 +1153,23 @@ def update_product_catalog(content: str, newest: dict[str, Any], old_sha: str, o
     if count != 1:
         raise ReconcileError("Cannot update the GH-021 product summary's primary Template Update provenance")
     lines[index] = updated
-    return "\n".join(lines) + "\n"
+    tick = chr(96)
+    self_matches = [i for i, line in enumerate(lines) if line.startswith(f"| {tick}bootstrap.self_adoption{tick} |")]
+    if len(self_matches) != 1:
+        raise ReconcileError("Cannot locate the unique self-adoption product capability row")
+    self_index = self_matches[0]
+    old_self_phrase = (
+        f"source is pinned to the latest prior immutable Bootstrap v{old_version} Release SHA "
+        f"{tick}{old_self_adoption_source}{tick}"
+    )
+    new_self_phrase = (
+        f"source is pinned to the latest prior immutable Bootstrap v{newest['version']} Release SHA "
+        f"{tick}{newest['release_commit']}{tick}"
+    )
+    if old_self_phrase not in lines[self_index]:
+        raise ReconcileError("Cannot locate the self-adoption product source pin")
+    lines[self_index] = lines[self_index].replace(old_self_phrase, new_self_phrase, 1)
+    return "\n".join(lines) + "\n
 
 
 
@@ -1134,7 +1198,25 @@ def update_branch_enforcement_doc(content: str, newest: dict[str, Any], old_sha:
     return updated[:line_start] + new_sentence + updated[line_end:]
 
 
-def update_gateway_api_test_contract(content: str, newest: dict[str, Any]) -> str:
+def update_self_adoption_test_contract(content: str, newest: dict[str, Any]) -> str:
+    pattern = r'(self\.assertEqual\(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT,\s*")[0-9a-f]{40}("\))'
+    updated, count = re.subn(pattern, rf'\g<1>{newest["release_commit"]}\g<2>', content, count=1)
+    expected = f'self.assertEqual(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, "{newest["release_commit"]}")'
+    if count != 1 and expected not in updated:
+        raise ReconcileError("Cannot update the pinned self-adoption source assertion")
+    import_old = "BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, BOOTSTRAP_SOURCE_REPOSITORY"
+    import_new = "BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, BOOTSTRAP_SOURCE_REPOSITORY"
+    if import_old in updated:
+        updated = updated.replace(import_old, import_new, 1)
+    equality = "        self.assertEqual(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT)"
+    if equality not in updated:
+        if expected not in updated:
+            raise ReconcileError("Cannot locate self-adoption source assertion for release alignment")
+        updated = updated.replace(expected, expected + "\n" + equality, 1)
+    return updated
+
+
+def update_gateway_api_test_contract(content: str, newest: dict[str, Any], old_sha: str) -> str:
     start = content.find("    def test_gh021_product_summary_and_source_comment_match_primary_pin")
     end = content.find("\n    def ", start + 1)
     if start < 0 or end < 0:
@@ -1157,10 +1239,10 @@ def update_gateway_api_test_contract(content: str, newest: dict[str, Any]) -> st
         "        )"
     )
     not_equal = equal.replace("assertEqual", "assertNotEqual", 1)
-    if equal in section:
-        section = section.replace(equal, not_equal, 1)
-    elif not_equal not in section:
-        raise ReconcileError("Cannot preserve independent Template Update and self-adoption source pins")
+    if not_equal in section:
+        section = section.replace(not_equal, equal, 1)
+    elif equal not in section:
+        raise ReconcileError("Cannot align the current self-adoption and Template Update release pins")
     section = re.sub(
         r'"Bootstrap v[0-9.]+"',
         f'"Bootstrap v{newest["version"]}"',
@@ -1188,11 +1270,11 @@ def update_gateway_api_test_contract(content: str, newest: dict[str, Any]) -> st
     )
     compat_addition = compat_anchor + (
         "\n        self.assertIn(\n"
-        "            BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT,\n"
+        f'            "{old_sha}",\n'
         "            BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS,\n"
         "        )"
     )
-    if "BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT,\n            BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS" not in section:
+    if f'"{old_sha}"' not in section:
         if compat_anchor not in section:
             raise ReconcileError("Cannot locate the Template Update compatibility assertion")
         section = section.replace(compat_anchor, compat_addition, 1)
@@ -1226,22 +1308,30 @@ def update_test_contract(content: str, newest: dict[str, Any], old_sha: str,
     )
     if source_count != 1 and f'self.assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "{newest["release_commit"]}")' not in content:
         raise ReconcileError("Cannot update or verify the Template Update source assertion in contract tests")
-    updated, independence_count = re.subn(
-        r"assertEqual\(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT\)",
-        "assertNotEqual(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT)",
+    updated, source_alignment_count = re.subn(
+        r"assertNotEqual\(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT\)",
+        "assertEqual(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT)",
         updated,
         count=1,
     )
-    if independence_count != 1 and "assertNotEqual(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT)" not in updated:
-        raise ReconcileError("Cannot preserve independent self-adoption and Template Update source pins in contract tests")
+    if source_alignment_count != 1 and "assertEqual(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT)" not in updated:
+        raise ReconcileError("Cannot align self-adoption and Template Update source pins in contract tests")
+    for pattern in (
+        r'(self\.assertEqual\(enforcement\["bootstrap_policy_source"\]\["commit"\],\s*")[0-9a-f]{40}("\))',
+        r'(self\.assertEqual\(SELF_SOURCE,\s*")[0-9a-f]{40}("\))',
+        r'(self\.assertEqual\(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT,\s*")[0-9a-f]{40}("\))',
+    ):
+        updated, pin_count = re.subn(pattern, rf'\g<1>{newest["release_commit"]}\g<2>', updated, count=1)
+        if pin_count != 1 and f'"{newest["release_commit"]}"' not in updated:
+            raise ReconcileError("Cannot update a pinned self-adoption or branch-enforcement test assertion")
     initial_source = re.search(
         r'assertEqual\(BOOTSTRAP_SOURCE_COMMIT, "([0-9a-f]{40})"\)',
         updated,
     )
     if initial_source is None:
         raise ReconcileError("Cannot locate the independent initial-adoption source pin in contract tests")
-    # The raw schema count includes initial-adoption fields when both workflows share one release commit.
-    expected_schema_count = 11 if newest["release_commit"] == initial_source.group(1) else 7
+    # The raw schema count includes self-adoption fields, plus initial-adoption fields when they share the primary release commit.
+    expected_schema_count = 11 if newest["release_commit"] == initial_source.group(1) else 9
     updated, count = re.subn(
         r"(schema_text\.count\(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT\), )\d+(\))",
         rf"\g<1>{expected_schema_count}\g<2>",
