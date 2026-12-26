@@ -329,7 +329,7 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
         self.assertEqual(preview_source["default"], BOOTSTRAP_SOURCE_COMMIT)
         apply_source = adoption[1]["properties"]["source_commit"]
         self.assertEqual(apply_source["default"], BOOTSTRAP_SOURCE_COMMIT)
-        self.assertEqual(set(apply_source["enum"]), {BOOTSTRAP_SOURCE_COMMIT, "ff348abf385b83321c51c683806499839613e701", BOOTSTRAP_INITIAL_ADOPTION_PREVIOUS_SOURCE_COMMIT, BOOTSTRAP_PREVIOUS_RELEASE_SOURCE_COMMIT, BOOTSTRAP_OLDER_RELEASE_SOURCE_COMMIT, BOOTSTRAP_THIRD_RELEASE_SOURCE_COMMIT, BOOTSTRAP_LEGACY_SOURCE_COMMIT})
+        self.assertEqual(set(apply_source["enum"]), {BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_INITIAL_ADOPTION_PREVIOUS_V1_0_12_SOURCE_COMMIT, "ff348abf385b83321c51c683806499839613e701", BOOTSTRAP_INITIAL_ADOPTION_PREVIOUS_SOURCE_COMMIT, BOOTSTRAP_PREVIOUS_RELEASE_SOURCE_COMMIT, BOOTSTRAP_OLDER_RELEASE_SOURCE_COMMIT, BOOTSTRAP_THIRD_RELEASE_SOURCE_COMMIT, BOOTSTRAP_LEGACY_SOURCE_COMMIT})
         for index in (2, 3):
             source = adoption[index]["properties"]["source_commit"]
             self.assertEqual(source["default"], primary)
