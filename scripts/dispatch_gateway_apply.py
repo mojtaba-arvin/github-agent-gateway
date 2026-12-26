@@ -159,8 +159,11 @@ def dispatch_requests(
             "outcome_ambiguous": True,
         }
 
-    with ThreadPoolExecutor(max_workers=max_workers) as executor:
-        outcomes = list(executor.map(dispatch_one, queue))
+    if max_workers == 1:
+        outcomes = [dispatch_one(request) for request in queue]
+    else:
+        with ThreadPoolExecutor(max_workers=max_workers) as executor:
+            outcomes = list(executor.map(dispatch_one, queue))
 
     accepted: list[str] = []
     failures: list[dict[str, Any]] = []
