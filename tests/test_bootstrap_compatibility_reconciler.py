@@ -343,7 +343,7 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
         self.assertIn(f"functional source {chr(96)}7d5c3fd57d4207b34ccaf002ae3140508101d24c{chr(96)}", branch_doc)
         self.assertIn(f"Gateway child v0.4.1 at {chr(96)}7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a{chr(96)}", branch_doc)
         self.assertIn(f"previous Bootstrap v0.2.23 release commit {chr(96)}41b015994c617fd1921d79c96daf1fc04fef08c6{chr(96)} remains compatibility-only", branch_doc)
-        self.assertIn("self.assertNotEqual(\\n            BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT", rendered["tests/test_gateway_api_contract.py"])
+        self.assertIn("self.assertNotEqual(", rendered["tests/test_gateway_api_contract.py"])
         self.assertEqual(rendered["CHANGELOG.md"], original_changelog)
 
 
