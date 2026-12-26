@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from gateway.api_contract import BOOTSTRAP_SELF_ADOPTION_ENGINE_COMMIT, BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, BOOTSTRAP_SOURCE_REPOSITORY
+from gateway.api_contract import BOOTSTRAP_SELF_ADOPTION_ENGINE_COMMIT, BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, BOOTSTRAP_SOURCE_REPOSITORY, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT
 from gateway.bootstrap_self_adoption import execute, _safe_exception_detail
 from gateway.task import TaskError
 
@@ -93,7 +93,8 @@ class BootstrapSelfAdoptionExecutorTests(unittest.TestCase):
 
     def test_engine_checkout_pin_is_separate_from_prior_release_source(self):
         self.assertEqual(BOOTSTRAP_SELF_ADOPTION_ENGINE_COMMIT, "222f4cfe13f1a578d95fa112c4ba5ab5efca501a")
-        self.assertEqual(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, "876d8c1164c120be2a3c0fba8c6c67045ab32bc2")
+        self.assertEqual(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, "20bbb2863a341c8cf78095afef59fff6f3b9f6b7")
+        self.assertEqual(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT)
         self.assertNotEqual(BOOTSTRAP_SELF_ADOPTION_ENGINE_COMMIT, BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT)
 
     def test_preview_injects_app_client_and_never_requests_apply(self):

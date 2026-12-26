@@ -2346,7 +2346,7 @@
           "branch_enforcement": {
             "bootstrap_policy_source": {
               "repository": "mojtaba-arvin/github-repository-bootstrap",
-              "commit": "876d8c1164c120be2a3c0fba8c6c67045ab32bc2",
+              "commit": "20bbb2863a341c8cf78095afef59fff6f3b9f6b7",
               "ruleset_name": "canonical-branch-naming",
               "pattern": "^(main|(feat|fix|test|docs|refactor|perf|ci|build|chore|audit|quality)/issue-[1-9][0-9]*(?:-recovery-[1-9][0-9]*)?)\\n?$"
             },
@@ -2383,7 +2383,7 @@
             "values": {
               "contract_version": 1,
               "operation": "preview",
-              "source_commit": "876d8c1164c120be2a3c0fba8c6c67045ab32bc2"
+              "source_commit": "20bbb2863a341c8cf78095afef59fff6f3b9f6b7"
             },
             "constraints": {
               "candidate_commit": "distinct full lowercase SHA descended from source_commit and created after the immutable Release publication timestamp"
@@ -2405,7 +2405,7 @@
             "values": {
               "contract_version": 1,
               "operation": "apply",
-              "source_commit": "876d8c1164c120be2a3c0fba8c6c67045ab32bc2"
+              "source_commit": "20bbb2863a341c8cf78095afef59fff6f3b9f6b7"
             },
             "constraints": {
               "destination_base_sha": "exact destination default-branch SHA returned by READY Preview; independently re-read before Apply",
