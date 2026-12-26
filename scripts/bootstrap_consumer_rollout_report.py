@@ -65,7 +65,7 @@ def sanitize_diagnostic(value: Any) -> str:
 def diagnostic_fields(diagnostic: str, stage: str) -> dict[str, Any]:
     """Normalize an already-redacted diagnostic into useful, bounded fields."""
     raw = " ".join(str(diagnostic).split())
-    raw_exception = re.search(r"\\b([A-Za-z][A-Za-z0-9_]{0,63})\\s*:", raw)
+    raw_exception = re.search(r"\b([A-Za-z][A-Za-z0-9_]{0,63})\s*:", raw)
     safe = sanitize_diagnostic(raw)
     parts = safe.split(":", 2)
     error_class = (
