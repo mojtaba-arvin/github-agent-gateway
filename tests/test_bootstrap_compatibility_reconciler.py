@@ -243,6 +243,9 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
         baseline_catalog = json.loads(files["docs/reference/gateway/github-app-capabilities.json"])
         baseline_capability = next(item for item in baseline_catalog["capabilities"] if item["id"] == "GH-021")
         baseline_template = baseline_capability["parameters"]["template_update"]
+        current_release_version = baseline_template["release_version"]
+        current_template_source = baseline_template["preview"]["values"]["source_commit"]
+        current_self_source = baseline_capability["parameters"]["self_adoption"]["preview"]["values"]["source_commit"]
         self.assertEqual(baseline_template["gateway_child"], {
             "gateway_version": "0.4.0",
             "gateway_ref": "1adf15e1a814099b07c9430b4a83ce0162de8e26",
@@ -257,6 +260,25 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
         baseline_self["apply"]["values"]["source_commit"] = old_primary
         baseline_capability["parameters"]["apply"]["branch_enforcement"]["bootstrap_policy_source"]["commit"] = old_primary
         files["docs/reference/gateway/github-app-capabilities.json"] = json.dumps(baseline_catalog, indent=2, ensure_ascii=False) + "\n"
+        # Model a v0.2.23 baseline from whichever Bootstrap release is currently pinned.
+        # This keeps the reconciliation test valid when the checked-in source advances.
+        baseline_text_paths = [
+            "gateway/api_contract.py",
+            "docs/product/capabilities.md",
+            "docs/reference/gateway/bootstrap-branch-enforcement.md",
+            "skills/github-agent-gateway/SKILL.md",
+            ".github/agent-capabilities.md",
+            "tests/test_bootstrap_adoption_contract.py",
+            "tests/test_bootstrap_self_adoption.py",
+            "tests/test_gateway_api_contract.py",
+            "tests/test_gateway_queue.py",
+        ]
+        for path in baseline_text_paths:
+            files[path] = files[path].replace(f"v{current_release_version}", "v0.2.23")
+            files[path] = files[path].replace(current_release_version, "0.2.23")
+            files[path] = files[path].replace(current_template_source, old_primary)
+            files[path] = files[path].replace(current_self_source, old_primary)
+
 
         baseline_schema = json.loads(files["schemas/gateway-request-v1.schema.json"])
         baseline_self_schema = next(item for item in baseline_schema["allOf"] if item.get("if", {}).get("properties", {}).get("operation", {}).get("const") == "bootstrap.self_adoption")
