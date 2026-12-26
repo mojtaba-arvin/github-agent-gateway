@@ -696,7 +696,10 @@ def _verified_gateway_actor_context(
         or not isinstance(target, dict)
         or target.get("repository") != "mojtaba-arvin/github-agent-gateway"
         or not isinstance(params, dict)
-        or params.get("workflow") != "bootstrap-consumer-rollout.yml"
+        or params.get("workflow") not in {
+            "bootstrap-consumer-rollout.yml",
+            ".github/workflows/bootstrap-consumer-rollout.yml",
+        }
         or params.get("ref") != "main"
         or params.get("source_issue_number_input") != "source_issue_number"
         or params.get("actor_id_input") != "actor_id"
