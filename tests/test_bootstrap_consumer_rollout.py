@@ -117,6 +117,108 @@ class BootstrapConsumerRolloutTests(unittest.TestCase):
             "/repos/mojtaba-arvin/github-agent-gateway/issues/123",
         )
 
+    def test_gateway_actor_context_accepts_canonical_workflow_path(self):
+        request_id = "bootstrap-rollout-apply-test-canonical-path"
+        payload = {
+            "schema_version": 1,
+            "request_id": request_id,
+            "operation": "workflow.dispatch",
+            "target": {"repository": "mojtaba-arvin/github-agent-gateway"},
+            "params": {
+                "workflow": ".github/workflows/bootstrap-consumer-rollout.yml",
+                "ref": "main",
+                "inputs": {
+                    "scope_expanded": True,
+                    "mode": "apply",
+                    "apply_scope_confirmed": True,
+                },
+                "source_issue_number_input": "source_issue_number",
+                "actor_id_input": "actor_id",
+                "actor_login_input": "actor_login",
+            },
+        }
+        issue = {
+            "number": 124,
+            "user": {"id": 6056661, "login": "mojtaba-arvin"},
+            "body": "gateway-request:v1\n" + json.dumps(payload),
+        }
+        with patch.object(rollout, "_api_request", return_value=issue):
+            with patch.object(
+                rollout.bootstrap_adoption,
+                "_actor_commit_identity",
+                return_value={"name": "Mojtaba Arvin", "email": "m.arvin@live.com", "login": "mojtaba-arvin"},
+            ):
+                actor = rollout._verified_gateway_actor_context(
+                    "gateway-token", "124", request_id, "6056661", "mojtaba-arvin"
+                )
+        self.assertEqual(actor, ("6056661", "mojtaba-arvin"))
+
+    def test_gateway_actor_context_rejects_string_scope_confirmation(self):
+        request_id = "bootstrap-rollout-apply-test-string-bool"
+        payload = {
+            "schema_version": 1,
+            "request_id": request_id,
+            "operation": "workflow.dispatch",
+            "target": {"repository": "mojtaba-arvin/github-agent-gateway"},
+            "params": {
+                "workflow": ".github/workflows/bootstrap-consumer-rollout.yml",
+                "ref": "main",
+                "inputs": {
+                    "scope_expanded": "true",
+                    "mode": "apply",
+                    "apply_scope_confirmed": "true",
+                },
+                "source_issue_number_input": "source_issue_number",
+                "actor_id_input": "actor_id",
+                "actor_login_input": "actor_login",
+            },
+        }
+        issue = {
+            "number": 125,
+            "user": {"id": 6056661, "login": "mojtaba-arvin"},
+            "body": "gateway-request:v1\n" + json.dumps(payload),
+        }
+        with patch.object(rollout, "_api_request", return_value=issue):
+            with self.assertRaisesRegex(
+                rollout.RolloutError, "GATEWAY_APPLY_REQUEST_BINDING_MISMATCH"
+            ):
+                rollout._verified_gateway_actor_context(
+                    "gateway-token", "125", request_id, "6056661", "mojtaba-arvin"
+                )
+
+    def test_gateway_actor_context_rejects_noncanonical_workflow_path(self):
+        request_id = "bootstrap-rollout-apply-test-wrong-workflow"
+        payload = {
+            "schema_version": 1,
+            "request_id": request_id,
+            "operation": "workflow.dispatch",
+            "target": {"repository": "mojtaba-arvin/github-agent-gateway"},
+            "params": {
+                "workflow": ".github/workflows/other.yml",
+                "ref": "main",
+                "inputs": {
+                    "scope_expanded": True,
+                    "mode": "apply",
+                    "apply_scope_confirmed": True,
+                },
+                "source_issue_number_input": "source_issue_number",
+                "actor_id_input": "actor_id",
+                "actor_login_input": "actor_login",
+            },
+        }
+        issue = {
+            "number": 126,
+            "user": {"id": 6056661, "login": "mojtaba-arvin"},
+            "body": "gateway-request:v1\n" + json.dumps(payload),
+        }
+        with patch.object(rollout, "_api_request", return_value=issue):
+            with self.assertRaisesRegex(
+                rollout.RolloutError, "GATEWAY_APPLY_REQUEST_BINDING_MISMATCH"
+            ):
+                rollout._verified_gateway_actor_context(
+                    "gateway-token", "126", request_id, "6056661", "mojtaba-arvin"
+                )
+
     def test_gateway_actor_context_rejects_mismatched_issue_author_and_manual_inputs(self):
         request_id = "bootstrap-rollout-apply-test-02"
         payload = {
