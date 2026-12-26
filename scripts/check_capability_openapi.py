@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import argparse
+import email.utils
 import json
 import sys
+import time
 import urllib.error
 import urllib.request
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +17,59 @@ ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_CATALOG = ROOT / "docs/reference/gateway/github-api-endpoint-catalog.json"
 OPENAPI_URL = "https://raw.githubusercontent.com/github/rest-api-description/main/descriptions/api.github.com/api.github.com.json"
 MAX_SPEC_BYTES = 60 * 1024 * 1024
+MAX_GET_ATTEMPTS = 4
+RETRY_BACKOFF_SECONDS = (0.5, 1.0, 2.0)
+MAX_RETRY_AFTER_SECONDS = 10.0
+TRANSIENT_HTTP_STATUSES = {502, 503, 504}
+
+
+def _retry_delay(headers: Any, attempt: int) -> float:
+    retry_after = headers.get("Retry-After") if headers is not None else None
+    if retry_after:
+        seconds: float | None = None
+        try:
+            seconds = float(retry_after)
+        except (TypeError, ValueError):
+            try:
+                retry_at = email.utils.parsedate_to_datetime(str(retry_after))
+                if retry_at is not None:
+                    if retry_at.tzinfo is None:
+                        retry_at = retry_at.replace(tzinfo=timezone.utc)
+                    seconds = max(0.0, (retry_at - datetime.now(timezone.utc)).total_seconds())
+            except (TypeError, ValueError, OverflowError):
+                seconds = None
+        if seconds is not None:
+            return min(max(seconds, 0.0), MAX_RETRY_AFTER_SECONDS)
+    return min(RETRY_BACKOFF_SECONDS[min(attempt, len(RETRY_BACKOFF_SECONDS) - 1)], MAX_RETRY_AFTER_SECONDS)
+
+
+def _is_transient_transport_error(error: urllib.error.URLError) -> bool:
+    return isinstance(error.reason, (TimeoutError, ConnectionError))
+
+
+def _read_remote_openapi(request: urllib.request.Request) -> bytes:
+    for attempt in range(MAX_GET_ATTEMPTS):
+        try:
+            with urllib.request.urlopen(request, timeout=60) as response:
+                return response.read(MAX_SPEC_BYTES + 1)
+        except urllib.error.HTTPError as error:
+            if error.code in TRANSIENT_HTTP_STATUSES and attempt < MAX_GET_ATTEMPTS - 1:
+                delay = _retry_delay(error.headers, attempt)
+                error.close()
+                time.sleep(delay)
+                continue
+            raise
+        except urllib.error.URLError as error:
+            if _is_transient_transport_error(error) and attempt < MAX_GET_ATTEMPTS - 1:
+                time.sleep(_retry_delay(None, attempt))
+                continue
+            raise
+        except TimeoutError:
+            if attempt < MAX_GET_ATTEMPTS - 1:
+                time.sleep(_retry_delay(None, attempt))
+                continue
+            raise
+    raise RuntimeError("OpenAPI GET retry budget exhausted")
 
 
 def load_openapi(path: Path | None) -> dict[str, Any]:
@@ -24,8 +80,7 @@ def load_openapi(path: Path | None) -> dict[str, Any]:
             OPENAPI_URL,
             headers={"Accept": "application/vnd.github+json", "User-Agent": "github-agent-gateway-catalog-check"},
         )
-        with urllib.request.urlopen(request, timeout=60) as response:
-            raw = response.read(MAX_SPEC_BYTES + 1)
+        raw = _read_remote_openapi(request)
     if len(raw) > MAX_SPEC_BYTES:
         raise ValueError("OpenAPI description exceeds the 60 MB safety limit")
     payload = json.loads(raw)
