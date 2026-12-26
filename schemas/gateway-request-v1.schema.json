@@ -143,8 +143,8 @@
                     "const": "preview"
                   },
                   "source_commit": {
-                    "const": "052716a23467266e4e081dc3482a72f58100dde3",
-                    "description": "Exact approved immutable Bootstrap v1.0.12 release commit for all new standard-agent initial-adoption Preview requests.",
+                    "const": "9e297a267ea102606bc31cdea201d23c57e8c0a8",
+                    "description": "Immutable Bootstrap v1.0.15 release commit 9e297a267ea102606bc31cdea201d23c57e8c0a8; this release registers the exact Gateway child v0.4.0 snapshot required for initial adoption.",
                     "default": "052716a23467266e4e081dc3482a72f58100dde3"
                   },
                   "profile": {
@@ -174,6 +174,7 @@
                   "source_commit": {
                     "type": "string",
                     "enum": [
+                      "9e297a267ea102606bc31cdea201d23c57e8c0a8",
                       "052716a23467266e4e081dc3482a72f58100dde3",
                       "ff348abf385b83321c51c683806499839613e701",
                       "f15d9003f51495a3998a972b7306a77f71852492",
@@ -182,8 +183,8 @@
                       "9c9ee1d4e5d7c2e9502c37b5c2a2d93808f3cc4e",
                       "5a970416f0ad503f5f91aca231ab87ec5e30e6cb"
                     ],
-                    "description": "Use immutable Bootstrap v1.0.12 for new Apply. Previous Bootstrap v0.2.19 and earlier release commits are accepted only for already-bound Apply requests carrying exact READY Preview destination_base_sha, plan_digest, and idempotency_key.",
-                    "default": "052716a23467266e4e081dc3482a72f58100dde3"
+                    "description": "New Apply uses Bootstrap v1.0.15 (9e297a267ea102606bc31cdea201d23c57e8c0a8). Previous approved pins, including v1.0.12 (052716a23467266e4e081dc3482a72f58100dde3), are compatibility-only for already-bound READY Preview plans.",
+                    "default": "9e297a267ea102606bc31cdea201d23c57e8c0a8"
                   },
                   "profile": {
                     "const": "standard-agent"
