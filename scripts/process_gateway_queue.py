@@ -10,6 +10,7 @@ if str(ROOT) not in sys.path: sys.path.insert(0,str(ROOT))
 from gateway.result_rendering import extract_result_json
 from typing import Any
 from gateway.rate_limit import is_rate_limit_response
+from gateway.queue_config import queue_max_batch, dispatch_max_workers
 from gateway.api_usage import ApiUsageCollector, capture_api_usage, operation_variant_for_request, record_api_request
 from gateway.api_cli import write_usage_artifact
 from gateway.issue_lifecycle import close_reason_for_result
@@ -56,7 +57,7 @@ METRICS={"api_calls":0,"api_reads":0,"api_writes":0,"api_errors":0,"http_error_r
     "active_queue_issues_scanned":0,"manual_review_issues_scanned":0,"other_issues_scanned":0,
     "active_queue_comments_pages":0,"manual_review_comments_pages":0,"other_comments_pages":0,
     "active_queue_comments_elapsed_ms":0,"manual_review_comments_elapsed_ms":0,"other_comments_elapsed_ms":0,
-    "graphql_comment_batches":0,"graphql_comment_cost":0,"graphql_comment_remaining":-1,"graphql_comment_fallback_issues":0,"graphql_comment_marker_fallback_issues":0,"graphql_comment_errors":0,"reconciliation_reason_counts":{},"reconciliation_unresolved_reason_counts":{},"reconciliation_resolution_counts":{},"reconciliation_resolutions_by_outcome":{},"reconciliation_false_positive_count":0,"reconciliation_cases_created":0,"reconciliation_owner_notifications":0,"reconciliation_duplicate_events_suppressed":0,"manual_review_age_seconds":[]}
+    "graphql_comment_batches":0,"graphql_comment_cost":0,"graphql_comment_remaining":-1,"graphql_comment_fallback_issues":0,"graphql_comment_marker_fallback_issues":0,"graphql_comment_errors":0,"reconciliation_reason_counts":{},"reconciliation_unresolved_reason_counts":{},"reconciliation_resolution_counts":{},"reconciliation_resolutions_by_outcome":{},"reconciliation_false_positive_count":0,"reconciliation_cases_created":0,"reconciliation_owner_notifications":0,"reconciliation_duplicate_events_suppressed":0,"manual_review_age_seconds":[],"queue_batch_limit":MAX_BATCH,"dispatch_max_workers":1}
 def has_reconciliation_label(labels:set[str])->bool:
     return bool({MANUAL_REVIEW_LABEL,LEGACY_MANUAL_REVIEW_LABEL,LEGACY_AWAITING_MERGE_LABEL}&labels)
 
@@ -2215,7 +2216,7 @@ def queue_batch_slot_disposition(ready_count:int,selected:set[str]|None,reposito
     """Reserve a bounded batch slot and one mutation per target, returning a stable deferral reason."""
     if type(ready_count) is not int or ready_count<0:
         raise ValueError("ready count must be a non-negative integer")
-    if ready_count>=MAX_BATCH:
+    if ready_count>=queue_max_batch():
         return "batch_limit"
     if selected is None:
         return "available"
@@ -2380,6 +2381,8 @@ def capture_queue_api_usage(function):
 @capture_queue_api_usage
 def main()->int:
     MUTATION_EVIDENCE.clear()
+    METRICS["queue_batch_limit"] = queue_max_batch()
+    METRICS["dispatch_max_workers"] = dispatch_max_workers()
     scan_started=time.monotonic()
     token=os.environ.get("GH_TOKEN",""); repository=os.environ.get("GITHUB_REPOSITORY",""); repository_id=os.environ.get("GATEWAY_REPOSITORY_ID",""); current_sha=os.environ.get("GITHUB_SHA","")
     if not token or repository.count("/")!=1 or not repository_id.isdigit() or len(current_sha)!=40: raise SystemExit("queue runner context is incomplete")
@@ -2987,7 +2990,7 @@ def main()->int:
     lag_warning=queue_lag_warning(oldest_queued_age)
     metrics={**METRICS,**mutation_evidence_summary(MUTATION_EVIDENCE),
         "scan_mode":scan_mode,"scan_elapsed_ms":elapsed_ms,"issues_scanned":len(issues),
-        "requests_selected":len(ready),"batch_limit":MAX_BATCH,
+        "requests_selected":len(ready),"batch_limit":queue_max_batch(),
         "queued_requests_seen":queued_requests_seen,"due_requests_seen":due_requests_seen,
         "oldest_selected_wait_seconds":oldest_wait,"oldest_queued_age_seconds":oldest_queued_age,
         "queue_lag_warning":lag_warning,
@@ -3039,7 +3042,8 @@ def main()->int:
         print(f"::warning title=Gateway Apply queue lag::{lag_warning}")
     if target and scan_mode!="inventory_only":
         report=["# Gateway queue drain","",*(("- "+x) for x in summary), "",*queue_lag_summary_lines(lag_warning),
-            f"- Scanned Issues: {len(issues)}",f"- Selected requests: {len(ready)} / {MAX_BATCH}",
+            f"- Scanned Issues: {len(issues)}",f"- Selected requests: {len(ready)} / {queue_max_batch()}",
+            f"- Dispatch worker limit: {METRICS['dispatch_max_workers']}",
             f"- Queued requests seen: {queued_requests_seen}; due requests seen: {due_requests_seen}",
             f"- Oldest selected wait (seconds): {oldest_wait}",
             f"- Oldest queued request age (seconds): {oldest_queued_age}",
@@ -3077,8 +3081,9 @@ def main()->int:
               if scan_mode=="terminal_recovery" else manual_review_report(manual_reviews))]
         Path(target).write_text("\n".join(report)+"\n",encoding="utf-8")
     print(f"Queue wake-up: next_scan={next_scan['trigger']} scheduled_fallback_at={next_scan['scheduled_fallback_at']} due_not_selected={len(due_not_selected)} oldest_queued_age_seconds={oldest_queued_age} runner={runner_state['runner_name']} job={runner_state['github_job']} queue_group={concurrency_state['queue_group']} recovery_group={concurrency_state['recovery_group']} workflow_run_state={json.dumps({key:concurrency_state['workflow_runs'][key] for key in ('queue','recovery')},sort_keys=True)} repository_queued_runs={concurrency_state['workflow_runs'].get('repository_queued_runs',{}).get('observed_runs',0)}/{concurrency_state['workflow_runs'].get('repository_queued_runs',{}).get('total_count')} oldest_run_age_seconds={concurrency_state['workflow_runs'].get('repository_queued_runs',{}).get('oldest_queued_age_seconds')}")
-    print(f"Queue scan metrics: mode={scan_mode} elapsed_ms={elapsed_ms} scanned={len(issues)} selected={len(ready)} batch_limit={MAX_BATCH} api_calls={METRICS['api_calls']} api_reads={METRICS['api_reads']} api_writes={METRICS['api_writes']} comments_pages={METRICS['comments_pages']} graphql_comment_batches={METRICS['graphql_comment_batches']} graphql_comment_cost={METRICS['graphql_comment_cost']} graphql_comment_fallback_issues={METRICS['graphql_comment_fallback_issues']} graphql_comment_marker_fallback_issues={METRICS['graphql_comment_marker_fallback_issues']} actions_run_lookups={METRICS['actions_run_lookups']} http_error_responses={METRICS['http_error_responses']} handled_http_errors={METRICS['handled_http_errors']} unhandled_api_errors={max(0,METRICS['api_errors']-METRICS['handled_http_errors'])} transport_errors={METRICS['transport_errors']} rate_limit_responses={METRICS['rate_limit_responses']} manual_review={inventory_counts['manual_review'] if scan_mode=='inventory_only' else len(manual_reviews)}")
-    result={"scheduled":len(ready),"scanned":len(issues),"batch_limit":MAX_BATCH,
+    print(f"Queue scan metrics: mode={scan_mode} elapsed_ms={elapsed_ms} scanned={len(issues)} selected={len(ready)} batch_limit={queue_max_batch()} dispatch_max_workers={METRICS['dispatch_max_workers']} api_calls={METRICS['api_calls']} api_reads={METRICS['api_reads']} api_writes={METRICS['api_writes']} comments_pages={METRICS['comments_pages']} graphql_comment_batches={METRICS['graphql_comment_batches']} graphql_comment_cost={METRICS['graphql_comment_cost']} graphql_comment_fallback_issues={METRICS['graphql_comment_fallback_issues']} graphql_comment_marker_fallback_issues={METRICS['graphql_comment_marker_fallback_issues']} actions_run_lookups={METRICS['actions_run_lookups']} http_error_responses={METRICS['http_error_responses']} handled_http_errors={METRICS['handled_http_errors']} unhandled_api_errors={max(0,METRICS['api_errors']-METRICS['handled_http_errors'])} transport_errors={METRICS['transport_errors']} rate_limit_responses={METRICS['rate_limit_responses']} manual_review={inventory_counts['manual_review'] if scan_mode=='inventory_only' else len(manual_reviews)}")
+    result={"scheduled":len(ready),"scanned":len(issues),"batch_limit":queue_max_batch(),
+        "dispatch_max_workers":dispatch_max_workers(),
         "oldest_selected_wait_seconds":oldest_wait,"oldest_queued_age_seconds":oldest_queued_age,
         "due_requests_not_selected":due_not_selected,"next_scan":next_scan,
         "runner_state":runner_state,"concurrency_state":concurrency_state,

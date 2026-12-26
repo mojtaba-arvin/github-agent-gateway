@@ -32,6 +32,16 @@ on:
         required: false
         default: 10
         type: number
+      queue_max_batch:
+        description: Bounded number of independent targets admitted per scan (1-100; default 5)
+        required: false
+        default: 5
+        type: number
+      dispatch_max_workers:
+        description: Bounded concurrent workflow-dispatch requests (1-20; default 1)
+        required: false
+        default: 1
+        type: number
 
 permissions:
   contents: read
@@ -44,6 +54,9 @@ jobs:
   discover:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      GATEWAY_QUEUE_MAX_BATCH: ${{ github.event_name == 'schedule' && '5' || format('{0}', inputs.queue_max_batch) }}
+      GATEWAY_DISPATCH_MAX_WORKERS: ${{ github.event_name == 'schedule' && '1' || format('{0}', inputs.dispatch_max_workers) }}
     permissions:
       contents: read
       issues: write
@@ -135,7 +148,10 @@ jobs:
         run: |
           set -euo pipefail
           gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/gateway-inbox-queue.yml/dispatches" \
-            -f ref=main -f "inputs[gateway_request_id]=queue-drain-$QUEUE_RUN_ID" >/dev/null
+            -f ref=main \
+            -f "inputs[gateway_request_id]=queue-drain-$QUEUE_RUN_ID" \
+            -f "inputs[queue_max_batch]=$GATEWAY_QUEUE_MAX_BATCH" \
+            -f "inputs[dispatch_max_workers]=$GATEWAY_DISPATCH_MAX_WORKERS" >/dev/null
           DISPATCHED_AT="$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
           echo "Next serialized queue scan dispatch accepted at ${DISPATCHED_AT}; current run ${QUEUE_RUN_ID}."
           echo "- Next serialized queue scan dispatch accepted at ${DISPATCHED_AT} (source run ${QUEUE_RUN_ID})." >> "$GITHUB_STEP_SUMMARY"
