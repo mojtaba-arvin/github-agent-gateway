@@ -27,10 +27,10 @@ def validate(message: str, *, allow_merge: bool = False) -> list[str]:
         return []  # Narrow Git-generated merge-commit exception.
     if len(subject) > 100:
         errors.append("subject exceeds 100 characters")
-    # Preserve the canonical capitalization of this approved product name.
+    # Preserve the canonical capitalization of approved product and platform names.
     validation_subject = (subject.replace("GitHub", "github").replace("API", "api").replace("Gateway", "gateway")
                           .replace("GraphQL", "graphql").replace("Actions", "actions").replace("HTTP", "http")
-                          .replace("PR", "pr").replace("Python", "python"))
+                          .replace("PR", "pr").replace("Python", "python").replace("Bootstrap", "bootstrap"))
     match = HEADER.fullmatch(validation_subject)
     if not match:
         errors.append("subject must use type(optional-kebab-scope): lowercase summary")

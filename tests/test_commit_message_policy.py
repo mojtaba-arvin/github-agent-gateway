@@ -11,6 +11,7 @@ class CanonicalCommitTermTests(unittest.TestCase):
             "test(lifecycle): provide HTTP status in queue response fixtures",
             "test(actions-policy): pin narrow PR actor and event scope",
             "ci: run canonical Python unit suite on pull requests",
+            "fix(bootstrap): reconcile Bootstrap source pins v1-1-3",
         )
         for subject in subjects:
             with self.subTest(subject=subject):
