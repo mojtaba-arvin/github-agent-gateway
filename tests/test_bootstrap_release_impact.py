@@ -326,10 +326,9 @@ class BootstrapReleaseImpactTests(unittest.TestCase):
         old_schema = json.dumps(old_document, sort_keys=True).encode("utf-8")
         new_document = copy.deepcopy(old_document)
         new_document["properties"]["update_policy"] = {"$ref": "#/$defs/update_policy"}
-        new_document["$defs"]["update_policy"] = {
-            "type": "object",
-            "properties": {"enabled": {"type": "boolean"}},
-        }
+        new_document["$defs"]["update_policy"] = json.loads(
+            (ROOT / "tests" / "fixtures" / "bootstrap-manifest-v1.1.1.schema.json").read_text(encoding="utf-8")
+        )["$defs"]["update_policy"]
         new_document["$defs"]["managed_path"]["properties"]["reconciliation"]["properties"]["migration_id"]["enum"].append(
             "update-policy-v1"
         )
@@ -461,6 +460,76 @@ class BootstrapReleaseImpactTests(unittest.TestCase):
         self.assertFalse(result["blocked"])
         self.assertIn("update-policy-v1", result["migration_ids"])
         self.assertEqual(result["diagnostics"], [])
+
+    def test_update_policy_schema_migration_rejects_unregistered_paths_and_breaking_changes(self):
+        fixture_root = ROOT / "tests" / "fixtures"
+        old_schema = (fixture_root / "bootstrap-manifest-v1.0.0.schema.json").read_bytes()
+        source_schema = json.loads(
+            (fixture_root / "bootstrap-manifest-v1.1.1.schema.json").read_text(encoding="utf-8")
+        )
+        baseline = release_fixture(
+            "1.0.0",
+            files={"bootstrap-manifest.schema.json": old_schema},
+            managed_paths={
+                "bootstrap-manifest.schema.json": {
+                    "owner": "bootstrap-managed",
+                    "source_path": "bootstrap-manifest.schema.json",
+                }
+            },
+        )
+
+        def classify(document):
+            schema_bytes = json.dumps(document, sort_keys=True).encode("utf-8")
+            target = release_fixture(
+                "1.1.1",
+                files={
+                    "bootstrap-manifest.schema.json": schema_bytes,
+                    "migration-bases/bootstrap-manifest-schema-v2.json": old_schema,
+                },
+                managed_paths={
+                    "bootstrap-manifest.schema.json": {
+                        "owner": "bootstrap-managed",
+                        "source_path": "bootstrap-manifest.schema.json",
+                        "reconciliation": {
+                            "version": 1,
+                            "migration_id": "update-policy-v1",
+                            "base_source_path": "migration-bases/bootstrap-manifest-schema-v2.json",
+                            "base_sha256": digest(old_schema),
+                        },
+                    }
+                },
+            )
+            return reconciler.classify_release_impact(baseline, target)
+
+        mutations = [
+            (
+                "unregistered property under open object",
+                lambda document: document["$defs"]["managed_path"]["properties"].__setitem__(
+                    "unrelated", {"type": "string"}
+                ),
+            ),
+            (
+                "new property made required",
+                lambda document: document["$defs"]["managed_path"]["required"].append("source_sha256"),
+            ),
+            (
+                "existing field constraint changed",
+                lambda document: document["$defs"]["managed_path"]["properties"]["owner"]["enum"].append(
+                    "unregistered-owner"
+                ),
+            ),
+        ]
+        for label, mutate in mutations:
+            with self.subTest(change=label):
+                document = copy.deepcopy(source_schema)
+                mutate(document)
+                result = classify(document)
+                self.assertEqual(result["classification"], "INCOMPATIBLE_UNSAFE")
+                self.assertTrue(result["blocked"])
+                self.assertIn(
+                    "UPDATE_POLICY_SCHEMA_NOT_ADDITIVE_OPTIONAL",
+                    {item["code"] for item in result["diagnostics"]},
+                )
 
     def test_additive_optional_properties_preserve_closed_object_guards(self):
         old_closed = {
