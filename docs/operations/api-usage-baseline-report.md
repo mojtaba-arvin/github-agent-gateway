@@ -620,3 +620,16 @@ Runner wait and job execution are deliberately **not reported** in this sample t
 The complete GH-023 inventory returned 162 public, active repositories installed in the Gateway App; pagination was exhausted and no private repositories were returned. A second clean cohort of 100 distinct targets used only `rest.repository.metadata.get` and no target writes (source Issues #17008–#17107; request IDs `capacity100-fast-20261226-0001..0100`). Its issue creation timestamps span **07:40:05–07:42:35 UTC (150 seconds)**, so it is a live 100-target read-only rehearsal but **not** the required 100-requests/minute acceptance. The initial rehearsal also exposed two duplicate request-ID rejections; both were terminally rejected and a fresh ID was used for the missing target. No public fixture repositories were created.
 
 Do not infer accepted/completed throughput, no-loss reconciliation, or target terminal success from issue creation alone. The 200 read-only requests and their queued Preview/Apply runs remain subject to exact terminal reconciliation; pending runner jobs are censored observations, not completed waits. The repeated-target cohort, write/Apply/Bootstrap/instance-qualification/mixed populations, and cancellation/crash/ambiguous-read-back failure-injection evidence remain separate open acceptance work. Production admission and shadow decisions remain disabled.
+
+## 2026-12-26 live queue scan profile and label-cleanup optimization
+
+Queue scan [#51919342728](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/51919342728) ran under the 200-request read-only load:
+
+- 124 Issues scanned; 119 queued/due requests observed; 5 selected (the unchanged per-scan bound).
+- Scan runtime: 54,055 ms; oldest queued, due, and selected wait: 1,582 seconds.
+- 92 API calls: 47 reads and 45 mutations; 17 mutations accepted and 28 rejected. There were 29 handled HTTP errors, zero rate-limit responses, zero transport errors, and zero unhandled API errors.
+- GraphQL comment loading used 25 batches / 25 points with no fallback.
+
+The scan exposed avoidable label-cleanup traffic: terminal closure attempted to delete all four Gateway labels regardless of the labels actually present, and callers repeated the `gateway-request` deletion after the shared close helper. The implementation in the linked PR now passes the observed Issue label inventory into terminal closure, deletes only labels present in that inventory, and removes the duplicate caller-side deletions. The Apply validation-failure path receives the same label inventory in its queued request payload.
+
+This is a correctness-preserving API-call reduction. It does **not** raise the per-scan batch limit, relax per-target serialization, or claim 100 requests/minute. The live queue-age warning remains open until post-merge measurements show a sustained improvement and the full capacity acceptance matrix passes.
