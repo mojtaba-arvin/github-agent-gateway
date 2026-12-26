@@ -1077,20 +1077,23 @@ def update_branch_enforcement_doc(content: str, newest: dict[str, Any], old_sha:
         raise ReconcileError("Verified Bootstrap release has no qualified Gateway child pin")
     updated = content.replace(f"v{old_version}", f"v{newest['version']}")
     tick = chr(96)
-    pattern = re.compile(
-        rf"The policy is pinned to Bootstrap v{re.escape(newest['version'])} (?:source|release) commit "
-        rf"{re.escape(tick + old_sha + tick)}[^\\n]*scripts/github-repository-bootstrap/bootstrap\\.sh[^\\n]*\\."
-    )
+    release_marker = f"The policy is pinned to Bootstrap v{newest['version']} release commit {tick}{old_sha}{tick}"
+    source_marker = f"The policy is pinned to Bootstrap v{newest['version']} source commit {tick}{old_sha}{tick}"
+    marker = release_marker if release_marker in updated else source_marker
     new_sentence = (
         f"The policy is pinned to Bootstrap v{newest['version']} release commit {tick}{newest['release_commit']}{tick} "
         f"(functional source {tick}{newest['functional_source_commit']}{tick} and Gateway child v{child['gateway_version']} "
         f"at {tick}{child['gateway_ref']}{tick}), file {tick}scripts/github-repository-bootstrap/bootstrap.sh{tick}; "
         f"the previous Bootstrap v{old_version} release commit {tick}{old_sha}{tick} remains compatibility-only for already-bound work."
     )
-    updated, count = pattern.subn(lambda _match: new_sentence, updated, count=1)
-    if count != 1:
+    if marker not in updated:
         raise ReconcileError("Cannot locate the pinned Bootstrap branch-enforcement source paragraph")
-    return updated
+    marker_index = updated.index(marker)
+    line_start = updated.rfind("\\n", 0, marker_index) + 1
+    line_end = updated.find("\\n", marker_index)
+    if line_end < 0:
+        line_end = len(updated)
+    return updated[:line_start] + new_sentence + updated[line_end:]
 
 
 def update_gateway_api_test_contract(content: str, newest: dict[str, Any]) -> str:
