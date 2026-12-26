@@ -137,6 +137,8 @@ BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS = frozenset({
 # revisions use the two-value compatibility view.
 BOOTSTRAP_TEMPLATE_UPDATE_THREE_VALUE_SOURCE_COMMITS = frozenset({
     BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
+    # Bootstrap v1.1.0 immutable release; its pinned adoption loader returns three values.
+    "75fb12ba67215479cb8a706900b64f2b5318c1fc",
     "9e297a267ea102606bc31cdea201d23c57e8c0a8",
     "20bbb2863a341c8cf78095afef59fff6f3b9f6b7",
     "876d8c1164c120be2a3c0fba8c6c67045ab32bc2",
