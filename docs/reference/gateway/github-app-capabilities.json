@@ -2849,7 +2849,7 @@
       "id": "GH-028",
       "name": "Installation rate-limit budget snapshot",
       "priority": "P1",
-      "status": "code_implemented_pending_live_app_acceptance",
+      "status": "live_e2e_verified",
       "owner_surface": "github_agent_gateway",
       "authentication": "github_app_installation_access_token",
       "required_permissions": [
@@ -2862,11 +2862,87 @@
       "implementation_notes": "The operation is installation-wide for the App installation that covers target.repository; target.repository selects the installation and is identity-preflighted. /rate_limit exposes core/search/graphql and other named resources, but does not expose a generic release-asset Upload budget or a Secondary rate-limit budget. Do not treat code_scanning_upload as release asset Upload.",
       "resource_scope": "installation",
       "live_e2e_evidence": {
-        "verified_operations": [],
-        "pending_operations": [
+        "verified_operations": [
           "rest.rate_limit.get"
         ],
-        "evidence": []
+        "pending_operations": [],
+        "evidence": [
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 16713,
+            "apply_workflow_run": 51869493790,
+            "request_id": "gateway-rate-limit-snapshot-20261226-01",
+            "api_usage_artifact_id": 17880153786,
+            "artifact_sha256": "c6b56c782e1531e0f57075494104ee300564a087dcfca6501b912740ef50c59c",
+            "captured_at": "2026-12-26T00:16:03Z",
+            "required_resources_present": [
+              "core",
+              "search",
+              "graphql"
+            ],
+            "result": "verified_read_only_snapshot"
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 16718,
+            "apply_workflow_run": 51869949881,
+            "request_id": "gateway-rate-limit-snapshot-20261226-02",
+            "api_usage_artifact_id": 17880459701,
+            "artifact_sha256": "e3a2b6900abdb35ee639719773c10a7aecc6028da4aed59fa54a6402f82163dc",
+            "captured_at": "2026-12-26T00:20:14Z",
+            "required_resources_present": [
+              "core",
+              "search",
+              "graphql"
+            ],
+            "result": "verified_read_only_snapshot"
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 16719,
+            "apply_workflow_run": 51870044043,
+            "request_id": "gateway-rate-limit-snapshot-20261226-03",
+            "api_usage_artifact_id": 17881288154,
+            "artifact_sha256": "2a5cf1685a9359c60a442afe13ca2c1aaea29c202f6da0892f7d78dbb0191138",
+            "captured_at": "2026-12-26T00:21:03Z",
+            "required_resources_present": [
+              "core",
+              "search",
+              "graphql"
+            ],
+            "result": "verified_read_only_snapshot"
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 16720,
+            "apply_workflow_run": 51870097375,
+            "request_id": "gateway-rate-limit-snapshot-20261226-04",
+            "api_usage_artifact_id": 17881905422,
+            "artifact_sha256": "7be963ade49b1eeef524bfbf1678efd336d1fb40abdd1925580f22d2630f9427",
+            "captured_at": "2026-12-26T00:21:33Z",
+            "required_resources_present": [
+              "core",
+              "search",
+              "graphql"
+            ],
+            "result": "verified_read_only_snapshot"
+          },
+          {
+            "target_repository": "mojtaba-arvin/github-agent-gateway",
+            "source_issue": 16721,
+            "apply_workflow_run": 51870148442,
+            "request_id": "gateway-rate-limit-snapshot-20261226-05",
+            "api_usage_artifact_id": 17880764835,
+            "artifact_sha256": "5fd5195e80d7a953685443c93140d2fbb66ce5e34b372ac288d9cf8b2a389351",
+            "captured_at": "2026-12-26T00:21:57Z",
+            "required_resources_present": [
+              "core",
+              "search",
+              "graphql"
+            ],
+            "result": "verified_read_only_snapshot"
+          }
+        ]
       }
     }
   ],
