@@ -88,7 +88,8 @@
         "rest.repository.default_branch.update",
         "repository.process_pause.get",
         "repository.process_pause.set",
-        "rest.repository.merge_settings.update"
+        "rest.repository.merge_settings.update",
+        "rest.rate_limit.get"
       ]
     },
     "target": {
