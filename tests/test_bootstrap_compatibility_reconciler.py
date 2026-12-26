@@ -227,6 +227,7 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
             "schemas/gateway-request-v1.schema.json",
             "docs/reference/gateway/github-app-capabilities.json",
             "docs/product/capabilities.md",
+            "docs/reference/gateway/bootstrap-branch-enforcement.md",
             "skills/github-agent-gateway/SKILL.md",
             ".github/agent-capabilities.md",
             "tests/test_bootstrap_adoption_contract.py",
@@ -251,6 +252,11 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
         baseline_template["apply"]["values"]["source_commit"] = "41b015994c617fd1921d79c96daf1fc04fef08c6"
         files["docs/reference/gateway/github-app-capabilities.json"] = json.dumps(baseline_catalog, indent=2, ensure_ascii=False) + "\n"
         old_primary = "41b015994c617fd1921d79c96daf1fc04fef08c6"
+        files["docs/reference/gateway/bootstrap-branch-enforcement.md"] = (
+            files["docs/reference/gateway/bootstrap-branch-enforcement.md"]
+            .replace("v1.0.13", "v0.2.23")
+            .replace("876d8c1164c120be2a3c0fba8c6c67045ab32bc2", old_primary)
+        )
         contract_test, assertion_count = re.subn(
             r'(assertEqual\(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, ")[0-9a-f]{40}("\))',
             rf'\g<1>{old_primary}\g<2>',
@@ -332,6 +338,12 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
         self.assertIn("Gateway child v0.4.1 at `7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a`", rendered[".github/agent-capabilities.md"])
         self.assertIn("Gateway child version `0.4.1` at `7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a`", rendered["docs/product/capabilities.md"])
         self.assertIn("Gateway child v0.4.1 at 7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a", rendered["gateway/api_contract.py"])
+        branch_doc = rendered["docs/reference/gateway/bootstrap-branch-enforcement.md"]
+        self.assertIn(f"Bootstrap v0.2.25 release commit {chr(96)}5ee42534d48b3a4ce0ded5daf30e669754735dee{chr(96)}", branch_doc)
+        self.assertIn(f"functional source {chr(96)}7d5c3fd57d4207b34ccaf002ae3140508101d24c{chr(96)}", branch_doc)
+        self.assertIn(f"Gateway child v0.4.1 at {chr(96)}7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a{chr(96)}", branch_doc)
+        self.assertIn(f"previous Bootstrap v0.2.23 release commit {chr(96)}41b015994c617fd1921d79c96daf1fc04fef08c6{chr(96)} remains compatibility-only", branch_doc)
+        self.assertIn("assertNotEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT", rendered["tests/test_gateway_api_contract.py"])
         self.assertEqual(rendered["CHANGELOG.md"], original_changelog)
 
 
@@ -348,6 +360,9 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
             "tests/test_gateway_queue.py",
         ]
         files = {path: (ROOT / path).read_text(encoding="utf-8") for path in paths}
+        catalog = json.loads(files["docs/reference/gateway/github-app-capabilities.json"])
+        reconciler.find_capability(catalog)["parameters"]["template_update"]["release_version"] = "0.0.0"
+        files["docs/reference/gateway/github-app-capabilities.json"] = json.dumps(catalog, indent=2, ensure_ascii=False) + "\n"
         release = {
             "version": "1.0.14",
             "tag": "v1.0.14",

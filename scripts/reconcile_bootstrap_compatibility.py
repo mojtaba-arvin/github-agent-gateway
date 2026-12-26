@@ -914,6 +914,9 @@ def render_updates(files: dict[str, str], releases: list[dict[str, Any]]) -> dic
     files["docs/product/capabilities.md"] = update_product_catalog(
         files["docs/product/capabilities.md"], newest, old_sha, current
     )
+    files["docs/reference/gateway/bootstrap-branch-enforcement.md"] = update_branch_enforcement_doc(
+        files["docs/reference/gateway/bootstrap-branch-enforcement.md"], newest, old_sha, current
+    )
     files["skills/github-agent-gateway/SKILL.md"] = update_skill(files["skills/github-agent-gateway/SKILL.md"], newest, old_sha, current)
     files[".github/agent-capabilities.md"] = update_human_catalog(files[".github/agent-capabilities.md"], newest, old_sha, current)
     files["tests/test_bootstrap_adoption_contract.py"] = update_test_contract(
@@ -951,6 +954,9 @@ def render_updates(files: dict[str, str], releases: list[dict[str, Any]]) -> dic
     )
     if selector_count != 1:
         raise ReconcileError("Cannot update the current Bootstrap source selector in contract tests")
+    files["tests/test_gateway_api_contract.py"] = update_gateway_api_test_contract(
+        files["tests/test_gateway_api_contract.py"], newest
+    )
     files["tests/test_gateway_queue.py"] = update_queue_test_contract(
         files["tests/test_gateway_queue.py"], old_sha, newest["release_commit"]
     )
@@ -1063,6 +1069,107 @@ def update_product_catalog(content: str, newest: dict[str, Any], old_sha: str, o
     lines[index] = updated
     return "\n".join(lines) + "\n"
 
+
+
+def update_branch_enforcement_doc(content: str, newest: dict[str, Any], old_sha: str, old_version: str) -> str:
+    child = newest.get("gateway_child")
+    if not isinstance(child, dict):
+        raise ReconcileError("Verified Bootstrap release has no qualified Gateway child pin")
+    updated = content.replace(f"v{old_version}", f"v{newest['version']}")
+    tick = chr(96)
+    old_sentence = (
+        f"The policy is pinned to Bootstrap v{newest['version']} source commit "
+        f"{tick}{old_sha}{tick}, file {tick}scripts/github-repository-bootstrap/bootstrap.sh{tick}."
+    )
+    new_sentence = (
+        f"The policy is pinned to Bootstrap v{newest['version']} release commit {tick}{newest['release_commit']}{tick} "
+        f"(functional source {tick}{newest['functional_source_commit']}{tick} and Gateway child v{child['gateway_version']} "
+        f"at {tick}{child['gateway_ref']}{tick}), file {tick}scripts/github-repository-bootstrap/bootstrap.sh{tick}; "
+        f"the previous Bootstrap v{old_version} release commit {tick}{old_sha}{tick} remains compatibility-only for already-bound work."
+    )
+    if old_sentence not in updated:
+        raise ReconcileError("Cannot locate the pinned Bootstrap branch-enforcement source paragraph")
+    return updated.replace(old_sentence, new_sentence, 1)
+
+
+def update_gateway_api_test_contract(content: str, newest: dict[str, Any]) -> str:
+    start = content.find("    def test_gh021_product_summary_and_source_comment_match_primary_pin")
+    end = content.find("\n    def ", start + 1)
+    if start < 0 or end < 0:
+        raise ReconcileError("Cannot locate the GH-021 product-summary regression test")
+    section = content[start:end]
+    marker = (
+        "        self.assertEqual(\n"
+        "            BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,\n"
+        "            \""
+    )
+    if marker not in section:
+        raise ReconcileError("Cannot locate the primary Template Update source assertion")
+    source_start = section.index(marker) + len(marker)
+    source_end = section.index("\",\n        )", source_start)
+    section = section[:source_start] + newest["release_commit"] + section[source_end:]
+    equal = (
+        "        self.assertEqual(\n"
+        "            BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,\n"
+        "            BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT,\n"
+        "        )"
+    )
+    not_equal = equal.replace("assertEqual", "assertNotEqual", 1)
+    if equal in section:
+        section = section.replace(equal, not_equal, 1)
+    elif not_equal not in section:
+        raise ReconcileError("Cannot preserve independent Template Update and self-adoption source pins")
+    section = re.sub(
+        r'"Bootstrap v[0-9.]+"',
+        f'"Bootstrap v{newest["version"]}"',
+        section,
+        count=1,
+    )
+    child = newest["gateway_child"]
+    section = re.sub(
+        r'("gateway_version": ")[0-9.]+(")',
+        lambda match: match.group(1) + child["gateway_version"] + match.group(2),
+        section,
+        count=1,
+    )
+    section = re.sub(
+        r'("gateway_ref": ")[0-9a-f]{40}(")',
+        lambda match: match.group(1) + child["gateway_ref"] + match.group(2),
+        section,
+        count=1,
+    )
+    compat_anchor = (
+        "        self.assertIn(\n"
+        "            \"7851d6633de8749b8567cd02bcc12e2fa36025fd\",\n"
+        "            BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS,\n"
+        "        )"
+    )
+    compat_addition = compat_anchor + (
+        "\n        self.assertIn(\n"
+        "            BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT,\n"
+        "            BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS,\n"
+        "        )"
+    )
+    if "BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT,\n            BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS" not in section:
+        if compat_anchor not in section:
+            raise ReconcileError("Cannot locate the Template Update compatibility assertion")
+        section = section.replace(compat_anchor, compat_addition, 1)
+    child_anchor = (
+        f'        self.assertEqual(capability["parameters"]["template_update"]["gateway_child"], {{\n'
+        f'            "gateway_version": "{child["gateway_version"]}",\n'
+        f'            "gateway_ref": "{child["gateway_ref"]}",\n'
+        "        })"
+    )
+    doc_addition = child_anchor + (
+        "\n        branch_doc = (root / \"docs/reference/gateway/bootstrap-branch-enforcement.md\").read_text(encoding=\"utf-8\")"
+        "\n        self.assertIn(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, branch_doc)"
+        "\n        self.assertIn(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, branch_doc)"
+    )
+    if "branch_doc = (root /" not in section:
+        if child_anchor not in section:
+            raise ReconcileError("Cannot locate the Gateway child assertion for branch-enforcement documentation coverage")
+        section = section.replace(child_anchor, doc_addition, 1)
+    return content[:start] + section + content[end:]
 
 
 def update_test_contract(content: str, newest: dict[str, Any], old_sha: str,
@@ -1212,6 +1319,7 @@ def reconcile(gh: GitHub, release: dict[str, Any]) -> str:
         "schemas/gateway-request-v1.schema.json",
         "docs/reference/gateway/github-app-capabilities.json",
         "docs/product/capabilities.md",
+        "docs/reference/gateway/bootstrap-branch-enforcement.md",
         "skills/github-agent-gateway/SKILL.md",
         ".github/agent-capabilities.md",
         "tests/test_bootstrap_adoption_contract.py",

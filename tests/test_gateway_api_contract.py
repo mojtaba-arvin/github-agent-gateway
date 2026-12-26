@@ -130,14 +130,18 @@ class GatewayRequestContractTests(unittest.TestCase):
         row = next(line for line in summary.splitlines() if line.startswith("| GH-021 |"))
         self.assertEqual(
             BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
-            "876d8c1164c120be2a3c0fba8c6c67045ab32bc2",
+            "20bbb2863a341c8cf78095afef59fff6f3b9f6b7",
         )
-        self.assertEqual(
+        self.assertNotEqual(
             BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
             BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT,
         )
         self.assertIn(
             "7851d6633de8749b8567cd02bcc12e2fa36025fd",
+            BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS,
+        )
+        self.assertIn(
+            BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT,
             BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS,
         )
         for value in (
@@ -163,6 +167,9 @@ class GatewayRequestContractTests(unittest.TestCase):
             "gateway_version": "0.4.0",
             "gateway_ref": "1adf15e1a814099b07c9430b4a83ce0162de8e26",
         })
+        branch_doc = (root / "docs/reference/gateway/bootstrap-branch-enforcement.md").read_text(encoding="utf-8")
+        self.assertIn(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, branch_doc)
+        self.assertIn(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, branch_doc)
 
     def test_gateway_failure_close_preserves_request_index_until_reconciliation(self):
         root = Path(__file__).resolve().parents[1]
