@@ -6,6 +6,7 @@ import json
 import os
 import re
 import sys
+from pathlib import Path
 from typing import Any
 
 from reconcile_bootstrap_compatibility import (
@@ -17,6 +18,7 @@ from reconcile_bootstrap_compatibility import (
     semver,
     verify_release,
 )
+from bootstrap_consumer_rollout_report import REPORT_FILENAME, write_failure_report
 
 
 def rollout_baseline(gh: GitHub) -> dict[str, str]:
@@ -159,6 +161,40 @@ def main() -> int:
         print(encoded)
         return 0
     except (ReconcileError, OSError, ValueError, TypeError) as error:
+        report_dir = os.environ.get("BOOTSTRAP_REPORT_DIR", "")
+        if report_dir:
+            try:
+                detail = str(error).lower()
+                if any(marker in detail for marker in ("http 502", "http 503", "http 504", "temporarily unavailable", "timed out", "backend.max_conn")):
+                    category = "GITHUB_API_TRANSIENT"
+                    summary = "Transient GitHub API response prevented immutable release baseline verification"
+                elif "429" in detail or "rate limit" in detail:
+                    category = "GITHUB_API_RATE_LIMIT"
+                    summary = "GitHub API rate limiting prevented immutable release baseline verification"
+                else:
+                    category = "CLASSIFICATION_FAILED"
+                    summary = "Bootstrap release impact classification failed before consumer inventory completed"
+                diagnostic = (
+                    f"classification:{type(error).__name__}: "
+                    "BOOTSTRAP_RELEASE_IMPACT_CLASSIFICATION_FAILED | "
+                    f"category={category} | reported_stage=classification | summary={summary}"
+                )
+                write_failure_report(
+                    Path(report_dir) / REPORT_FILENAME,
+                    request_id=os.environ.get("BOOTSTRAP_REPORT_REQUEST_ID", ""),
+                    run_id=os.environ.get("GITHUB_RUN_ID", ""),
+                    run_attempt=os.environ.get("GITHUB_RUN_ATTEMPT", ""),
+                    mode=os.environ.get("BOOTSTRAP_REPORT_MODE", "preview"),
+                    scope_expanded=os.environ.get("BOOTSTRAP_REPORT_SCOPE_EXPANDED", "false").lower() == "true",
+                    diagnostic=diagnostic,
+                    stage="classification",
+                )
+                print("Privacy-safe classification failure report written.", file=sys.stderr)
+            except Exception as report_error:
+                print(
+                    f"Privacy-safe classification failure report could not be written: {type(report_error).__name__}",
+                    file=sys.stderr,
+                )
         print(f"Bootstrap release impact classification failed closed: {error}", file=sys.stderr)
         return 1
 

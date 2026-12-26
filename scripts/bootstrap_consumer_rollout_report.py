@@ -73,7 +73,7 @@ def diagnostic_fields(diagnostic: str, stage: str) -> dict[str, Any]:
         if len(parts) == 3 and re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,63}", parts[1])
         else raw_exception.group(1) if raw_exception else None
     )
-    detail = parts[2] if len(parts) == 3 else safe
+    detail = parts[2].lstrip() if len(parts) == 3 else safe
     code_match = re.match(r"([A-Z][A-Z0-9_]{1,79})", detail)
     diagnostic_code = code_match.group(1) if code_match else "UNCLASSIFIED"
     category_match = re.search(r"\bcategory=([A-Z][A-Z0-9_]{1,79})", detail)
@@ -197,6 +197,39 @@ def _safe_counts(counts: dict[str, Any]) -> dict[str, int]:
     return dict(sorted(safe.items()))
 
 
+def _normalize_failure(failure: Any) -> dict[str, Any]:
+    if not isinstance(failure, dict):
+        raise ReportError("ROLLOUT_REPORT_FAILURE_INVALID")
+    stage = failure.get("stage")
+    code = failure.get("diagnostic_code")
+    summary = failure.get("diagnostic_summary")
+    category = failure.get("diagnostic_category")
+    error_class = failure.get("error_class")
+    if stage not in STAGES or not isinstance(code, str) or not CODE.fullmatch(code):
+        raise ReportError("ROLLOUT_REPORT_FAILURE_STATE_INVALID")
+    if category is not None and (not isinstance(category, str) or not CODE.fullmatch(category)):
+        raise ReportError("ROLLOUT_REPORT_FAILURE_CATEGORY_INVALID")
+    if error_class is not None and (
+        not isinstance(error_class, str)
+        or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,63}", error_class)
+    ):
+        raise ReportError("ROLLOUT_REPORT_FAILURE_CLASS_INVALID")
+    if not isinstance(summary, str) or len(summary) > 220:
+        raise ReportError("ROLLOUT_REPORT_FAILURE_SUMMARY_INVALID")
+    if summary:
+        _privacy_scan({"summary": summary})
+    normalized = {
+        "stage": stage,
+        "diagnostic_code": code,
+        "diagnostic_summary": summary,
+    }
+    if category is not None:
+        normalized["diagnostic_category"] = category
+    if error_class is not None:
+        normalized["error_class"] = error_class
+    return normalized
+
+
 def build_report(
     *,
     request_id: str,
@@ -211,6 +244,7 @@ def build_report(
     counts: dict[str, Any],
     records: list[dict[str, Any]],
     status: str = "completed",
+    failure: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     if not isinstance(request_id, str) or not request_id.strip():
         raise ReportError("ROLLOUT_REQUEST_ID_MISSING")
@@ -256,6 +290,10 @@ def build_report(
         if isinstance(record.get("diagnostic_code"), str)
     )
     report["diagnostics"] = dict(sorted(diagnostic_counts.items()))
+    if failure is not None:
+        if status != "failed":
+            raise ReportError("ROLLOUT_REPORT_FAILURE_REQUIRES_FAILED_STATUS")
+        report["failure"] = _normalize_failure(failure)
     validate_report(report)
     return report
 
@@ -388,6 +426,10 @@ def validate_report(
             )
         ):
             raise ReportError("ROLLOUT_PREVIEW_PR_IDENTIFIER_FORBIDDEN")
+    failure = report.get("failure")
+    if failure is not None:
+        if report.get("status") != "failed" or _normalize_failure(failure) != failure:
+            raise ReportError("ROLLOUT_REPORT_FAILURE_SUMMARY_INVALID")
     if report.get("writes_performed") is not any(record.get("writes_performed") is True for record in records):
         raise ReportError("ROLLOUT_REPORT_WRITE_SUMMARY_MISMATCH")
     if report["mode"] == "preview" and report["writes_performed"] is True:
@@ -407,6 +449,45 @@ def write_report(report: dict[str, Any], path: Path) -> str:
     digest_path = path.with_name(DIGEST_FILENAME)
     digest_path.write_text(f"{digest}  {REPORT_FILENAME}\n", encoding="utf-8")
     return digest
+
+
+def write_failure_report(
+    path: Path,
+    *,
+    request_id: str,
+    run_id: str,
+    run_attempt: str,
+    mode: str,
+    scope_expanded: bool,
+    diagnostic: str,
+    stage: str = "classification",
+) -> str:
+    """Persist a privacy-safe failure even when release classification stops before inventory."""
+    fields = diagnostic_fields(diagnostic, stage)
+    failure = {
+        "stage": fields["diagnostic_stage"],
+        "diagnostic_code": fields["diagnostic_code"],
+        "diagnostic_summary": fields["diagnostic_summary"],
+    }
+    for field in ("diagnostic_category", "error_class"):
+        if field in fields:
+            failure[field] = fields[field]
+    report = build_report(
+        request_id=request_id,
+        run_id=run_id,
+        run_attempt=run_attempt,
+        mode=mode,
+        scope_expanded=scope_expanded,
+        inventory_complete=False,
+        classification=fields["diagnostic_code"],
+        version="unknown",
+        source_commit="",
+        counts={"eligible": 0, "legacy": 0},
+        records=[],
+        status="failed",
+        failure=failure,
+    )
+    return write_report(report, path)
 
 
 def verify_artifact(

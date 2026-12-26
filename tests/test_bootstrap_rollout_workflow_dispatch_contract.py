@@ -45,6 +45,15 @@ class BootstrapRolloutWorkflowDispatchContractTests(unittest.TestCase):
         self.assertNotIn("GATEWAY_ACTOR_ID: ${{ github.actor_id }}", workflow)
         self.assertNotIn("GATEWAY_ACTOR_LOGIN: ${{ github.actor }}", workflow)
 
+    def test_early_classification_failure_has_always_run_report_readback(self):
+        workflow = (ROOT / ".github/workflows/bootstrap-consumer-rollout.yml").read_text(encoding="utf-8")
+        self.assertIn("BOOTSTRAP_REPORT_DIR: artifacts/bootstrap-consumer-rollout-report", workflow)
+        self.assertIn("BOOTSTRAP_REPORT_SCOPE_EXPANDED:", workflow)
+        self.assertIn("id: upload-report", workflow)
+        self.assertIn("if: always()", workflow)
+        self.assertIn("steps.upload-report.outcome == 'success'", workflow)
+        self.assertIn("steps.download-report.outcome == 'success'", workflow)
+
     def test_discovery_and_classification_remain_read_only(self):
         for relative in WORKFLOWS:
             workflow = (ROOT / relative).read_text(encoding="utf-8")

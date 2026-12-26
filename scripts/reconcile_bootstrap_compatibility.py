@@ -217,17 +217,41 @@ def resolve_tag_commit(gh: GitHub, tag: str) -> str:
 
 
 def read_pinned_gateway_version(ref: str) -> str:
-    """Read VERSION from the exact immutable public Gateway commit."""
+    """Read VERSION from the exact immutable public Gateway commit with bounded GET retries."""
     url = f"https://raw.githubusercontent.com/{GATEWAY_REPOSITORY}/{ref}/VERSION"
     request = urllib.request.Request(
         url,
         headers={"Accept": "text/plain", "User-Agent": "gateway-bootstrap-compatibility-reconciler"},
     )
-    try:
-        with urllib.request.urlopen(request, timeout=15) as response:
-            value = response.read(4096).decode("utf-8").strip()
-    except (urllib.error.URLError, TimeoutError, UnicodeError) as error:
-        raise ReconcileError(f"Cannot read pinned Gateway VERSION at {ref}: {error}") from error
+    value = ""
+    for attempt in range(MAX_GET_ATTEMPTS):
+        try:
+            with urllib.request.urlopen(request, timeout=15) as response:
+                value = response.read(4096).decode("utf-8").strip()
+            break
+        except urllib.error.HTTPError as error:
+            if error.code in TRANSIENT_GET_HTTP_STATUSES and attempt < MAX_GET_ATTEMPTS - 1:
+                delay = GitHub._retry_delay(error.headers, attempt)
+                error.close()
+                time.sleep(delay)
+                continue
+            raise ReconcileError(
+                f"Cannot read pinned Gateway VERSION at {ref}: HTTP {error.code}"
+            ) from error
+        except urllib.error.URLError as error:
+            if GitHub._is_transient_transport_error(error) and attempt < MAX_GET_ATTEMPTS - 1:
+                time.sleep(GitHub._retry_delay(None, attempt))
+                continue
+            raise ReconcileError(f"Cannot read pinned Gateway VERSION at {ref}: {error}") from error
+        except TimeoutError as error:
+            if attempt < MAX_GET_ATTEMPTS - 1:
+                time.sleep(GitHub._retry_delay(None, attempt))
+                continue
+            raise ReconcileError(f"Cannot read pinned Gateway VERSION at {ref}: {error}") from error
+        except UnicodeError as error:
+            raise ReconcileError(f"Cannot decode pinned Gateway VERSION at {ref}") from error
+    else:
+        raise ReconcileError(f"Cannot read pinned Gateway VERSION at {ref}: retry budget exhausted")
     if not value:
         raise ReconcileError(f"Pinned Gateway VERSION at {ref} is empty")
     return value
