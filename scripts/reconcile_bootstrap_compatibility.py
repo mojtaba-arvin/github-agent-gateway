@@ -1571,7 +1571,7 @@ def changed_files(original: dict[str, str], rendered: dict[str, str]) -> dict[st
 
 
 def find_open_compatibility_pr(gh: GitHub, release: dict[str, Any]) -> str | None:
-    """Reuse an open PR for this exact immutable release before reopening an older canonical PR."""
+    """Reuse an open PR for this exact release; defer auto-merge until declared PR dependencies merge."""
     marker = (
         f"{MARKER_PREFIX}tag={release['tag']} "
         f"sha={release['release_commit']} "
@@ -1583,15 +1583,21 @@ def find_open_compatibility_pr(gh: GitHub, release: dict[str, Any]) -> str | Non
     )
     for pull in pulls:
         body = pull.get("body") or ""
+        if marker not in body:
+            continue
+        dependencies = re.findall(r"(?m)^\\s*Depends on #(\\d+)\\s*$", body)
+        for dependency_number in dependencies:
+            dependency = gh.api("GET", f"/repos/{GATEWAY_REPOSITORY}/pulls/{dependency_number}")
+            if not dependency.get("merged_at"):
+                return ""
         url = pull.get("html_url")
-        if marker in body and isinstance(url, str) and url.startswith("https://github.com/"):
+        if isinstance(url, str) and url.startswith("https://github.com/"):
             return url
     return None
 
-
 def reconcile(gh: GitHub, release: dict[str, Any]) -> str:
     replacement = find_open_compatibility_pr(gh, release)
-    if replacement:
+    if replacement is not None:
         return replacement
     issue = create_or_reuse_issue(gh, release)
     issue_number = issue["number"]
