@@ -10,6 +10,7 @@ The format follows the categories in the [Gateway product release policy](docs/p
 - Add the read-only GH-028 installation rate-limit snapshot, returning sanitized core, Search, and GraphQL Points buckets with metadata:read only.
 
 ### Fixed
+- Advance GH-021 initial-adoption Preview/Apply to immutable Bootstrap v1.0.13 release commit `876d8c1164c120be2a3c0fba8c6c67045ab32bc2`, which registers the exact Gateway child v0.4.0 snapshot while remaining distinct from existing-adopter Template Update v1.0.15; retain Bootstrap v1.0.12 `052716a23467266e4e081dc3482a72f58100dde3` only for already-bound Apply compatibility. The v1.0.12 Preview failures occurred before target writes.
 - Reconcile authenticated `dispatching` target markers so completed target workflows are not stranded as nonterminal Gateway receipts.
 
 ## [0.6.1] - 2026-12-25
