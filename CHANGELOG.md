@@ -5,6 +5,7 @@ All notable user-facing changes to GitHub Agent Gateway are documented here. Ent
 The format follows the categories in the [Gateway product release policy](docs/product/release-policy.md).
 
 ## [Unreleased]
+- Authenticate the previous published-release lookup in the Gateway Product Release workflow to avoid unauthenticated GitHub API rate limits.
 
 ## [0.7.0] - 2026-12-26
 
