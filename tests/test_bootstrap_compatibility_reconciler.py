@@ -15,6 +15,60 @@ import reconcile_bootstrap_compatibility as reconciler
 
 
 class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
+    def test_generated_compatibility_pr_body_carries_exact_release_marker(self):
+        source = (ROOT / "scripts/reconcile_bootstrap_compatibility.py").read_text(encoding="utf-8")
+        self.assertIn("release_marker = (", source)
+        self.assertIn('f"{MARKER_PREFIX}tag={release[\'tag\']} "', source)
+        self.assertIn('"body": f"{release_marker}', source)
+
+    def test_open_compatibility_pr_is_reused_only_for_exact_release_descriptor(self):
+        release = {
+            "tag": "v1.1.1",
+            "release_commit": "c1ea065304317d91d117c3d1da6080a5161f1417",
+            "descriptor_sha256": "bf9eabc3226447c59e1e00ff3af320d9292d88d57b99639c50bd768586a5ac8c",
+        }
+        marker = (
+            f"{reconciler.MARKER_PREFIX}tag={release['tag']} "
+            f"sha={release['release_commit']} "
+            f"descriptor={release['descriptor_sha256']} -->"
+        )
+
+        class FakeGitHub:
+            def __init__(self):
+                self.calls = []
+                self.dependency_merged = False
+
+            def api(self, method, path):
+                self.calls.append((method, path))
+                if path.endswith("/pulls?state=open&base=main&per_page=100"):
+                    return [{
+                        "html_url": "https://github.com/mojtaba-arvin/github-agent-gateway/pull/17428",
+                        "body": f"{marker}\n\nDepends on #17406",
+                    }]
+                if path.endswith("/pulls/17406"):
+                    return {"merged_at": "2026-12-26T15:00:00Z" if self.dependency_merged else None}
+                raise AssertionError(f"unexpected API call: {method} {path}")
+
+        gh = FakeGitHub()
+        self.assertEqual(reconciler.find_open_compatibility_pr(gh, release), "")
+        self.assertEqual(
+            gh.calls,
+            [
+                ("GET", "/repos/mojtaba-arvin/github-agent-gateway/pulls?state=open&base=main&per_page=100"),
+                ("GET", "/repos/mojtaba-arvin/github-agent-gateway/pulls/17406"),
+            ],
+        )
+
+        gh.dependency_merged = True
+        self.assertEqual(
+            reconciler.find_open_compatibility_pr(gh, release),
+            "https://github.com/mojtaba-arvin/github-agent-gateway/pull/17428",
+        )
+
+        release["descriptor_sha256"] = "0" * 64
+        self.assertIsNone(reconciler.find_open_compatibility_pr(gh, release))
+
+
     def test_requests_use_separate_tokens_for_bootstrap_reads_and_gateway_writes(self):
         requests = []
 
