@@ -1578,25 +1578,23 @@ def terminal_record(record:dict[str,Any],comments:list[dict[str,Any]])->dict[str
         updated["reconciliation_required_evidence"]=list(REASON_REQUIRED_EVIDENCE.get(reason_code,()))
     return updated
 
-def close_terminal_issue(token:str,owner:str,name:str,issue_number:int,terminal_status:object,terminal_result:object=None,issue_labels:object=None)->bool:
+def close_terminal_issue(token:str,owner:str,name:str,issue_number:int,terminal_status:object,terminal_result:object=None,issue_labels:object=())->bool:
     """Close a terminal Gateway result and remove only labels present on the observed Issue."""
     if type(issue_number) is not int or issue_number<=0:
         raise ValueError("terminal result Issue number is invalid")
     reason=close_reason_for_result(terminal_status,terminal_result)
     if reason is None:
         return False
-    label_names=None
-    if issue_labels is not None:
-        label_names=set()
-        if isinstance(issue_labels,(list,tuple,set)):
-            for item in issue_labels:
-                if isinstance(item,str):
-                    label_names.add(item)
-                elif isinstance(item,dict) and isinstance(item.get("name"),str):
-                    label_names.add(item["name"])
+    label_names=set()
+    if isinstance(issue_labels,(list,tuple,set)):
+        for item in issue_labels:
+            if isinstance(item,str):
+                label_names.add(item)
+            elif isinstance(item,dict) and isinstance(item.get("name"),str):
+                label_names.add(item["name"])
     api(token,"PATCH",f"/repos/{owner}/{name}/issues/{issue_number}",{"state":"closed","state_reason":reason,"assignees":[]})
     for label in ("gateway-request",MANUAL_REVIEW_LABEL,LEGACY_MANUAL_REVIEW_LABEL,LEGACY_AWAITING_MERGE_LABEL):
-        if label_names is not None and label not in label_names:
+        if label not in label_names:
             continue
         try:
             api(token,"DELETE",f"/repos/{owner}/{name}/issues/{issue_number}/labels/{label}")
