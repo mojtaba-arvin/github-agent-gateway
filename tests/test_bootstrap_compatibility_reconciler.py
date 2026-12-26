@@ -15,6 +15,49 @@ import reconcile_bootstrap_compatibility as reconciler
 
 
 class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
+    def test_open_compatibility_pr_is_reused_only_for_exact_release_descriptor(self):
+        release = {
+            "tag": "v1.1.1",
+            "release_commit": "c1ea065304317d91d117c3d1da6080a5161f1417",
+            "descriptor_sha256": "bf9eabc3226447c59e1e00ff3af320d9292d88d57b99639c50bd768586a5ac8c",
+        }
+        marker = (
+            f"{reconciler.MARKER_PREFIX}tag={release['tag']} "
+            f"sha={release['release_commit']} "
+            f"descriptor={release['descriptor_sha256']} -->"
+        )
+
+        class FakeGitHub:
+            def __init__(self):
+                self.calls = []
+
+            def api(self, method, path):
+                self.calls.append((method, path))
+                return [
+                    {
+                        "html_url": "https://github.com/mojtaba-arvin/github-agent-gateway/pull/17418",
+                        "body": f"## Summary\\n\\n{marker}",
+                    },
+                    {
+                        "html_url": "https://github.com/mojtaba-arvin/github-agent-gateway/pull/99999",
+                        "body": "different release descriptor",
+                    },
+                ]
+
+        gh = FakeGitHub()
+        self.assertEqual(
+            reconciler.find_open_compatibility_pr(gh, release),
+            "https://github.com/mojtaba-arvin/github-agent-gateway/pull/17418",
+        )
+        self.assertEqual(
+            gh.calls,
+            [("GET", "/repos/mojtaba-arvin/github-agent-gateway/pulls?state=open&base=main&per_page=100")],
+        )
+
+        release["descriptor_sha256"] = "0" * 64
+        self.assertIsNone(reconciler.find_open_compatibility_pr(gh, release))
+
+
     def test_requests_use_separate_tokens_for_bootstrap_reads_and_gateway_writes(self):
         requests = []
 
