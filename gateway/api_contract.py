@@ -137,19 +137,14 @@ BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS = frozenset({
 # Gateway source contract. Older approved revisions still use the two-value shape.
 BOOTSTRAP_TEMPLATE_UPDATE_THREE_VALUE_SOURCE_COMMITS = frozenset({
     BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
-    "8b6f06de5f2eff53c1d1ed139a394e072af20885",
-    "92b040156a49e87f9dce5b8cb03bfb64d4ae9659",
-    "6cfed00429b8ee662978b7f9fe3f1369268173db",
-    "dfafe3aabcf6e17a655f77eae0b8ecfdede77199",
-})
-
-
-BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS = (
-    BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS - {BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT}
-)
-
-
-def template_update_idempotency_key(
+    "75fb12ba67215479cb8a706900b64f2b5318c1fc",
+    "9e297a267ea102606bc31cdea201d23c57e8c0a8",
+    "20bbb2863a341c8cf78095afef59fff6f3b9f6b7",
+    "876d8c1164c120be2a3c0fba8c6c67045ab32bc2",
+    "052716a23467266e4e081dc3482a72f58100dde3",
+    "ff348abf385b83321c51c683806499839613e701",
+    "73cb813f298f8d1a7a72ec80e6c1bf401ac341ff",
+    "7851d6633de8749b8567cd02bcc12e2fa36025fd",y(
     target_repository: str,
     source_commit: str,
     destination_base_sha: str,
