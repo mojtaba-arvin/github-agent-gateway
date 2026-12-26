@@ -1,3 +1,5 @@
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -6,11 +8,14 @@ from scripts.consume_openstrategist_execution import (
     ConsumerError,
     PR_MERGE_TIMEOUT_SECONDS,
     COLLECTOR_RUN_TIMEOUT_SECONDS,
+    DOWNSTREAM_TIMEOUT_MARGIN_SECONDS,
     OBSERVER_RUN_TIMEOUT_SECONDS,
     execution_record_timestamp,
     execution_records_match,
+    downstream_run_timeout_seconds,
     find_existing_execution_record,
     find_execution_record_commit_sha,
+    gh,
     select_existing_downstream_run,
     select_existing_workflow_run,
     validate_plan,
@@ -18,6 +23,46 @@ from scripts.consume_openstrategist_execution import (
 
 
 class ConsumerValidationTests(unittest.TestCase):
+    def test_gh_accepts_empty_success_only_when_explicitly_allowed(self):
+        completed = subprocess.CompletedProcess(["gh", "api"], 0, stdout="", stderr="")
+        with patch("scripts.consume_openstrategist_execution.subprocess.run", return_value=completed):
+            self.assertIsNone(
+                gh(
+                    ["repos/mojtaba-arvin/openstrategist/actions/workflows/example.yml/dispatches"],
+                    Path("."),
+                    {"ref": "main", "inputs": {}},
+                    allow_empty=True,
+                )
+            )
+
+    def test_gh_rejects_empty_response_without_explicit_opt_in(self):
+        completed = subprocess.CompletedProcess(["gh", "api"], 0, stdout="", stderr="")
+        with patch("scripts.consume_openstrategist_execution.subprocess.run", return_value=completed):
+            with self.assertRaisesRegex(ConsumerError, "github_api_empty_response"):
+                gh(["repos/mojtaba-arvin/openstrategist/actions/runs/1"], Path("."))
+
+    def test_gh_still_rejects_nonempty_malformed_json_when_empty_is_allowed(self):
+        completed = subprocess.CompletedProcess(["gh", "api"], 0, stdout="<html>not json</html>", stderr="")
+        with patch("scripts.consume_openstrategist_execution.subprocess.run", return_value=completed):
+            with self.assertRaisesRegex(ConsumerError, "github_api_invalid_json"):
+                gh(["repos/mojtaba-arvin/openstrategist/actions/workflows/example.yml/dispatches"],
+                   Path("."), {"ref": "main"}, allow_empty=True)
+
+    def test_gh_preserves_nonzero_api_failure(self):
+        completed = subprocess.CompletedProcess(["gh", "api"], 1, stdout="", stderr="permission denied")
+        with patch("scripts.consume_openstrategist_execution.subprocess.run", return_value=completed):
+            with self.assertRaisesRegex(ConsumerError, "github_api_failed"):
+                gh(["repos/mojtaba-arvin/openstrategist/actions/workflows/example.yml/dispatches"],
+                   Path("."), {"ref": "main"}, allow_empty=True)
+
+    def test_gh_parses_json_responses_normally(self):
+        completed = subprocess.CompletedProcess(["gh", "api"], 0, stdout='{"workflow_runs":[]}', stderr="")
+        with patch("scripts.consume_openstrategist_execution.subprocess.run", return_value=completed):
+            self.assertEqual(
+                gh(["repos/mojtaba-arvin/openstrategist/actions/runs"], Path(".")),
+                {"workflow_runs": []},
+            )
+
     def test_execution_record_timestamp_uses_downstream_dispatch_created_at(self):
         created_at = "2026-12-25T05:30:01Z"
         self.assertEqual(execution_record_timestamp({"created_at": created_at}, "fallback"), created_at)
@@ -38,6 +83,34 @@ class ConsumerValidationTests(unittest.TestCase):
     def test_collector_and_observer_wait_budgets_cover_their_workflow_timeouts(self):
         self.assertEqual(COLLECTOR_RUN_TIMEOUT_SECONDS, 21 * 60)
         self.assertEqual(OBSERVER_RUN_TIMEOUT_SECONDS, 21 * 60)
+
+    def test_downstream_wait_budget_tracks_target_process_job_timeout_with_margin(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            workflow = root / ".github/workflows/openstrategist-evidence-processing.yml"
+            workflow.parent.mkdir(parents=True)
+            workflow.write_text(
+                "jobs:\n"
+                "  process:\n"
+                "    runs-on: ubuntu-latest\n"
+                "    timeout-minutes: 60\n"
+                "  persist-ledger:\n"
+                "    timeout-minutes: 10\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                downstream_run_timeout_seconds(root),
+                60 * 60 + DOWNSTREAM_TIMEOUT_MARGIN_SECONDS,
+            )
+
+    def test_downstream_wait_budget_fails_closed_when_process_timeout_is_missing(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            workflow = root / ".github/workflows/openstrategist-evidence-processing.yml"
+            workflow.parent.mkdir(parents=True)
+            workflow.write_text("jobs:\n  process:\n    runs-on: ubuntu-latest\n", encoding="utf-8")
+            with self.assertRaisesRegex(ConsumerError, "downstream_workflow_timeout_missing"):
+                downstream_run_timeout_seconds(root)
 
     def plan(self, disposition="denied"):
         return {
