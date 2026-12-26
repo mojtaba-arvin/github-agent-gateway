@@ -144,7 +144,20 @@ BOOTSTRAP_TEMPLATE_UPDATE_THREE_VALUE_SOURCE_COMMITS = frozenset({
     "052716a23467266e4e081dc3482a72f58100dde3",
     "ff348abf385b83321c51c683806499839613e701",
     "73cb813f298f8d1a7a72ec80e6c1bf401ac341ff",
-    "7851d6633de8749b8567cd02bcc12e2fa36025fd",y(
+    "7851d6633de8749b8567cd02bcc12e2fa36025fd",
+    "8b6f06de5f2eff53c1d1ed139a394e072af20885",
+    "92b040156a49e87f9dce5b8cb03bfb64d4ae9659",
+    "6cfed00429b8ee662978b7f9fe3f1369268173db",
+    "dfafe3aabcf6e17a655f77eae0b8ecfdede77199",
+})
+
+
+BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS = (
+    BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS - {BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT}
+)
+
+
+def template_update_idempotency_key(
     target_repository: str,
     source_commit: str,
     destination_base_sha: str,
