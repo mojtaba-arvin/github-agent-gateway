@@ -80,12 +80,13 @@ class BootstrapConsumerRolloutReportTests(unittest.TestCase):
         fields = report.diagnostic_fields(
             "BOOTSTRAP_UNEXPECTED_EXCEPTION | category=INTERNAL_ERROR | "
             "reported_stage=template_update_preview | "
-            "summary=Bootstrap Preview failed unexpectedly (ValueError: GitHub request failed)"
+            "summary=Bootstrap Preview failed unexpectedly (ValueError: GitHub request failed)",
+            stage="preview",
         )
         self.assertEqual(fields["error_class"], "ValueError")
         self.assertEqual(fields["diagnostic_code"], "BOOTSTRAP_UNEXPECTED_EXCEPTION")
         self.assertEqual(fields["diagnostic_category"], "INTERNAL_ERROR")
-        self.assertEqual(fields["reported_stage"], "template_update_preview")
+        self.assertEqual(fields["diagnostic_stage"], "template_update_preview")
 
     def test_preview_record_counts_conflicts_without_exposing_paths(self):
         record = report.new_target_record("example/consumer", "schema_v2")
