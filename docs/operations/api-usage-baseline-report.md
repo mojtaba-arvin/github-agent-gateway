@@ -643,3 +643,15 @@ The API-usage artifact still showed 12 DELETE/4xx calls. Inspection found two re
 The same scan used 10 GraphQL batches for 48 Issues because each query was limited to five Issues and 50 comments per Issue. This PR changes the bounded read window to ten Issues by twenty comments. If an Issue has older comment history (`hasPreviousPage`), the existing complete REST pagination fallback remains authoritative; the 1 MiB GraphQL response safety limit remains unchanged.
 
 The global per-scan Apply limit remains five and per-target serialization is unchanged. These changes reduce unnecessary API traffic and bounded-read overhead; they do not establish 100 requests/minute. Queue age and sustainable throughput must be remeasured after merge.
+
+## 2026-12-27 bounded queue-throughput controls
+
+The queue now exposes explicit manual-dispatch overrides for controlled read-only capacity acceptance:
+
+- `queue_max_batch`: 1–100 independent target requests admitted per scan; default **5**.
+- `dispatch_max_workers`: 1–20 concurrent workflow-dispatch API calls; default **1**.
+- Both values are validated as bounded positive integers, propagated through every serialized queue continuation, and recorded in queue scan and dispatch summaries.
+- Independent targets may be dispatched concurrently, while the existing one-request-per-target reservation, durable lease, idempotency, and reconciliation rules remain in force.
+- A dispatch transport/HTTP failure is marked ambiguous and must be reconciled by request ID before retry; it is not silently replayed.
+
+Scheduled and issue-triggered production scans retain the conservative **batch=5 / dispatch_workers=1** defaults. Higher values are only for an explicitly dispatched, controlled read-only acceptance cohort. This does not enable the admission shadow policy, change production concurrency defaults, authorize target writes, or constitute capacity evidence by itself.
