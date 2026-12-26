@@ -58,6 +58,9 @@ jobs:
     permissions:
       contents: read
       issues: write
+    env:
+      BOOTSTRAP_REPORT_REQUEST_ID: ${{ inputs.gateway_request_id || format('scheduled-{0}-{1}', github.run_id, github.run_attempt) }}
+      BOOTSTRAP_REPORT_MODE: ${{ github.event_name == 'schedule' && 'preview' || inputs.mode || 'preview' }}
     steps:
       - name: Check out protected Gateway source
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -149,6 +152,8 @@ jobs:
           persist-credentials: false
 
       - name: Preview and Apply exact plans for enrolled and legacy App-installation consumers
+        id: rollout
+        continue-on-error: true
         env:
           GATEWAY_APP_ID: ${{ vars.GATEWAY_APP_ID }}
           GATEWAY_APP_PRIVATE_KEY: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
@@ -168,5 +173,45 @@ jobs:
           BOOTSTRAP_ROLLOUT_SCOPE_EXPANDED: ${{ inputs.scope_expanded || 'false' }}
           BOOTSTRAP_ROLLOUT_MODE: ${{ github.event_name == 'schedule' && 'preview' || inputs.mode || 'preview' }}
           BOOTSTRAP_ROLLOUT_APPLY_SCOPE_CONFIRMED: ${{ inputs.apply_scope_confirmed || 'false' }}
+          BOOTSTRAP_ROLLOUT_REPORT_DIR: artifacts/bootstrap-consumer-rollout-report
+          BOOTSTRAP_REPORT_REQUEST_ID: ${{ env.BOOTSTRAP_REPORT_REQUEST_ID }}
         run: python scripts/run_bootstrap_consumer_rollout.py
+
+      - name: Upload privacy-safe per-consumer rollout report
+        id: upload-report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bootstrap-consumer-rollout-report-${{ github.run_id }}-${{ github.run_attempt }}
+          path: artifacts/bootstrap-consumer-rollout-report/
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Download report for read-back verification
+        id: download-report
+        if: always() && steps.upload-report.outcome == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: bootstrap-consumer-rollout-report-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/bootstrap-consumer-rollout-report-readback
+
+      - name: Verify uploaded report digest and run binding
+        id: verify-report
+        if: always() && steps.download-report.outcome == 'success'
+        env:
+          BOOTSTRAP_REPORT_REQUEST_ID: ${{ env.BOOTSTRAP_REPORT_REQUEST_ID }}
+          BOOTSTRAP_REPORT_MODE: ${{ env.BOOTSTRAP_REPORT_MODE }}
+        run: |
+          python scripts/bootstrap_consumer_rollout_report.py \
+            --verify "$RUNNER_TEMP/bootstrap-consumer-rollout-report-readback" \
+            --request-id "$BOOTSTRAP_REPORT_REQUEST_ID" \
+            --run-id "$GITHUB_RUN_ID" \
+            --run-attempt "$GITHUB_RUN_ATTEMPT" \
+            --mode "$BOOTSTRAP_REPORT_MODE"
+
+      - name: Preserve rollout failure after evidence upload
+        if: always() && (steps.rollout.outcome == 'failure' || steps.upload-report.outcome != 'success' || steps.download-report.outcome != 'success' || steps.verify-report.outcome != 'success')
+        run: |
+          echo "Consumer rollout or its report evidence failed." >&2
+          exit 1
 

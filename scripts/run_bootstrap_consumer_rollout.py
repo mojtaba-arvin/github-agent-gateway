@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT))
 
+import bootstrap_consumer_rollout_report as rollout_report
 from discover_bootstrap_consumers import DEFAULT_UPDATE_POLICY, LEGACY_DEFAULT_UPDATE_POLICY, GitHub as InventoryGitHub, discover
 from classify_bootstrap_release_impact import classify_latest
 from reconcile_bootstrap_compatibility import GitHub as ReleaseGitHub, ReconcileError
@@ -84,7 +85,7 @@ def _rollout_exception_diagnostic(error: Exception, repository: str, stage: str)
     detail = re.sub(r"(?i)\bbearer\s+\S+", "Bearer [redacted]", detail)
     detail = re.sub(r"\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\b", "[redacted]", detail)
     detail = re.sub(r"(?i)\b(?:token|private[_ -]?key)\s*[=:]\s*\S+", "[redacted]", detail)
-    detail = " ".join(detail.split())[:160] or "UNSPECIFIED"
+    detail = " ".join(detail.split())[:220] or "UNSPECIFIED"
     return f"{stage}:{type(error).__name__}:{detail}"
 
 
@@ -148,13 +149,22 @@ def _rollout_result_diagnostic(result: dict[str, Any], repository: str, stage: s
     if isinstance(reported_stage, str) and re.fullmatch(r"[a-z0-9_]{2,80}", reported_stage):
         detail += f" | reported_stage={reported_stage}"
     summary_text = data.get("summary")
+    exception_class = None
     if isinstance(summary_text, str) and summary_text.strip():
+        exception_match = re.search(r"\b([A-Za-z][A-Za-z0-9_]{0,63}(?:Error|Exception))\s*:", summary_text)
+        if exception_match:
+            exception_class = exception_match.group(1)
         sanitized_summary = _rollout_exception_diagnostic(
             RuntimeError(summary_text), repository, stage
         ).split(":", 2)[-1]
         if sanitized_summary and sanitized_summary != "UNSPECIFIED":
-            detail += f" | summary={sanitized_summary[:64]}"
-    return _rollout_exception_diagnostic(RuntimeError(detail), repository, stage)
+            detail += f" | summary={sanitized_summary[:120]}"
+    diagnostic = _rollout_exception_diagnostic(RuntimeError(detail), repository, stage)
+    if exception_class:
+        diagnostic = diagnostic.replace(
+            f"{stage}:RuntimeError:", f"{stage}:{exception_class}:", 1
+        )
+    return diagnostic
 
 
 def _record_rollout_diagnostic(
@@ -717,7 +727,72 @@ def _verified_gateway_actor_context(
     return actor_id, actor_login
 
 
+def _write_rollout_report(
+    *,
+    records: list[dict[str, Any]],
+    counts: dict[str, int],
+    classification: str,
+    version: str,
+    source_commit: str,
+    rollout_mode: str,
+    inventory_complete: bool,
+    status: str,
+) -> str | None:
+    report_directory = os.environ.get("BOOTSTRAP_ROLLOUT_REPORT_DIR", "").strip()
+    if not report_directory:
+        return None
+    run_id = os.environ.get("GITHUB_RUN_ID", "1")
+    run_attempt = os.environ.get("GITHUB_RUN_ATTEMPT", "1")
+    if not re.fullmatch(r"[1-9][0-9]{0,19}", run_id):
+        run_id = "1"
+    if not re.fullmatch(r"[1-9][0-9]{0,4}", run_attempt):
+        run_attempt = "1"
+    request_id = (
+        os.environ.get("BOOTSTRAP_REPORT_REQUEST_ID", "").strip()
+        or os.environ.get("GATEWAY_REQUEST_ID", "").strip()
+        or f"scheduled-{run_id}-{run_attempt}"
+    )
+    scope_expanded = (
+        os.environ.get("GITHUB_EVENT_NAME") == "schedule"
+        or os.environ.get("BOOTSTRAP_ROLLOUT_SCOPE_EXPANDED", "false").strip().lower() == "true"
+    )
+    report = rollout_report.build_report(
+        request_id=request_id,
+        run_id=run_id,
+        run_attempt=run_attempt,
+        mode=rollout_mode,
+        scope_expanded=scope_expanded,
+        inventory_complete=inventory_complete,
+        classification=classification or "CLASSIFICATION_UNAVAILABLE",
+        version=version or "unknown",
+        source_commit=source_commit or "",
+        counts=counts,
+        records=records,
+        status=status,
+    )
+    digest = rollout_report.write_report(
+        report, Path(report_directory) / rollout_report.REPORT_FILENAME
+    )
+    print(json.dumps({
+        "rollout_report_written": True,
+        "report_sha256": digest,
+        "target_count": report["target_count"],
+        "writes_performed": report["writes_performed"],
+        "status": report["status"],
+    }, sort_keys=True))
+    return digest
+
+
 def run() -> int:
+    rollout_mode = "preview"
+    counts = _initial_rollout_counts(0, 0)
+    records: list[dict[str, Any]] = []
+    records_by_key: dict[tuple[str, str], dict[str, Any]] = {}
+    inventory_complete = False
+    classification_name = "CLASSIFICATION_UNAVAILABLE"
+    version = "unknown"
+    source_commit = ""
+    report_written = False
     try:
         rollout_mode = _rollout_execution_mode(os.environ)
         app_id = int(os.environ.get("GATEWAY_APP_ID", ""))
@@ -765,6 +840,9 @@ def run() -> int:
                 "target": None,
                 "baseline": None,
             }
+        classification_name = str(
+            classification.get("classification") or "CLASSIFICATION_UNAVAILABLE"
+        )
         target = classification.get("target")
         baseline = classification.get("baseline")
         version = target.get("version", "") if isinstance(target, dict) else (
@@ -799,16 +877,32 @@ def run() -> int:
         if inventory.get("inventory_complete") is not True:
             raise RolloutError("INSTALLATION_INVENTORY_INCOMPLETE")
 
+        inventory_complete = True
         consumers = inventory["enrolled"]
         legacy_candidates = inventory["legacy_migration_candidates"]
         counts = _initial_rollout_counts(len(consumers), len(legacy_candidates))
         diagnostics: dict[str, int] = {}
+        records = []
+        records_by_key = {}
+        for consumer in consumers:
+            repository = consumer["repository"]
+            record = rollout_report.new_target_record(repository, "schema_v2")
+            records.append(record)
+            records_by_key[("schema_v2", repository)] = record
+        for consumer in legacy_candidates:
+            repository = consumer["repository"]
+            record = rollout_report.new_target_record(repository, "legacy")
+            records.append(record)
+            records_by_key[("legacy", repository)] = record
 
         # Legacy migration is independent of release-impact classification.
         # The pinned initial-adoption adapter writes only a reviewed PR.
         for consumer in legacy_candidates:
             repository_id = consumer["repository_id"]
             repository = consumer["repository"]
+            record = records_by_key[("legacy", repository)]
+            stage = "preview"
+            preview_data: dict[str, Any] = {}
             try:
                 preview_request = _legacy_request(
                     repository, f"bootstrap-legacy-{repository_id}-preview", "preview"
@@ -832,12 +926,19 @@ def run() -> int:
                 preview_status = preview_data.get("adoption_status")
                 if preview.get("status") == "ok" and preview_status == "ALREADY_ADOPTED":
                     counts["legacy_no_change"] += 1
+                    rollout_report.update_target_record(
+                        record, status="no_change", stage="complete", preview_data=preview_data
+                    )
                     continue
                 if (preview.get("status") != "ok" or preview_status != "READY"
                         or preview_data.get("writes_performed") is not False):
                     counts["legacy_deferred"] += 1
-                    reason = preview_status if isinstance(preview_status, str) and preview_status.isupper() else "UNCLASSIFIED_PREVIEW"
-                    diagnostics[reason] = diagnostics.get(reason, 0) + 1
+                    diagnostic = _rollout_result_diagnostic(preview, repository, "preview")
+                    diagnostics[diagnostic] = diagnostics.get(diagnostic, 0) + 1
+                    rollout_report.update_target_record(
+                        record, status="deferred", stage="preview",
+                        diagnostic=diagnostic, preview_data=preview_data,
+                    )
                     continue
                 base_sha = preview_data.get("destination_base_sha")
                 plan_digest = preview_data.get("plan_digest")
@@ -848,12 +949,16 @@ def run() -> int:
                 if rollout_mode == "preview":
                     counts["legacy_preview_ready"] += 1
                     counts["preview_only"] += 1
+                    rollout_report.update_target_record(
+                        record, status="preview_ready", stage="preview", preview_data=preview_data
+                    )
                     continue
                 binding = {
                     "destination_base_sha": base_sha,
                     "plan_digest": plan_digest,
                     "idempotency_key": _legacy_idempotency_key(repository, base_sha, plan_digest),
                 }
+                stage = "apply_token"
                 apply_request = _legacy_request(
                     repository, f"bootstrap-legacy-{repository_id}-apply", "apply", binding
                 )
@@ -861,6 +966,7 @@ def run() -> int:
                     app_id, private_key, installation_id, repository_id,
                     _target_permissions(apply_request),
                 )
+                stage = "apply"
                 applied = _execute(
                     apply_request, target_token=write_token, child_token=child_token,
                     gateway_token=gateway_token, app_id=app_id,
@@ -870,10 +976,20 @@ def run() -> int:
                 )
                 disposition = _legacy_apply_result_disposition(applied)
                 if disposition in {"updated", "no_change"}:
+                    rollout_report.update_target_record(
+                        record, status=disposition, stage="apply",
+                        preview_data=preview_data, applied=applied,
+                    )
                     lifecycle_payload = _legacy_lifecycle_payload(applied)
                     if lifecycle_payload is None:
                         counts["legacy_deferred"] += 1
+                        rollout_report.update_target_record(
+                            record, status="deferred", stage="lifecycle",
+                            diagnostic="lifecycle:RuntimeError:LIFECYCLE_PAYLOAD_UNAVAILABLE",
+                            preview_data=preview_data, applied=applied,
+                        )
                         continue
+                    stage = "lifecycle"
                     lifecycle = _reconcile_applied_pull_request(
                         repository,
                         lifecycle_payload,
@@ -883,6 +999,11 @@ def run() -> int:
                     )
                     if lifecycle["outcome"] == "merged":
                         counts["legacy_merged"] += 1
+                        rollout_report.update_target_record(
+                            record, status="merged", stage="lifecycle",
+                            preview_data=preview_data, applied=applied, lifecycle=lifecycle,
+                        )
+                        stage = "branch_cleanup"
                         cleanup = _request_gateway_branch_cleanup(
                             consumer, lifecycle, target_token=write_token, gateway_token=gateway_token
                         )
@@ -890,18 +1011,55 @@ def run() -> int:
                             "gateway_request_created", "gateway_request_already_opened", "branch_already_absent"
                         }:
                             counts["legacy_branch_cleanup_requested"] += 1
+                            rollout_report.update_target_record(
+                                record, status="branch_cleanup_requested", stage="branch_cleanup",
+                                preview_data=preview_data, applied=applied, lifecycle=lifecycle,
+                            )
                         else:
                             counts["legacy_deferred"] += 1
+                            rollout_report.update_target_record(
+                                record, status="deferred", stage="branch_cleanup",
+                                diagnostic="branch_cleanup:RuntimeError:BRANCH_CLEANUP_REQUEST_FAILED",
+                                preview_data=preview_data, applied=applied, lifecycle=lifecycle,
+                            )
                     elif lifecycle["outcome"] == "auto_merge_enabled":
                         counts["legacy_auto_merge_enabled"] += 1
+                        rollout_report.update_target_record(
+                            record, status="auto_merge_enabled", stage="lifecycle",
+                            preview_data=preview_data, applied=applied, lifecycle=lifecycle,
+                        )
                     elif lifecycle["outcome"] == "pull_request_ready":
                         counts["legacy_pr_ready"] += 1
+                        rollout_report.update_target_record(
+                            record, status="pull_request_ready", stage="lifecycle",
+                            preview_data=preview_data, applied=applied, lifecycle=lifecycle,
+                        )
                     else:
                         counts["legacy_deferred"] += 1
+                        rollout_report.update_target_record(
+                            record, status="deferred", stage="lifecycle",
+                            diagnostic=f"lifecycle:RuntimeError:{str(lifecycle.get('outcome') or 'DEFERRED').upper()}",
+                            preview_data=preview_data, applied=applied, lifecycle=lifecycle,
+                        )
                 else:
                     counts[f"legacy_{disposition}"] += 1
-            except Exception:
+                    report_status = disposition if disposition in rollout_report.STATUSES else "failed"
+                    diagnostic = (
+                        _rollout_result_diagnostic(applied, repository, "apply_result")
+                        if disposition == "failed" else None
+                    )
+                    rollout_report.update_target_record(
+                        record, status=report_status, stage="apply", diagnostic=diagnostic,
+                        preview_data=preview_data, applied=applied,
+                    )
+            except Exception as error:
                 counts["legacy_failed"] += 1
+                diagnostic = _rollout_exception_diagnostic(error, repository, stage)
+                diagnostics[diagnostic] = diagnostics.get(diagnostic, 0) + 1
+                rollout_report.update_target_record(
+                    record, status="failed", stage=stage, diagnostic=diagnostic,
+                    preview_data=preview_data,
+                )
 
         # A missing or blocked release pin defers only schema-v2 Template Update.
         if template_update_allowed:
@@ -909,14 +1067,22 @@ def run() -> int:
             for consumer in consumers:
                 repository_id = consumer["repository_id"]
                 repository = consumer["repository"]
+                record = records_by_key[("schema_v2", repository)]
                 policy = consumer.get("update_policy") or DEFAULT_UPDATE_POLICY
                 if _is_self_adoption_target(repository):
                     counts["deferred"] += 1
                     counts["self_adoption_deferred"] += 1
                     diagnostics["SELF_ADOPTION_REQUIRES_GH021"] = diagnostics.get("SELF_ADOPTION_REQUIRES_GH021", 0) + 1
+                    rollout_report.update_target_record(
+                        record, status="deferred", stage="classification",
+                        diagnostic="classification:RuntimeError:SELF_ADOPTION_REQUIRES_GH021",
+                    )
                     continue
                 if policy.get("enabled") is not True:
                     counts["policy_opt_out"] += 1
+                    rollout_report.update_target_record(
+                        record, status="policy_opt_out", stage="policy"
+                    )
                     continue
                 required_channel = (
                     "registered_migration"
@@ -925,8 +1091,13 @@ def run() -> int:
                 )
                 if required_channel not in policy.get("update_channels", []):
                     counts["policy_restricted"] += 1
+                    rollout_report.update_target_record(
+                        record, status="policy_restricted", stage="policy",
+                        diagnostic=f"policy:RuntimeError:UPDATE_CHANNEL_NOT_ENABLED",
+                    )
                     continue
                 stage = "preview"
+                preview_data: dict[str, Any] = {}
                 try:
                     preview_request = _request(
                         repository, f"bootstrap-rollout-{version}-{repository_id}-preview",
@@ -951,19 +1122,37 @@ def run() -> int:
                         counts["deferred"] += 1
                         # Keep blocked plans actionable without exposing consumer identities,
                         # private paths, URLs, or credentials in the installation-wide summary.
-                        _record_rollout_diagnostic(diagnostics, preview, repository, "preview")
+                        diagnostic = _record_rollout_diagnostic(
+                            diagnostics, preview, repository, "preview"
+                        )
+                        rollout_report.update_target_record(
+                            record, status="deferred", stage="preview",
+                            diagnostic=diagnostic, preview_data=preview_data,
+                        )
                         continue
                     if preview_data.get("no_writes") is not True or preview_data.get("writes_performed") is not False:
                         raise RolloutError("PREVIEW_READ_ONLY_CONTRACT_VIOLATION")
+                    base_sha = preview_data.get("destination_base_sha")
+                    plan_digest = preview_data.get("plan_digest")
+                    if not isinstance(base_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", base_sha):
+                        raise RolloutError("PREVIEW_PLAN_BASE_SHA_INVALID")
+                    if not isinstance(plan_digest, str) or not re.fullmatch(r"[0-9a-f]{64}", plan_digest):
+                        raise RolloutError("PREVIEW_PLAN_DIGEST_INVALID")
                     counts["preview_ready"] += 1
                     changed_paths = preview_data.get("changed_paths")
                     if not isinstance(changed_paths, list):
                         raise RolloutError("PREVIEW_CHANGED_PATHS_INVALID")
                     if not changed_paths:
                         counts["no_change"] += 1
+                        rollout_report.update_target_record(
+                            record, status="no_change", stage="complete", preview_data=preview_data
+                        )
                         continue
                     if rollout_mode == "preview":
                         counts["preview_only"] += 1
+                        rollout_report.update_target_record(
+                            record, status="preview_ready", stage="preview", preview_data=preview_data
+                        )
                         continue
                     binding = {
                         "destination_base_sha": preview_data.get("destination_base_sha"),
@@ -989,6 +1178,10 @@ def run() -> int:
                     )
                     disposition = _apply_result_disposition(applied)
                     if disposition in {"updated", "no_change"}:
+                        rollout_report.update_target_record(
+                            record, status=disposition, stage="apply",
+                            preview_data=preview_data, applied=applied,
+                        )
                         stage = "lifecycle"
                         lifecycle = _reconcile_applied_pull_request(
                             repository, applied, target_token=write_token, source_commit=source_commit,
@@ -996,37 +1189,102 @@ def run() -> int:
                         )
                         if lifecycle["outcome"] == "merged":
                             counts["merged"] += 1
+                            rollout_report.update_target_record(
+                                record, status="merged", stage="lifecycle",
+                                preview_data=preview_data, applied=applied, lifecycle=lifecycle,
+                            )
                             stage = "branch_cleanup"
                             cleanup = _request_gateway_branch_cleanup(
                                 consumer, lifecycle, target_token=write_token, gateway_token=gateway_token
                             )
                             if cleanup in {"gateway_request_created", "gateway_request_already_opened", "branch_already_absent"}:
                                 counts["branch_cleanup_requested"] += 1
+                                rollout_report.update_target_record(
+                                    record, status="branch_cleanup_requested", stage="branch_cleanup",
+                                    preview_data=preview_data, applied=applied, lifecycle=lifecycle,
+                                )
                             else:
                                 counts["deferred"] += 1
+                                rollout_report.update_target_record(
+                                    record, status="deferred", stage="branch_cleanup",
+                                    diagnostic="branch_cleanup:RuntimeError:BRANCH_CLEANUP_REQUEST_FAILED",
+                                    preview_data=preview_data, applied=applied, lifecycle=lifecycle,
+                                )
                         elif lifecycle["outcome"] == "auto_merge_enabled":
                             counts["auto_merge_enabled"] += 1
+                            rollout_report.update_target_record(
+                                record, status="auto_merge_enabled", stage="lifecycle",
+                                preview_data=preview_data, applied=applied, lifecycle=lifecycle,
+                            )
                         elif lifecycle["outcome"] == "pull_request_ready":
                             counts["updated"] += 1
+                            rollout_report.update_target_record(
+                                record, status="pull_request_ready", stage="lifecycle",
+                                preview_data=preview_data, applied=applied, lifecycle=lifecycle,
+                            )
                         elif lifecycle["outcome"] in {"deferred", "closed_unmerged"}:
                             counts["deferred"] += 1
+                            rollout_report.update_target_record(
+                                record, status="deferred", stage="lifecycle",
+                                diagnostic=f"lifecycle:RuntimeError:{str(lifecycle.get('outcome') or 'DEFERRED').upper()}",
+                                preview_data=preview_data, applied=applied, lifecycle=lifecycle,
+                            )
                         else:
                             counts[disposition] += 1
+                            rollout_report.update_target_record(
+                                record, status="failed", stage="lifecycle",
+                                diagnostic="lifecycle:RuntimeError:LIFECYCLE_OUTCOME_UNRECOGNIZED",
+                                preview_data=preview_data, applied=applied, lifecycle=lifecycle,
+                            )
                     else:
                         counts[disposition] += 1
-                        if disposition == "failed":
+                        diagnostic = (
                             _record_rollout_diagnostic(diagnostics, applied, repository, "apply_result")
+                            if disposition == "failed" else None
+                        )
+                        report_status = disposition if disposition in rollout_report.STATUSES else "deferred"
+                        rollout_report.update_target_record(
+                            record, status=report_status, stage="apply", diagnostic=diagnostic,
+                            preview_data=preview_data, applied=applied,
+                        )
                 except Exception as error:
                     counts["failed"] += 1
                     diagnostic = _rollout_exception_diagnostic(error, repository, stage)
                     diagnostics[diagnostic] = diagnostics.get(diagnostic, 0) + 1
+                    rollout_report.update_target_record(
+                        record, status="failed", stage=stage, diagnostic=diagnostic,
+                        preview_data=preview_data,
+                    )
         else:
             if classification.get("consumer_update_required") is True or classification.get("blocked") is True:
                 counts["deferred"] += len(consumers)
+                for consumer in consumers:
+                    record = records_by_key[("schema_v2", consumer["repository"])]
+                    rollout_report.update_target_record(
+                        record, status="deferred", stage="classification",
+                        diagnostic="classification:RuntimeError:TEMPLATE_UPDATE_SOURCE_NOT_READY",
+                    )
             else:
                 counts["no_change"] += len(consumers)
+                for consumer in consumers:
+                    record = records_by_key[("schema_v2", consumer["repository"])]
+                    rollout_report.update_target_record(
+                        record, status="no_change", stage="complete"
+                    )
 
         _write_summary(counts, str(classification.get("classification")), str(version))
+        report_status = "failed" if counts["failed"] or counts["legacy_failed"] else "completed"
+        _write_rollout_report(
+            records=records,
+            counts=counts,
+            classification=classification_name,
+            version=str(version),
+            source_commit=source_commit,
+            rollout_mode=rollout_mode,
+            inventory_complete=inventory_complete,
+            status=report_status,
+        )
+        report_written = True
         print(json.dumps({
             "mode": rollout_mode,
             "scope_expanded": True,
@@ -1039,6 +1297,23 @@ def run() -> int:
         return 1 if counts["failed"] or counts["legacy_failed"] else 0
     except (RolloutError, ReconcileError, OSError, ValueError, TypeError) as error:
         print(f"Bootstrap consumer rollout failed closed: {error}", file=sys.stderr)
+        if not report_written:
+            try:
+                _write_rollout_report(
+                    records=records,
+                    counts=counts,
+                    classification=classification_name,
+                    version=str(version),
+                    source_commit=source_commit,
+                    rollout_mode=rollout_mode,
+                    inventory_complete=inventory_complete,
+                    status="failed",
+                )
+            except Exception as report_error:
+                print(
+                    f"Bootstrap consumer rollout report failed closed: {report_error}",
+                    file=sys.stderr,
+                )
         return 1
 
 
