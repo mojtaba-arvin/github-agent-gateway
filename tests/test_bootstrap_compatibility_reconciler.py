@@ -36,28 +36,33 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
         class FakeGitHub:
             def __init__(self):
                 self.calls = []
+                self.dependency_merged = False
 
             def api(self, method, path):
                 self.calls.append((method, path))
-                return [
-                    {
-                        "html_url": "https://github.com/mojtaba-arvin/github-agent-gateway/pull/17418",
-                        "body": f"## Summary\\n\\n{marker}",
-                    },
-                    {
-                        "html_url": "https://github.com/mojtaba-arvin/github-agent-gateway/pull/99999",
-                        "body": "different release descriptor",
-                    },
-                ]
+                if path.endswith("/pulls?state=open&base=main&per_page=100"):
+                    return [{
+                        "html_url": "https://github.com/mojtaba-arvin/github-agent-gateway/pull/17428",
+                        "body": f"{marker}\\n\\nDepends on #17406",
+                    }]
+                if path.endswith("/pulls/17406"):
+                    return {"merged_at": "2026-12-26T15:00:00Z" if self.dependency_merged else None}
+                raise AssertionError(f"unexpected API call: {method} {path}")
 
         gh = FakeGitHub()
-        self.assertEqual(
-            reconciler.find_open_compatibility_pr(gh, release),
-            "https://github.com/mojtaba-arvin/github-agent-gateway/pull/17418",
-        )
+        self.assertEqual(reconciler.find_open_compatibility_pr(gh, release), "")
         self.assertEqual(
             gh.calls,
-            [("GET", "/repos/mojtaba-arvin/github-agent-gateway/pulls?state=open&base=main&per_page=100")],
+            [
+                ("GET", "/repos/mojtaba-arvin/github-agent-gateway/pulls?state=open&base=main&per_page=100"),
+                ("GET", "/repos/mojtaba-arvin/github-agent-gateway/pulls/17406"),
+            ],
+        )
+
+        gh.dependency_merged = True
+        self.assertEqual(
+            reconciler.find_open_compatibility_pr(gh, release),
+            "https://github.com/mojtaba-arvin/github-agent-gateway/pull/17428",
         )
 
         release["descriptor_sha256"] = "0" * 64
