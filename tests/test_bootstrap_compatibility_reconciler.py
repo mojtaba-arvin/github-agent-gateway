@@ -254,8 +254,8 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
         old_primary = "41b015994c617fd1921d79c96daf1fc04fef08c6"
         files["docs/reference/gateway/bootstrap-branch-enforcement.md"] = (
             files["docs/reference/gateway/bootstrap-branch-enforcement.md"]
-            .replace("v1.0.13", "v0.2.23")
-            .replace("876d8c1164c120be2a3c0fba8c6c67045ab32bc2", old_primary)
+            .replace("v1.0.14", "v0.2.23")
+            .replace("20bbb2863a341c8cf78095afef59fff6f3b9f6b7", old_primary)
         )
         contract_test, assertion_count = re.subn(
             r'(assertEqual\(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, ")[0-9a-f]{40}("\))',
