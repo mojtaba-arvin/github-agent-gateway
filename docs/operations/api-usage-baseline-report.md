@@ -588,7 +588,7 @@ Five read-only Gateway requests used the merged `rest.rate_limit.get` operation 
 | 1 | 00:16:03 | #16713 | #51869493790 | 17880153786 | 12,300 / 11,848 / 452 | 30 / 30 | 12,300 / 12,101 |
 | 2 | 00:20:14 | #16718 | #51869949881 | 17880459701 | 12,300 / 11,761 / 539 | 30 / 30 | 12,300 / 12,096 |
 | 3 | 00:21:03 | #16719 | #51870044043 | 17881288154 | 12,300 / 11,737 / 563 | 30 / 30 | 12,300 / 12,096 |
-| 4 | 00:21:33 | #16720 | #51870097375 | 12,300 / 11,728 / 572 | 30 / 30 | 12,300 / 12,096 |
+| 4 | 00:21:33 | #16720 | #51870097375 | 17881905422 | 12,300 / 11,728 / 572 | 30 / 30 | 12,300 / 12,096 |
 | 5 | 00:21:57 | #16721 | #51870148442 | 17880764835 | 12,300 / 11,715 / 585 | 30 / 30 | 12,300 / 12,096 |
 
 The fifth row's API-usage artifact is **17880764835**. The Core reset was `2026-12-26T00:59:33Z` for all five samples; GraphQL reset was `2026-12-26T01:09:07Z`. Search reset timestamps advanced with the minute window; all five snapshots reported the full 30/30 Search budget. Across the series, Core remaining ranged from 11,715 to 11,848, and GraphQL remaining ranged from 12,096 to 12,101.
