@@ -64,9 +64,15 @@ def sanitize_diagnostic(value: Any) -> str:
 
 def diagnostic_fields(diagnostic: str, stage: str) -> dict[str, Any]:
     """Normalize an already-redacted diagnostic into useful, bounded fields."""
-    safe = sanitize_diagnostic(diagnostic)
+    raw = " ".join(str(diagnostic).split())
+    raw_exception = re.search(r"\\b([A-Za-z][A-Za-z0-9_]{0,63})\\s*:", raw)
+    safe = sanitize_diagnostic(raw)
     parts = safe.split(":", 2)
-    error_class = parts[1] if len(parts) == 3 and re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,63}", parts[1]) else None
+    error_class = (
+        parts[1]
+        if len(parts) == 3 and re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,63}", parts[1])
+        else raw_exception.group(1) if raw_exception else None
+    )
     detail = parts[2] if len(parts) == 3 else safe
     code_match = re.match(r"([A-Z][A-Z0-9_]{1,79})", detail)
     diagnostic_code = code_match.group(1) if code_match else "UNCLASSIFIED"
@@ -306,6 +312,12 @@ def validate_report(
         category = record.get("diagnostic_category")
         if category is not None and (not isinstance(category, str) or not CODE.fullmatch(category)):
             raise ReportError("ROLLOUT_REPORT_DIAGNOSTIC_CATEGORY_INVALID")
+        error_class = record.get("error_class")
+        if error_class is not None and (
+            not isinstance(error_class, str)
+            or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,63}", error_class)
+        ):
+            raise ReportError("ROLLOUT_REPORT_ERROR_CLASS_INVALID")
         summary = record.get("diagnostic_summary")
         if summary is not None and (not isinstance(summary, str) or len(summary) > 220):
             raise ReportError("ROLLOUT_REPORT_DIAGNOSTIC_SUMMARY_INVALID")
@@ -327,6 +339,14 @@ def validate_report(
         digest = record.get("plan_digest")
         if digest is not None and (not isinstance(digest, str) or not SHA64.fullmatch(digest)):
             raise ReportError("ROLLOUT_REPORT_PLAN_DIGEST_INVALID")
+        if record.get("status") == "preview_ready" and (base_sha is None or digest is None):
+            raise ReportError("ROLLOUT_PREVIEW_PLAN_BINDING_MISSING")
+        idempotency_key = record.get("idempotency_key")
+        if idempotency_key is not None and (
+            not isinstance(idempotency_key, str)
+            or not re.fullmatch(r"[a-z0-9:-]{20,160}", idempotency_key)
+        ):
+            raise ReportError("ROLLOUT_REPORT_IDEMPOTENCY_KEY_INVALID")
         for field in ("head_sha", "merge_commit_sha"):
             value = record.get(field)
             if value is not None and (not isinstance(value, str) or not SHA40.fullmatch(value)):
@@ -335,6 +355,22 @@ def validate_report(
             value = record.get(field)
             if value is not None and (type(value) is not int or value <= 0):
                 raise ReportError("ROLLOUT_REPORT_NUMBER_INVALID")
+        if "tracking_issue_closed" in record and type(record["tracking_issue_closed"]) is not bool:
+            raise ReportError("ROLLOUT_REPORT_TRACKING_ISSUE_STATE_INVALID")
+        lifecycle_outcome = record.get("lifecycle_outcome")
+        if lifecycle_outcome is not None and (
+            not isinstance(lifecycle_outcome, str)
+            or not re.fullmatch(r"[a-z_]{2,64}", lifecycle_outcome)
+        ):
+            raise ReportError("ROLLOUT_REPORT_LIFECYCLE_OUTCOME_INVALID")
+        if report["mode"] == "preview" and any(
+            field in record
+            for field in (
+                "pull_request_number", "tracking_issue_number", "head_sha",
+                "merge_commit_sha", "tracking_issue_closed", "lifecycle_outcome",
+            )
+        ):
+            raise ReportError("ROLLOUT_PREVIEW_PR_IDENTIFIER_FORBIDDEN")
     if report.get("writes_performed") is not any(record.get("writes_performed") is True for record in records):
         raise ReportError("ROLLOUT_REPORT_WRITE_SUMMARY_MISMATCH")
     if report["mode"] == "preview" and report["writes_performed"] is True:
@@ -420,8 +456,8 @@ def write_fixture(path: Path, *, request_id: str, run_id: str, run_attempt: str)
         scope_expanded=True,
         inventory_complete=True,
         classification="CONSUMER_PROTOCOL_SCHEMA_MIGRATION",
-        version="1.1.1",
-        source_commit="c1ea065304317d91d117c3d1da6080a5161f1417",
+        version="1.1.3",
+        source_commit="944e2a687ca46dd47eab3f801056e1f9c04024bc",
         counts={"eligible": 2, "legacy": 0, "preview_ready": 1, "deferred": 1},
         records=[ready, deferred],
     )
