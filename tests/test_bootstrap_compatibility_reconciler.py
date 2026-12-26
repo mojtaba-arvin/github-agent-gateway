@@ -15,6 +15,12 @@ import reconcile_bootstrap_compatibility as reconciler
 
 
 class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
+    def test_generated_compatibility_pr_body_carries_exact_release_marker(self):
+        source = (ROOT / "scripts/reconcile_bootstrap_compatibility.py").read_text(encoding="utf-8")
+        self.assertIn("release_marker = (", source)
+        self.assertIn('f"{MARKER_PREFIX}tag={release[\'tag\']}"', source)
+        self.assertIn('"body": f"{release_marker}', source)
+
     def test_open_compatibility_pr_is_reused_only_for_exact_release_descriptor(self):
         release = {
             "tag": "v1.1.1",
