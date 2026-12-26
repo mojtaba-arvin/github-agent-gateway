@@ -42,7 +42,13 @@ def execution_record_timestamp(target_run: dict[str, Any] | None, fallback: str)
     need(parsed.tzinfo is not None, "downstream_created_at_invalid")
     return value
 
-def gh(args: list[str], cwd: Path | None = None, payload: dict[str, Any] | None = None) -> Any:
+def gh(
+    args: list[str],
+    cwd: Path | None = None,
+    payload: dict[str, Any] | None = None,
+    *,
+    allow_empty: bool = False,
+) -> Any:
     command = ["gh", "api", *args]
     stdin = None
     if payload is not None:
@@ -52,8 +58,13 @@ def gh(args: list[str], cwd: Path | None = None, payload: dict[str, Any] | None 
                             env=os.environ.copy(), check=False)
     if result.returncode:
         raise ConsumerError("github_api_failed:" + " ".join(args[:2]))
+    output = result.stdout.strip()
+    if not output:
+        if allow_empty:
+            return None
+        raise ConsumerError("github_api_empty_response")
     try:
-        return json.loads(result.stdout)
+        return json.loads(output)
     except json.JSONDecodeError:
         raise ConsumerError("github_api_invalid_json") from None
 
@@ -285,7 +296,7 @@ def main() -> int:
                     inputs = dict(params["inputs"])
                     inputs[params["request_id_input"]] = payload["request_id"]
                     gh([f"repos/{TARGET}/actions/workflows/{workflow_id}/dispatches"], target_dir,
-                       {"ref":params["ref"],"inputs":inputs})
+                       {"ref":params["ref"],"inputs":inputs}, allow_empty=True)
                 target_run = wait_run(params["workflow"], payload["request_id"], plan["base_sha"], target_dir)
             record_disposition = "executed" if target_run.get("conclusion") == "success" else "failed"
             result.update({
