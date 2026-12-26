@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT))
 
+import bootstrap_consumer_rollout_report as rollout_report
 from discover_bootstrap_consumers import DEFAULT_UPDATE_POLICY, LEGACY_DEFAULT_UPDATE_POLICY, GitHub as InventoryGitHub, discover
 from classify_bootstrap_release_impact import classify_latest
 from reconcile_bootstrap_compatibility import GitHub as ReleaseGitHub, ReconcileError
@@ -84,7 +85,7 @@ def _rollout_exception_diagnostic(error: Exception, repository: str, stage: str)
     detail = re.sub(r"(?i)\bbearer\s+\S+", "Bearer [redacted]", detail)
     detail = re.sub(r"\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\b", "[redacted]", detail)
     detail = re.sub(r"(?i)\b(?:token|private[_ -]?key)\s*[=:]\s*\S+", "[redacted]", detail)
-    detail = " ".join(detail.split())[:160] or "UNSPECIFIED"
+    detail = " ".join(detail.split())[:220] or "UNSPECIFIED"
     return f"{stage}:{type(error).__name__}:{detail}"
 
 
@@ -148,13 +149,22 @@ def _rollout_result_diagnostic(result: dict[str, Any], repository: str, stage: s
     if isinstance(reported_stage, str) and re.fullmatch(r"[a-z0-9_]{2,80}", reported_stage):
         detail += f" | reported_stage={reported_stage}"
     summary_text = data.get("summary")
+    exception_class = None
     if isinstance(summary_text, str) and summary_text.strip():
+        exception_match = re.search(r"\\b([A-Za-z][A-Za-z0-9_]{0,63})\\s*:", summary_text)
+        if exception_match:
+            exception_class = exception_match.group(1)
         sanitized_summary = _rollout_exception_diagnostic(
             RuntimeError(summary_text), repository, stage
         ).split(":", 2)[-1]
         if sanitized_summary and sanitized_summary != "UNSPECIFIED":
-            detail += f" | summary={sanitized_summary[:64]}"
-    return _rollout_exception_diagnostic(RuntimeError(detail), repository, stage)
+            detail += f" | summary={sanitized_summary[:120]}"
+    diagnostic = _rollout_exception_diagnostic(RuntimeError(detail), repository, stage)
+    if exception_class:
+        diagnostic = diagnostic.replace(
+            f"{stage}:RuntimeError:", f"{stage}:{exception_class}:", 1
+        )
+    return diagnostic
 
 
 def _record_rollout_diagnostic(
@@ -712,6 +722,62 @@ def _verified_gateway_actor_context(
     if bootstrap_adoption._actor_commit_identity() is None:
         raise RolloutError("GATEWAY_ACTOR_IDENTITY_NOT_TRUSTED")
     return actor_id, actor_login
+
+
+def _write_rollout_report(
+    *,
+    records: list[dict[str, Any]],
+    counts: dict[str, int],
+    classification: str,
+    version: str,
+    source_commit: str,
+    rollout_mode: str,
+    inventory_complete: bool,
+    status: str,
+) -> str | None:
+    report_directory = os.environ.get("BOOTSTRAP_ROLLOUT_REPORT_DIR", "").strip()
+    if not report_directory:
+        return None
+    run_id = os.environ.get("GITHUB_RUN_ID", "1")
+    run_attempt = os.environ.get("GITHUB_RUN_ATTEMPT", "1")
+    if not re.fullmatch(r"[1-9][0-9]{0,19}", run_id):
+        run_id = "1"
+    if not re.fullmatch(r"[1-9][0-9]{0,4}", run_attempt):
+        run_attempt = "1"
+    request_id = (
+        os.environ.get("BOOTSTRAP_REPORT_REQUEST_ID", "").strip()
+        or os.environ.get("GATEWAY_REQUEST_ID", "").strip()
+        or f"scheduled-{run_id}-{run_attempt}"
+    )
+    scope_expanded = (
+        os.environ.get("GITHUB_EVENT_NAME") == "schedule"
+        or os.environ.get("BOOTSTRAP_ROLLOUT_SCOPE_EXPANDED", "false").strip().lower() == "true"
+    )
+    report = rollout_report.build_report(
+        request_id=request_id,
+        run_id=run_id,
+        run_attempt=run_attempt,
+        mode=rollout_mode,
+        scope_expanded=scope_expanded,
+        inventory_complete=inventory_complete,
+        classification=classification or "CLASSIFICATION_UNAVAILABLE",
+        version=version or "unknown",
+        source_commit=source_commit or "",
+        counts=counts,
+        records=records,
+        status=status,
+    )
+    digest = rollout_report.write_report(
+        report, Path(report_directory) / rollout_report.REPORT_FILENAME
+    )
+    print(json.dumps({
+        "rollout_report_written": True,
+        "report_sha256": digest,
+        "target_count": report["target_count"],
+        "writes_performed": report["writes_performed"],
+        "status": report["status"],
+    }, sort_keys=True))
+    return digest
 
 
 def run() -> int:
