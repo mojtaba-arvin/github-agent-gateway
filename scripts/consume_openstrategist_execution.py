@@ -19,6 +19,7 @@ OBSERVER_ID = "execution-outcome-observation.yml"
 MAX_ARTIFACT_BYTES = 2_000_000
 PR_MERGE_TIMEOUT_SECONDS = 2_700
 COLLECTOR_RUN_TIMEOUT_SECONDS = 1_260
+DOWNSTREAM_TIMEOUT_MARGIN_SECONDS = 60
 OBSERVER_RUN_TIMEOUT_SECONDS = 1_260
 
 class ConsumerError(RuntimeError):
@@ -131,9 +132,33 @@ def validate_plan(plan: dict[str, Any], request: dict[str, Any] | None,
          "invalid_downstream_request_id")
     return "authorized"
 
+def downstream_run_timeout_seconds(cwd: Path) -> int:
+    """Derive the wait budget from the target processing job's declared timeout."""
+    workflow_path = cwd / DOWNSTREAM
+    need(workflow_path.is_file(), "downstream_workflow_definition_missing")
+    content = workflow_path.read_text(encoding="utf-8")
+    process_job = re.search(
+        r"(?ms)^  process:\s*\n(.*?)(?=^  [A-Za-z0-9_-]+:\s*$|\Z)",
+        content,
+    )
+    need(process_job is not None, "downstream_process_job_missing")
+    timeout_match = re.search(
+        r"(?m)^\s+timeout-minutes:\s*([1-9][0-9]*)\s*$",
+        process_job.group(1),
+    )
+    need(timeout_match is not None, "downstream_workflow_timeout_missing")
+    minutes = int(timeout_match.group(1))
+    need(1 <= minutes <= 360, "downstream_workflow_timeout_invalid")
+    return minutes * 60 + DOWNSTREAM_TIMEOUT_MARGIN_SECONDS
+
+
 def wait_run(workflow: str, request_id: str, sha: str, cwd: Path, timeout: int | None = None) -> dict[str, Any]:
     if timeout is None:
-        timeout = COLLECTOR_RUN_TIMEOUT_SECONDS if workflow == COLLECTOR else 600
+        timeout = (
+            COLLECTOR_RUN_TIMEOUT_SECONDS
+            if workflow == COLLECTOR
+            else downstream_run_timeout_seconds(cwd)
+        )
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         workflow_id = {DOWNSTREAM: DOWNSTREAM_ID, COLLECTOR: COLLECTOR_ID}.get(workflow)

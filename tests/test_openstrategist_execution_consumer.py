@@ -1,4 +1,5 @@
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -7,9 +8,11 @@ from scripts.consume_openstrategist_execution import (
     ConsumerError,
     PR_MERGE_TIMEOUT_SECONDS,
     COLLECTOR_RUN_TIMEOUT_SECONDS,
+    DOWNSTREAM_TIMEOUT_MARGIN_SECONDS,
     OBSERVER_RUN_TIMEOUT_SECONDS,
     execution_record_timestamp,
     execution_records_match,
+    downstream_run_timeout_seconds,
     find_existing_execution_record,
     find_execution_record_commit_sha,
     gh,
@@ -80,6 +83,34 @@ class ConsumerValidationTests(unittest.TestCase):
     def test_collector_and_observer_wait_budgets_cover_their_workflow_timeouts(self):
         self.assertEqual(COLLECTOR_RUN_TIMEOUT_SECONDS, 21 * 60)
         self.assertEqual(OBSERVER_RUN_TIMEOUT_SECONDS, 21 * 60)
+
+    def test_downstream_wait_budget_tracks_target_process_job_timeout_with_margin(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            workflow = root / ".github/workflows/openstrategist-evidence-processing.yml"
+            workflow.parent.mkdir(parents=True)
+            workflow.write_text(
+                "jobs:\n"
+                "  process:\n"
+                "    runs-on: ubuntu-latest\n"
+                "    timeout-minutes: 60\n"
+                "  persist-ledger:\n"
+                "    timeout-minutes: 10\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                downstream_run_timeout_seconds(root),
+                60 * 60 + DOWNSTREAM_TIMEOUT_MARGIN_SECONDS,
+            )
+
+    def test_downstream_wait_budget_fails_closed_when_process_timeout_is_missing(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            workflow = root / ".github/workflows/openstrategist-evidence-processing.yml"
+            workflow.parent.mkdir(parents=True)
+            workflow.write_text("jobs:\n  process:\n    runs-on: ubuntu-latest\n", encoding="utf-8")
+            with self.assertRaisesRegex(ConsumerError, "downstream_workflow_timeout_missing"):
+                downstream_run_timeout_seconds(root)
 
     def plan(self, disposition="denied"):
         return {
