@@ -1585,7 +1585,7 @@ def find_open_compatibility_pr(gh: GitHub, release: dict[str, Any]) -> str | Non
         body = pull.get("body") or ""
         if marker not in body:
             continue
-        dependencies = re.findall(r"(?m)^\\s*Depends on #(\\d+)\\s*$", body)
+        dependencies = re.findall(r"(?m)^\s*Depends on #(\d+)\s*$", body)
         for dependency_number in dependencies:
             dependency = gh.api("GET", f"/repos/{GATEWAY_REPOSITORY}/pulls/{dependency_number}")
             if not dependency.get("merged_at"):
