@@ -209,16 +209,16 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
 
     def test_generated_compatibility_pr_uses_canonical_branch_and_lowercase_subject(self):
         source = (ROOT / "scripts/reconcile_bootstrap_compatibility.py").read_text(encoding="utf-8")
-        self.assertIn('branch = f"feat/issue-{issue_number}"', source)
+        self.assertIn('branch = f"fix/issue-{issue_number}"', source)
         self.assertNotIn("issue-{issue_number}-bootstrap-", source)
-        self.assertIn('fix(bootstrap): reconcile template update source', source)
+        self.assertIn('fix(bootstrap): reconcile Bootstrap source pins', source)
         self.assertIn("Do not bump Gateway VERSION or its product release", source)
 
     def test_generated_compatibility_pr_uses_canonical_branch_and_lowercase_subject(self):
         source = (ROOT / "scripts/reconcile_bootstrap_compatibility.py").read_text(encoding="utf-8")
-        self.assertIn('branch = f"feat/issue-{issue_number}"', source)
+        self.assertIn('branch = f"fix/issue-{issue_number}"', source)
         self.assertNotIn("issue-{issue_number}-bootstrap-", source)
-        self.assertIn('fix(bootstrap): reconcile template update source v', source)
+        self.assertIn('fix(bootstrap): reconcile Bootstrap source pins v', source)
         self.assertIn("Do not bump Gateway VERSION or its product release", source)
 
     def test_new_descriptor_updates_only_template_update_contract_and_preserves_history(self):
@@ -488,7 +488,7 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
                 "73cb813f298f8d1a7a72ec80e6c1bf401ac341ff",
             ],
         )
-        self.assertIn("schema_text.count(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT), 11)", updated)
+        self.assertIn("schema_text.count(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT), 15)", updated)
 
 
 if __name__ == "__main__":
