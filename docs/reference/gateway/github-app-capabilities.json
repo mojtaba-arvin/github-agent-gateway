@@ -2300,7 +2300,7 @@
           "values": {
             "contract_version": 1,
             "operation": "preview",
-            "source_commit": "1b409e11345615b2a363d42bc8df2fd6697b01ea",
+            "source_commit": "876d8c1164c120be2a3c0fba8c6c67045ab32bc2",
             "profile": "standard-agent"
           },
           "permissions": {
@@ -2322,14 +2322,14 @@
           "values": {
             "contract_version": 1,
             "operation": "apply",
-            "source_commit": "1b409e11345615b2a363d42bc8df2fd6697b01ea",
+            "source_commit": "876d8c1164c120be2a3c0fba8c6c67045ab32bc2",
             "profile": "standard-agent"
           },
           "constraints": {
             "destination_base_sha": "full lowercase 40-character SHA from the READY Preview",
             "plan_digest": "full lowercase SHA-256 digest from the READY Preview",
             "idempotency_key": "unique 8-128 character key",
-            "source_commit": "New Apply uses the immutable Bootstrap v0.2.18 release commit 1b409e11345615b2a363d42bc8df2fd6697b01ea. Previous v0.2.17 release 55603992cf3fcc220fe5971596797dc6523fb47f, v0.2.16 release 9c9ee1d4e5d7c2e9502c37b5c2a2d93808f3cc4e, and legacy v0.1.0-dev.19 5a970416f0ad503f5f91aca231ab87ec5e30e6cb are accepted only for already-bound Apply requests carrying the exact READY Preview destination_base_sha, plan_digest, and idempotency_key."
+            "source_commit": "New initial-adoption Apply uses the immutable Bootstrap v1.0.13 release commit 876d8c1164c120be2a3c0fba8c6c67045ab32bc2, whose release manifest binds component version 1.0.13 to functional source e137d7e8a411b4c0768ee9c2f780803548e28d20 and Gateway child v0.4.0 at 1adf15e1a814099b07c9430b4a83ce0162de8e26. This remains distinct from existing-adopter Template Update v1.0.15. Previous Bootstrap v1.0.12 052716a23467266e4e081dc3482a72f58100dde3, v1.0.8 ff348abf385b83321c51c683806499839613e701, v0.2.19 f15d9003f51495a3998a972b7306a77f71852492, v0.2.18 1b409e11345615b2a363d42bc8df2fd6697b01ea, v0.2.17 55603992cf3fcc220fe5971596797dc6523fb47f, v0.2.16 9c9ee1d4e5d7c2e9502c37b5c2a2d93808f3cc4e, and legacy v0.1.0-dev.19 5a970416f0ad503f5f91aca231ab87ec5e30e6cb are accepted only for already-bound Apply requests carrying the exact READY Preview destination_base_sha, plan_digest, and idempotency_key."
           },
           "permissions": {
             "contents": "write",
@@ -2339,6 +2339,10 @@
             "checks": "read"
           },
           "compatibility_source_commits": [
+            "052716a23467266e4e081dc3482a72f58100dde3",
+            "ff348abf385b83321c51c683806499839613e701",
+            "f15d9003f51495a3998a972b7306a77f71852492",
+            "1b409e11345615b2a363d42bc8df2fd6697b01ea",
             "55603992cf3fcc220fe5971596797dc6523fb47f",
             "9c9ee1d4e5d7c2e9502c37b5c2a2d93808f3cc4e",
             "5a970416f0ad503f5f91aca231ab87ec5e30e6cb"
