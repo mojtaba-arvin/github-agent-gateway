@@ -138,12 +138,12 @@ def downstream_run_timeout_seconds(cwd: Path) -> int:
     need(workflow_path.is_file(), "downstream_workflow_definition_missing")
     content = workflow_path.read_text(encoding="utf-8")
     process_job = re.search(
-        r"(?ms)^  process:\\s*\\n(.*?)(?=^  [A-Za-z0-9_-]+:\\s*$|\\Z)",
+        r"(?ms)^  process:\s*\n(.*?)(?=^  [A-Za-z0-9_-]+:\s*$|\Z)",
         content,
     )
     need(process_job is not None, "downstream_process_job_missing")
     timeout_match = re.search(
-        r"(?m)^\\s+timeout-minutes:\\s*([1-9][0-9]*)\\s*$",
+        r"(?m)^\s+timeout-minutes:\s*([1-9][0-9]*)\s*$",
         process_job.group(1),
     )
     need(timeout_match is not None, "downstream_workflow_timeout_missing")
