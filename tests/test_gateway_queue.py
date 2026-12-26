@@ -3029,6 +3029,45 @@ class QueueThroughputOverrideTests(unittest.TestCase):
         self.assertGreater(peak, 1)
         self.assertLessEqual(peak, 3)
 
+    def test_dispatch_worker_pool_isolates_ambiguous_runner_failures(self):
+        import json
+        from types import SimpleNamespace
+        from scripts.dispatch_gateway_apply import dispatch_requests
+
+        requests = []
+        for index in range(3):
+            requests.append({
+                "issue_number": 12100 + index,
+                "actor_id": 6056661,
+                "request_id": f"ambiguous-request-{index:03d}",
+                "request_digest": "c" * 64,
+                "repository": f"mojtaba-arvin/ambiguous-target-{index:03d}",
+                "preview_run_url": f"https://github.com/mojtaba-arvin/ambiguous-target-{index:03d}/actions/runs/8300",
+                "gateway_sha": "d" * 40,
+                "queue_attempt": 1,
+                "queue_run_id": 8300,
+                "idempotency_key": "",
+                "operation": "workflow.dispatch",
+            })
+
+        def runner(_command, **kwargs):
+            request_id = json.loads(kwargs["input"])["inputs"]["request_id"]
+            if request_id == "ambiguous-request-001":
+                raise TimeoutError("simulated transport reset")
+            return SimpleNamespace(returncode=0)
+
+        accepted, failures = dispatch_requests(
+            requests,
+            "mojtaba-arvin/github-agent-gateway",
+            runner=runner,
+            max_workers=3,
+        )
+        self.assertEqual(accepted, ["ambiguous-request-000", "ambiguous-request-002"])
+        self.assertEqual(len(failures), 1)
+        self.assertEqual(failures[0]["request_id"], "ambiguous-request-001")
+        self.assertTrue(failures[0]["outcome_ambiguous"])
+        self.assertEqual(failures[0]["error_class"], "TimeoutError")
+
     def test_dispatch_worker_pool_rejects_out_of_range_values(self):
         from scripts.dispatch_gateway_apply import dispatch_requests
         with self.assertRaises(ValueError):
