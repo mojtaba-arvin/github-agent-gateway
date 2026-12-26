@@ -262,6 +262,29 @@ class GatewayRequestContractTests(unittest.TestCase):
         self.assertIn("rest.repository.auto_merge.update", OPERATIONS)
         self.assertEqual(CAPABILITY_TRANSPORTS["GH-027"], ("rest.repository.merge_settings.update",))
 
+    def test_gh028_rate_limit_snapshot_is_read_only_metadata_scope(self):
+        parsed = parse_request(body("rest.rate_limit.get", {}))
+        self.assertEqual(parsed.spec.capability_id, "GH-028")
+        self.assertEqual(parsed.spec.permissions, {"metadata": "read"})
+        self.assertEqual(parsed.spec.required, frozenset())
+        self.assertEqual(required_permissions_for_request(parsed), {"metadata": "read"})
+        self.assertEqual(CAPABILITY_TRANSPORTS["GH-028"], ("rest.rate_limit.get",))
+
+        root = Path(__file__).resolve().parents[1]
+        for schema_path in ("schemas/gateway-request-v1.schema.json", "schemas/gateway-protocol-v1.schema.json"):
+            schema = json.loads((root / schema_path).read_text(encoding="utf-8"))
+            self.assertIn("rest.rate_limit.get", schema["properties"]["operation"]["enum"])
+
+        catalog = json.loads((root / "docs/reference/gateway/github-app-capabilities.json").read_text(encoding="utf-8"))
+        capability = next(item for item in catalog["capabilities"] if item["id"] == "GH-028")
+        self.assertEqual(capability["required_permissions"], ["metadata:read"])
+        self.assertEqual(capability["resource_scope"], "installation")
+        self.assertIn("GET /rate_limit", capability["api_surface"])
+
+        skill = (root / "skills/github-agent-gateway/SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("## Installation rate-limit snapshot (GH-028)", skill)
+        self.assertIn("rest.rate_limit.get", skill)
+
     def test_gateway_version_matches_target_skill_template_version(self):
         root = Path(__file__).resolve().parents[1]
         version = (root / "VERSION").read_text(encoding="utf-8").strip()
@@ -269,7 +292,7 @@ class GatewayRequestContractTests(unittest.TestCase):
         self.assertEqual(template["version"], version)
 
     def test_enabled_capabilities_have_registered_operations_and_sensitive_admin_is_excluded(self):
-        self.assertEqual(set(CAPABILITY_TRANSPORTS), ({f"GH-{i:03d}" for i in range(1, 19)} - {"GH-011", "GH-015"}) | {"GH-019", "GH-020", "GH-021", "GH-022", "GH-023", "GH-024", "GH-025", "GH-026", "GH-027"})
+        self.assertEqual(set(CAPABILITY_TRANSPORTS), ({f"GH-{i:03d}" for i in range(1, 19)} - {"GH-011", "GH-015"}) | {"GH-019", "GH-020", "GH-021", "GH-022", "GH-023", "GH-024", "GH-025", "GH-026", "GH-027", "GH-028"})
         for capability_id, operations in CAPABILITY_TRANSPORTS.items():
             self.assertTrue(operations, capability_id)
             self.assertTrue(all(operation in OPERATIONS for operation in operations), capability_id)
