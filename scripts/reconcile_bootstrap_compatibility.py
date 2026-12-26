@@ -34,6 +34,14 @@ MAX_GET_ATTEMPTS = 3
 MAX_RETRY_AFTER_SECONDS = 5.0
 GET_RETRY_BACKOFF_SECONDS = (0.25, 0.5)
 
+# These files implement the engine that reconciles already-enrolled consumers.
+# A change requires a bounded consumer Preview/Apply pass even when no destination
+# managed file changes; it is not a destination-file migration itself.
+CONSUMER_RECONCILIATION_ENGINE_PATHS = frozenset({
+    "scripts/github-repository-bootstrap/template_update.py",
+    "scripts/github-repository-bootstrap/adoption_reconciliation.py",
+})
+
 
 class ReconcileError(RuntimeError):
     pass
@@ -639,6 +647,11 @@ def classify_release_impact(baseline: dict[str, Any], target: dict[str, Any]) ->
         else:
             internal_paths.append(path)
 
+    reconciliation_engine_paths = sorted(set(internal_paths) & CONSUMER_RECONCILIATION_ENGINE_PATHS)
+    if reconciliation_engine_paths:
+        engine_path_set = set(reconciliation_engine_paths)
+        internal_paths = [path for path in internal_paths if path not in engine_path_set]
+
     # A new managed destination is a consumer addition only when it has a verified source file.
     for destination, record in new_managed.items():
         if destination not in old_managed and record.get("owner") == "bootstrap-managed":
@@ -763,6 +776,8 @@ def classify_release_impact(baseline: dict[str, Any], target: dict[str, Any]) ->
         classification = "CONSUMER_PROTOCOL_SCHEMA_MIGRATION"
     elif managed_destinations:
         classification = "BOOTSTRAP_MANAGED_CONSUMER_FILES"
+    elif reconciliation_engine_paths:
+        classification = "CONSUMER_RECONCILIATION_ENGINE"
     else:
         classification = "GATEWAY_INTERNAL_ONLY"
 
@@ -772,6 +787,7 @@ def classify_release_impact(baseline: dict[str, Any], target: dict[str, Any]) ->
         "consumer_update_required": classification in {
             "BOOTSTRAP_MANAGED_CONSUMER_FILES",
             "CONSUMER_PROTOCOL_SCHEMA_MIGRATION",
+            "CONSUMER_RECONCILIATION_ENGINE",
         },
         "blocked": classification == "INCOMPATIBLE_UNSAFE",
         "baseline": {
@@ -795,6 +811,7 @@ def classify_release_impact(baseline: dict[str, Any], target: dict[str, Any]) ->
         "changed_archive_paths": changed,
         "managed_destination_paths": sorted(managed_destinations),
         "migration_ids": sorted(migration_ids),
+        "consumer_reconciliation_engine_paths": reconciliation_engine_paths,
         "internal_changed_paths": internal_paths,
         "diagnostics": unsafe,
     }

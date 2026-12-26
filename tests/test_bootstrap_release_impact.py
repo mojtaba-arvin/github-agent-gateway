@@ -158,6 +158,39 @@ class BootstrapReleaseImpactTests(unittest.TestCase):
         self.assertEqual(result["baseline"]["release_manifest_sha256"], baseline["release_manifest_sha256"])
         self.assertEqual(result["target"]["release_manifest_sha256"], target["release_manifest_sha256"])
 
+    def test_reconciliation_engine_only_change_triggers_consumer_rollout(self):
+        engine_paths = {
+            "scripts/github-repository-bootstrap/template_update.py",
+            "scripts/github-repository-bootstrap/adoption_reconciliation.py",
+        }
+        baseline = release_fixture("1.0.0", files={path: b"old" for path in engine_paths})
+        target = release_fixture("1.0.3", files={path: b"new" for path in engine_paths})
+        result = reconciler.classify_release_impact(baseline, target)
+        self.assertEqual(result["classification"], "CONSUMER_RECONCILIATION_ENGINE")
+        self.assertTrue(result["consumer_update_required"])
+        self.assertEqual(result["consumer_reconciliation_engine_paths"], sorted(engine_paths))
+        self.assertEqual(result["managed_destination_paths"], [])
+        self.assertEqual(result["internal_changed_paths"], [])
+
+    def test_managed_and_engine_changes_keep_managed_file_classification(self):
+        engine_path = "scripts/github-repository-bootstrap/template_update.py"
+        managed_path = ".github/workflows/agent-task.yml"
+        baseline = release_fixture(
+            "1.0.0",
+            files={engine_path: b"old engine", managed_path: b"old workflow"},
+            managed_paths={managed_path: {"owner": "bootstrap-managed", "source_path": managed_path}},
+        )
+        target = release_fixture(
+            "1.0.3",
+            files={engine_path: b"new engine", managed_path: b"new workflow"},
+            managed_paths={managed_path: {"owner": "bootstrap-managed", "source_path": managed_path}},
+        )
+        result = reconciler.classify_release_impact(baseline, target)
+        self.assertEqual(result["classification"], "BOOTSTRAP_MANAGED_CONSUMER_FILES")
+        self.assertTrue(result["consumer_update_required"])
+        self.assertEqual(result["managed_destination_paths"], [managed_path])
+        self.assertEqual(result["consumer_reconciliation_engine_paths"], [engine_path])
+
     def test_bootstrap_managed_source_content_change_requires_consumer_update(self):
         old = b"old managed workflow"
         new = b"new managed workflow"
