@@ -37,7 +37,7 @@ Five comparable live queue-scan artifacts are recorded in Issue #9898:
 
 For this narrow window, queue-scan operation elapsed p50 is 7,064 ms and nearest-rank p95 is 8,808 ms (92 total API attempts). App installation Actions inventory made 9 GETs per run; group elapsed p50/p95 is 3,180/4,233 ms and per-run average request latency p50/p95 is 353.33/470.33 ms. Job-token Search made 7 GETs per run; group elapsed p50/p95 is 2,903/3,146 ms and per-run average request latency p50/p95 is 414.71/449.43 ms.
 
-The minimum remaining snapshots were 1,697 (installation Core), 4,875 (job-token Core), and 16 (job-token Search). They are cumulative snapshots, not per-run quota deltas. This satisfies the five-sample threshold only for queue scanning in one short, non-peak window. It does not establish a production-wide baseline or justify capacity defaults. Preview wake recovery, scheduled recovery, Apply execution, and remaining direct App-token workflow clients still need comparable samples; preview-wake artifact capture was added by merged PR #9920 and awaits the next legitimate preview wake.
+The minimum remaining snapshots were 1,697 (installation Core), 4,875 (job-token Core), and 16 (job-token Search). They are cumulative snapshots, not per-run quota deltas. This satisfies the five-sample threshold only for queue scanning in one short, non-peak window. It does not establish a production-wide baseline or justify capacity defaults. Preview wake recovery now has five successful direct-wake samples and two additional cancellation/continuation recovery observations (see the 2026-12-26 refresh below). Scheduled recovery, Apply execution, mixed workloads, and remaining direct App-token workflow clients still need their own comparable populations.
 
 
 ## Current admission observer evidence (2026-12-20)
@@ -494,7 +494,7 @@ This provides the five-iteration before/after API-demand comparison for the queu
 
 Ten queue workflow runs (n=10) were captured. Their run names show one request-originated run (`gateway-20261224-capacity-upload-07`, Issue #14571) and nine `queue-drain-<run-id>` continuation runs. All ten discover jobs succeeded. This is a valid queue-discover runner-wait/execution population, but it is **not** ten distinct direct Preview wake executions or ten safe probe Issues.
 
-The separately recorded direct Preview wake population remains two successful executions (#51375807814 and #51404454667) and four cancelled executions (#51375805469, #51375887929, #51375900466, and #51375882970). Continuation scans must not be counted as direct Preview wakes.
+At the 2026-12-24 snapshot, the direct Preview wake population had two successful executions (#51375807814 and #51404454667) and four cancelled executions (#51375805469, #51375887929, #51375900466, and #51375882970). The 2026-12-26 refresh below supersedes that historical count: five successful direct wakes and six cancelled direct attempts. Continuation scans remain a separate population and must not be counted as direct Preview wakes.
 
 | Queue run / discover job | Runner wait | Execution |
 |---|---:|---:|
@@ -534,8 +534,46 @@ These five failures are not valid Bootstrap Preview cost samples and do not sati
 ### Remaining acceptance gaps
 
 - No live 100 requests/minute run was attempted. The installed Gateway App exposed 33 owner repositories at the time, and no explicitly disposable 100-target public fixture portfolio was available.
-- No before/after polling or continuation API-demand comparison has been established.
-- No complete Bootstrap Preview/Apply, qualification, mixed read/write, or target-CI matrix exists; the five Bootstrap Preview attempts above failed.
+- The five-iteration same-cohort comment-polling before/after API-demand comparison is complete (run #49212604931: 56 closed requests, five iterations, zero parity mismatches, zero GraphQL errors, zero rate-limit responses, and 78.57% fewer comment reads). This qualifies comment-read demand only; it does not establish a 100 requests/minute or mixed-workload capacity ceiling.
+- No complete Bootstrap Preview/Apply, qualification, mixed read/write, or target-CI matrix exists. Five earlier Bootstrap Preview attempts failed; a later scope-expanded read-only Preview run (#51866493149) is in progress and is not yet a completed per-mode workload sample.
 - No fresh Upload or Secondary budget snapshot was available; the Search snapshot had already passed its reset time.
 - No complete failure-injection population for cancellation races, worker crashes, or scheduled-recovery independence has been added here.
 - Admission policy and shadow decisions remain disabled. This evidence does not justify changing production concurrency or reservation settings.
+
+
+## 2026-12-26 direct Preview-wake and continuation refresh
+
+This refresh closes the direct Preview-wake population gap for the narrow queue-wake class. A direct wake is counted only when its Preview-triggered queue-discover run actually started and completed successfully. Cancelled wake runs with no discover job are not counted; their durable queue records are measured separately under continuation recovery.
+
+Queue age is measured from the durable queue marker's `retry_at` to the discover job's `started_at`. Runner wait is queue-run `created_at` to discover-job `started_at`. Preview-to-wake delay is Preview-run `created_at` to direct queue-run `created_at`. API counts and elapsed values come from the read-back-verified `gateway-queue-api-usage` artifacts.
+
+| Request | Preview run | Direct queue run / discover job | Preview → queue creation | Queue age | Runner wait | Discover execution | API artifact | API requests / elapsed | Target outcome |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| #13791 | #51375703550 | #51375807814 / 158732447428 | 30 s | 18 s | 14 s | 25 s | 17679932988 | 14 / 8,274 ms | target_succeeded (#51376143734) |
+| #13964 | #51403941809 | #51404454667 / 158832117756 | 147 s | 4 s | 14 s | 29 s | 17692204830 | 16 / 8,822 ms | GH-012 metadata read succeeded (#51404569963) |
+| #16683 | #51864408199 | #51864959555 / 160348455459 | 284 s | 91 s | 88 s | 27 s | 17878829388 | 16 / 7,891 ms | target preflight rejected the workflow-basename mismatch; no ref mutation |
+| #16692 | #51866179517 | #51866263704 / 160352616377 | 46 s | 17 s | 15 s | 19 s | 17880067025 | 14 / 5,348 ms | GH-020 update-branch verified, behind_by=0 |
+| #16696 | #51866751355 | #51866763702 / 160354215609 | 7 s | ~0 s (1 s timestamp skew) | 8 s | 27 s | 17879502648 | 15 / 8,748 ms | GH-005 batch #51866859919 deleted two refs; the remaining ref was rejected and then deleted_verified by explicit DISCARD batch #51867604533; all three stale refs are now gone |
+
+For the five successful direct wakes (n=5), nearest-rank p50/p95 are:
+- Preview-to-queue creation: **46 / 284 s**.
+- Queue age: **17 / 91 s**.
+- Discover runner wait: **14 / 88 s**.
+- Discover execution: **27 / 29 s**.
+- Queue API attempts: **15 / 16**.
+- Queue API elapsed: **8,274 / 8,822 ms**.
+
+All five queue API artifacts show no secondary-rate-limit response. Each contains one expected 4xx branch-list observation; the remaining measured requests are 2xx. These are queue-discover API observations, not target-workflow API cost or a live throughput test. The five-iteration comment-polling demand comparison remains the separate run #49212604931 described above.
+
+The successful direct-wake population is now #51375807814, #51404454667, #51864959555, #51866263704, and #51866763702. The full direct-wake attempt population also includes six cancelled runs: #51375805469, #51375887929, #51375900466, #51375882970, #51865706522, and #51866296631. All six cancellations had no discover job; their durable markers were recovered by serialized continuation scans.
+
+### Cancellation and continuation recovery
+
+| Request | Cancelled direct wake | Continuation queue run / discover job | Cancel → continuation creation | Continuation runner wait | Continuation execution | Apply executor | Target outcome |
+|---:|---:|---:|---:|---:|---:|---:|---|
+| #16691 | #51865706522 | #51865864972 / 160351364408 | 87 s | 66 s | 23 s | #51865857900: 148 s wait, 28 s execution | target #51866157496 rejected stale authorization SHA; `mutation_attempted=false` |
+| #16693 | #51866296631 | #51866316231 / 160352804430 | 12 s | 34 s | 26 s | #51866409932: 25 s wait, 33 s execution | Bootstrap Preview #51866493149 was still running at this report snapshot |
+
+The two cancellation cases demonstrate durable-marker recovery without blind replay. They are continuation observations, not direct-wake successes. The first target failed closed on a stale default-branch SHA before any ref mutation; the second target is a read-only Bootstrap Preview and remains separately classified until it reaches a terminal result.
+
+The direct Preview-wake and five-iteration API-demand criteria tracked by Issue #9900 are now evidenced. This does not close the broader capacity matrix: 100 requests/minute, a distinct-target portfolio, mixed read/write workload, fresh Upload/Secondary budget snapshots, and the full failure-injection matrix remain separate acceptance gaps.
