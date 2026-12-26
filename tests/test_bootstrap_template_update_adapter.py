@@ -44,6 +44,35 @@ class BootstrapTemplateUpdateAdapterTests(unittest.TestCase):
         self.assertEqual(result, (source, capabilities, routing))
         self.assertIs(adoption.load_gateway_source_contract, original)
 
+    def test_current_and_historical_three_value_sources_keep_full_contract(self):
+        three_value_sources = (
+            "75fb12ba67215479cb8a706900b64f2b5318c1fc",
+            "9e297a267ea102606bc31cdea201d23c57e8c0a8",
+            "20bbb2863a341c8cf78095afef59fff6f3b9f6b7",
+            "876d8c1164c120be2a3c0fba8c6c67045ab32bc2",
+            "052716a23467266e4e081dc3482a72f58100dde3",
+            "ff348abf385b83321c51c683806499839613e701",
+            "73cb813f298f8d1a7a72ec80e6c1bf401ac341ff",
+            "7851d6633de8749b8567cd02bcc12e2fa36025fd",
+        )
+        adoption = types.ModuleType("adoption")
+        source = {"repository": "mojtaba-arvin/github-agent-gateway"}
+        capabilities = {"base": b"capabilities"}
+        routing = {"base": b"routing"}
+        original = lambda *_args, **_kwargs: (source, capabilities, routing)
+        adoption.load_gateway_source_contract = original
+        with patch.dict("sys.modules", {"adoption": adoption}):
+            for source_commit in three_value_sources:
+                with self.subTest(source_commit=source_commit):
+                    self.assertIn(source_commit, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS)
+                    self.assertIn(source_commit, BOOTSTRAP_TEMPLATE_UPDATE_THREE_VALUE_SOURCE_COMMITS)
+                    result = _call_with_template_update_source_compat(
+                        lambda **kwargs: adoption.load_gateway_source_contract("root", kwargs["source_commit"]),
+                        source_commit=source_commit,
+                    )
+                    self.assertEqual(result, (source, capabilities, routing))
+        self.assertIs(adoption.load_gateway_source_contract, original)
+
     def test_apply_compatibility_selector_uses_preview_source_without_forwarding_adapter_metadata(self):
         adoption = types.ModuleType("adoption")
         source = {"repository": "mojtaba-arvin/github-agent-gateway"}
