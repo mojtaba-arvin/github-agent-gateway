@@ -140,7 +140,7 @@ class BootstrapConsumerRolloutTests(unittest.TestCase):
         issue = {
             "number": 124,
             "user": {"id": 6056661, "login": "mojtaba-arvin"},
-            "body": "gateway-request:v1\\n" + json.dumps(payload),
+            "body": "gateway-request:v1\n" + json.dumps(payload),
         }
         with patch.object(rollout, "_api_request", return_value=issue):
             with patch.object(
@@ -176,7 +176,7 @@ class BootstrapConsumerRolloutTests(unittest.TestCase):
         issue = {
             "number": 125,
             "user": {"id": 6056661, "login": "mojtaba-arvin"},
-            "body": "gateway-request:v1\\n" + json.dumps(payload),
+            "body": "gateway-request:v1\n" + json.dumps(payload),
         }
         with patch.object(rollout, "_api_request", return_value=issue):
             with self.assertRaisesRegex(
@@ -209,7 +209,7 @@ class BootstrapConsumerRolloutTests(unittest.TestCase):
         issue = {
             "number": 126,
             "user": {"id": 6056661, "login": "mojtaba-arvin"},
-            "body": "gateway-request:v1\\n" + json.dumps(payload),
+            "body": "gateway-request:v1\n" + json.dumps(payload),
         }
         with patch.object(rollout, "_api_request", return_value=issue):
             with self.assertRaisesRegex(
