@@ -5,6 +5,7 @@ import json
 import re
 import sys
 import unittest
+import urllib.error
 import zipfile
 from unittest.mock import patch
 from pathlib import Path
@@ -159,6 +160,46 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
             ):
                 archive.writestr(prefix + path, json.dumps(value))
         return buffer.getvalue(), gateway_ref
+
+    def test_pinned_gateway_version_retries_transient_503(self):
+        calls = []
+
+        class Response:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return None
+
+            def read(self, _limit=-1):
+                return b"0.3.3\n"
+
+        def urlopen(request, timeout):
+            calls.append((request.full_url, timeout))
+            if len(calls) == 1:
+                raise urllib.error.HTTPError(
+                    request.full_url, 503, "Backend.max_conn reached", {}, io.BytesIO(b"")
+                )
+            return Response()
+
+        with patch("reconcile_bootstrap_compatibility.urllib.request.urlopen", side_effect=urlopen), \
+             patch("reconcile_bootstrap_compatibility.time.sleep") as sleep:
+            self.assertEqual(reconciler.read_pinned_gateway_version("a" * 40), "0.3.3")
+
+        self.assertEqual(len(calls), 2)
+        sleep.assert_called_once_with(reconciler.GET_RETRY_BACKOFF_SECONDS[0])
+
+    def test_pinned_gateway_version_does_not_retry_permanent_404(self):
+        def urlopen(request, timeout):
+            raise urllib.error.HTTPError(request.full_url, 404, "Not Found", {}, io.BytesIO(b""))
+
+        with patch("reconcile_bootstrap_compatibility.urllib.request.urlopen", side_effect=urlopen) as call, \
+             patch("reconcile_bootstrap_compatibility.time.sleep") as sleep:
+            with self.assertRaisesRegex(reconciler.ReconcileError, "HTTP 404"):
+                reconciler.read_pinned_gateway_version("b" * 40)
+
+        self.assertEqual(call.call_count, 1)
+        sleep.assert_not_called()
 
     def test_release_archive_requires_gateway_child_skill_lock_to_match_pinned_version(self):
         archive, ref = self.make_bootstrap_archive()

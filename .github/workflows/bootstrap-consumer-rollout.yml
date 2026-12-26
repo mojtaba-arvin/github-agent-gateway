@@ -61,6 +61,8 @@ jobs:
     env:
       BOOTSTRAP_REPORT_REQUEST_ID: ${{ inputs.gateway_request_id || format('scheduled-{0}-{1}', github.run_id, github.run_attempt) }}
       BOOTSTRAP_REPORT_MODE: ${{ github.event_name == 'schedule' && 'preview' || inputs.mode || 'preview' }}
+      BOOTSTRAP_REPORT_DIR: artifacts/bootstrap-consumer-rollout-report
+      BOOTSTRAP_REPORT_SCOPE_EXPANDED: ${{ inputs.scope_expanded || 'false' }}
     steps:
       - name: Check out protected Gateway source
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262

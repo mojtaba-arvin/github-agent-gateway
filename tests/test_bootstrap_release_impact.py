@@ -4,6 +4,8 @@ import copy
 import hashlib
 import io
 import json
+import os
+import tempfile
 import sys
 import unittest
 import urllib.error
@@ -15,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import reconcile_bootstrap_compatibility as reconciler
 import classify_bootstrap_release_impact as impact
+from scripts import bootstrap_consumer_rollout_report as report
 
 
 BOOTSTRAP = reconciler.BOOTSTRAP_REPOSITORY
@@ -833,6 +836,50 @@ class GitHubRequestRetryTests(unittest.TestCase):
         classify_step = workflow.split("id: classify", 1)[1].split("id: source-pin", 1)[0]
         self.assertNotIn("continue-on-error: true", classify_step)
         self.assertIn("Require the verified release to be approved by Gateway GH-021", workflow)
+
+    def test_classifier_failure_writes_privacy_safe_readback_report(self):
+        with tempfile.TemporaryDirectory() as directory:
+            environment = {
+                "BOOTSTRAP_REPORT_REQUEST_ID": "early-failure-request-123",
+                "BOOTSTRAP_REPORT_MODE": "preview",
+                "BOOTSTRAP_REPORT_SCOPE_EXPANDED": "true",
+                "BOOTSTRAP_REPORT_DIR": directory,
+                "GITHUB_RUN_ID": "98765",
+                "GITHUB_RUN_ATTEMPT": "1",
+            }
+            with mock.patch.dict(os.environ, environment, clear=False), \
+                 mock.patch.object(impact, "GitHub", return_value=object()), \
+                 mock.patch.object(
+                     impact,
+                     "classify_latest",
+                     side_effect=reconciler.ReconcileError(
+                         "Cannot read pinned Gateway VERSION: HTTP Error 503: Backend.max_conn reached"
+                     ),
+                 ):
+                self.assertEqual(impact.main(), 1)
+
+            artifact = report.verify_artifact(
+                Path(directory),
+                expected_request_id="early-failure-request-123",
+                expected_run_id="98765",
+                expected_run_attempt="1",
+                expected_mode="preview",
+            )
+            self.assertEqual(artifact["status"], "failed")
+            self.assertFalse(artifact["inventory_complete"])
+            self.assertEqual(artifact["target_count"], 0)
+            self.assertEqual(artifact["records"], [])
+            self.assertFalse(artifact["writes_performed"])
+            self.assertTrue(artifact["scope_expanded"])
+            self.assertEqual(artifact["failure"]["stage"], "classification")
+            self.assertEqual(
+                artifact["failure"]["diagnostic_code"],
+                "BOOTSTRAP_RELEASE_IMPACT_CLASSIFICATION_FAILED",
+            )
+            self.assertEqual(artifact["failure"]["diagnostic_category"], "GITHUB_API_TRANSIENT")
+            serialized = (Path(directory) / report.REPORT_FILENAME).read_text(encoding="utf-8")
+            for forbidden in ("mojtaba-arvin", "api.github.com", "Backend.max_conn", "HTTP Error 503"):
+                self.assertNotIn(forbidden, serialized)
 
 
 if __name__ == "__main__":
