@@ -30,6 +30,8 @@ TRUSTED_RESULT_AUTHORS={"github-actions[bot]","mojtaba-repository-automation[bot
 MAX_ISSUES=1000
 MAX_MANUAL_REVIEW_CASES=MAX_ISSUES
 MAX_BATCH=5
+MAX_GRAPHQL_COMMENT_BATCH_ISSUES=10
+MAX_GRAPHQL_COMMENT_WINDOW=20
 QUEUE_LAG_WARNING_SECONDS=900
 # Keep each Actions run-list response below the Gateway API's 1 MiB response limit.
 ORPHAN_PREVIEW_RUN_PAGE_SIZE=20
@@ -933,7 +935,7 @@ def workflow_run_pages(token:str,path:str,repository:str,repository_id:str,
 
 def graphql_comment_batch(token:str,owner:str,name:str,issues:list[dict[str,Any]])->dict[int,tuple[list[dict[str,Any]],bool]]:
     """Read bounded recent comment windows for several exact Issues in one fixed GraphQL query."""
-    if not issues or len(issues)>5 or any(type(item.get("number")) is not int or item["number"]<=0 for item in issues):
+    if not issues or len(issues)>MAX_GRAPHQL_COMMENT_BATCH_ISSUES or any(type(item.get("number")) is not int or item["number"]<=0 for item in issues):
         raise ValueError("GraphQL comment batch is outside its bounded Issue contract")
     variables={"owner":owner,"name":name}
     selections=[]
@@ -941,7 +943,7 @@ def graphql_comment_batch(token:str,owner:str,name:str,issues:list[dict[str,Any]
         variable=f"n{index}"
         variables[variable]=item["number"]
         selections.append(
-            f"issue_{index}: issue(number: $" + variable + ") { comments(last: 50) { "
+            f"issue_{index}: issue(number: $" + variable + f") {{ comments(last: {MAX_GRAPHQL_COMMENT_WINDOW}) {{ "
             "nodes { databaseId body createdAt url author { login } } "
             "pageInfo { hasPreviousPage } } }"
         )
@@ -998,7 +1000,7 @@ def graphql_comment_batch(token:str,owner:str,name:str,issues:list[dict[str,Any]
             METRICS["graphql_comment_errors"]+=1
             raise ValueError("GraphQL comment connection is incomplete")
         nodes=connection.get("nodes")
-        if not isinstance(nodes,list) or len(nodes)>50:
+        if not isinstance(nodes,list) or len(nodes)>MAX_GRAPHQL_COMMENT_WINDOW:
             METRICS["graphql_comment_errors"]+=1
             raise ValueError("GraphQL comment window is malformed")
         comments=[]
@@ -1021,8 +1023,8 @@ def load_issue_comments(token:str,owner:str,name:str,repository:str,repository_i
         issues:list[dict[str,Any]])->dict[int,list[dict[str,Any]]]:
     """Batch recent comments; fall back to complete REST pagination whenever history is older."""
     result={}
-    for offset in range(0,len(issues),5):
-        batch=issues[offset:offset+5]
+    for offset in range(0,len(issues),MAX_GRAPHQL_COMMENT_BATCH_ISSUES):
+        batch=issues[offset:offset+MAX_GRAPHQL_COMMENT_BATCH_ISSUES]
         try:
             windows=graphql_comment_batch(token,owner,name,batch)
         except Exception:
@@ -2634,6 +2636,8 @@ def main()->int:
             continue
         if status in {"completed","failed"}:
             for label in ("gateway-request",MANUAL_REVIEW_LABEL):
+                if label not in issue_labels:
+                    continue
                 try: api(token,"DELETE",f"/repos/{owner}/{name}/issues/{issue['number']}/labels/{label}")
                 except QueueAPIError as exc:
                     if exc.status==404: mark_handled_http_error(exc,404)
@@ -2727,6 +2731,8 @@ def main()->int:
                 index_manual_review(token,owner,name,repository,repository_id,issue,reconciled,manual_reviews,comments=comments,diagnosis=diagnosis)
             elif reconciled.get("status") in {"completed","failed"}:
                 for stale_label in (MANUAL_REVIEW_LABEL,LEGACY_MANUAL_REVIEW_LABEL,LEGACY_AWAITING_MERGE_LABEL):
+                    if stale_label not in issue_labels:
+                        continue
                     try: api(token,"DELETE",f"/repos/{owner}/{name}/issues/{issue['number']}/labels/{stale_label}")
                     except QueueAPIError as exc:
                         if exc.status==404: mark_handled_http_error(exc,404)
@@ -2832,6 +2838,8 @@ def main()->int:
                 if should_archive_closed_manual_review(issue,status,issue_labels,scan_mode):
                     try:
                         for stale_label in (MANUAL_REVIEW_LABEL,LEGACY_MANUAL_REVIEW_LABEL,LEGACY_AWAITING_MERGE_LABEL):
+                            if stale_label not in issue_labels:
+                                continue
                             api(token,"DELETE",f"/repos/{owner}/{name}/issues/{issue['number']}/labels/{stale_label}")
                         summary.append(f"Issue #{issue['number']}: closed reconciliation record archived from the active index; historical marker retained.")
                     except QueueAPIError as exc:

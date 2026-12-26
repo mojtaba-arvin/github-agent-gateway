@@ -633,3 +633,13 @@ Queue scan [#51919342728](https://github.com/mojtaba-arvin/github-agent-gateway/
 The scan exposed avoidable label-cleanup traffic: terminal closure attempted to delete all four Gateway labels regardless of the labels actually present, and callers repeated the `gateway-request` deletion after the shared close helper. The implementation in the linked PR now passes the observed Issue label inventory into terminal closure, deletes only labels present in that inventory, and removes the duplicate caller-side deletions. The Apply validation-failure path receives the same label inventory in its queued request payload.
 
 This is a correctness-preserving API-call reduction. It does **not** raise the per-scan batch limit, relax per-target serialization, or claim 100 requests/minute. The live queue-age warning remains open until post-merge measurements show a sustained improvement and the full capacity acceptance matrix passes.
+
+## 2026-12-26 post-merge queue scan and second optimization
+
+Queue scan [#51920864836](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/51920864836), using the label-aware terminal-close implementation from PR #17120, observed 48 Issues, 43 queued/due requests, and 5 selected. Runtime was 31,478 ms; the oldest queued/due/selected wait was 2,268 seconds. It made 60 API calls (31 reads, 29 mutations), with 17 accepted and 12 rejected mutations; 13 HTTP errors were handled, with zero rate-limit or transport errors. GraphQL comment loading used 10 batches.
+
+The API-usage artifact still showed 12 DELETE/4xx calls. Inspection found two remaining terminal-record cleanup loops that removed Gateway/manual-review labels without checking the observed Issue label inventory. This PR guards those loops, including the closed manual-review archive path.
+
+The same scan used 10 GraphQL batches for 48 Issues because each query was limited to five Issues and 50 comments per Issue. This PR changes the bounded read window to ten Issues by twenty comments. If an Issue has older comment history (`hasPreviousPage`), the existing complete REST pagination fallback remains authoritative; the 1 MiB GraphQL response safety limit remains unchanged.
+
+The global per-scan Apply limit remains five and per-target serialization is unchanged. These changes reduce unnecessary API traffic and bounded-read overhead; they do not establish 100 requests/minute. Queue age and sustainable throughput must be remeasured after merge.
