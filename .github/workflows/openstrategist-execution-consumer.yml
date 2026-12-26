@@ -57,13 +57,22 @@ jobs:
         run: |
           set -euo pipefail
           gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER" > source-issue.json
+          gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments?per_page=100" > source-issue-comments.json
           python3 - <<'PY'
           import json, os, re
           from pathlib import Path
+          from scripts.gateway_request_validation import validate_source_issue_state
           issue=json.loads(Path("source-issue.json").read_text(encoding="utf-8"))
+          comments=json.loads(Path("source-issue-comments.json").read_text(encoding="utf-8"))
+          validate_source_issue_state(
+              issue,
+              comments,
+              expected_request_id=os.environ["REQUEST_ID"],
+              expected_repository=os.environ["GITHUB_REPOSITORY"],
+              expected_workflow=".github/workflows/openstrategist-execution-consumer.yml",
+              expected_ref="main",
+          )
           user=issue.get("user") or {}
-          if "pull_request" in issue or issue.get("state") != "open":
-              raise SystemExit("source must be an open Gateway Issue")
           if user.get("id") != 6056661 or user.get("login") != "mojtaba-arvin":
               raise SystemExit("source Issue is not authored by the repository owner")
           if str(user.get("id")) != os.environ["ACTOR_ID"] or user.get("login") != os.environ["ACTOR_LOGIN"]:
