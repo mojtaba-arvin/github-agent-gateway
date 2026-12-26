@@ -1089,8 +1089,8 @@ def update_branch_enforcement_doc(content: str, newest: dict[str, Any], old_sha:
     if marker not in updated:
         raise ReconcileError("Cannot locate the pinned Bootstrap branch-enforcement source paragraph")
     marker_index = updated.index(marker)
-    line_start = updated.rfind("\\n", 0, marker_index) + 1
-    line_end = updated.find("\\n", marker_index)
+    line_start = updated.rfind("\n", 0, marker_index) + 1
+    line_end = updated.find("\n", marker_index)
     if line_end < 0:
         line_end = len(updated)
     return updated[:line_start] + new_sentence + updated[line_end:]
