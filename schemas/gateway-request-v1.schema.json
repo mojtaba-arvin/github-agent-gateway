@@ -143,9 +143,9 @@
                     "const": "preview"
                   },
                   "source_commit": {
-                    "const": "9e297a267ea102606bc31cdea201d23c57e8c0a8",
-                    "description": "Immutable Bootstrap v1.0.15 release commit 9e297a267ea102606bc31cdea201d23c57e8c0a8; this release registers the exact Gateway child v0.4.0 snapshot required for initial adoption.",
-                    "default": "052716a23467266e4e081dc3482a72f58100dde3"
+                    "const": "876d8c1164c120be2a3c0fba8c6c67045ab32bc2",
+                    "description": "Immutable Bootstrap v1.0.13 release commit 876d8c1164c120be2a3c0fba8c6c67045ab32bc2; this release registers the exact Gateway child v0.4.0 snapshot required for initial adoption.",
+                    "default": "876d8c1164c120be2a3c0fba8c6c67045ab32bc2"
                   },
                   "profile": {
                     "const": "standard-agent"
@@ -174,7 +174,7 @@
                   "source_commit": {
                     "type": "string",
                     "enum": [
-                      "9e297a267ea102606bc31cdea201d23c57e8c0a8",
+                      "876d8c1164c120be2a3c0fba8c6c67045ab32bc2",
                       "052716a23467266e4e081dc3482a72f58100dde3",
                       "ff348abf385b83321c51c683806499839613e701",
                       "f15d9003f51495a3998a972b7306a77f71852492",
@@ -183,8 +183,8 @@
                       "9c9ee1d4e5d7c2e9502c37b5c2a2d93808f3cc4e",
                       "5a970416f0ad503f5f91aca231ab87ec5e30e6cb"
                     ],
-                    "description": "New Apply uses Bootstrap v1.0.15 (9e297a267ea102606bc31cdea201d23c57e8c0a8). Previous approved pins, including v1.0.12 (052716a23467266e4e081dc3482a72f58100dde3), are compatibility-only for already-bound READY Preview plans.",
-                    "default": "9e297a267ea102606bc31cdea201d23c57e8c0a8"
+                    "description": "New initial-adoption Apply uses Bootstrap v1.0.13 (876d8c1164c120be2a3c0fba8c6c67045ab32bc2), distinct from the existing-adopter Template Update source. Previous approved pins, including v1.0.12 (052716a23467266e4e081dc3482a72f58100dde3), are compatibility-only for already-bound READY Preview plans.",
+                    "default": "876d8c1164c120be2a3c0fba8c6c67045ab32bc2"
                   },
                   "profile": {
                     "const": "standard-agent"
