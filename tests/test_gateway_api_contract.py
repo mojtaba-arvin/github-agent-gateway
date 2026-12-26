@@ -23,7 +23,7 @@ def body(operation: str, params: dict, *, repository: str = REPOSITORY, request_
 
 class GatewayRequestContractTests(unittest.TestCase):
     def test_gh021_uses_bootstrap_revision_with_optional_process_label(self):
-        self.assertEqual(BOOTSTRAP_SOURCE_COMMIT, "9e297a267ea102606bc31cdea201d23c57e8c0a8")
+        self.assertEqual(BOOTSTRAP_SOURCE_COMMIT, "876d8c1164c120be2a3c0fba8c6c67045ab32bc2")
         self.assertEqual(BOOTSTRAP_INITIAL_ADOPTION_PREVIOUS_V1_0_12_SOURCE_COMMIT, "052716a23467266e4e081dc3482a72f58100dde3")
         self.assertIn(BOOTSTRAP_INITIAL_ADOPTION_PREVIOUS_V1_0_12_SOURCE_COMMIT, BOOTSTRAP_INITIAL_ADOPTION_APPLY_SOURCE_COMMITS)
         self.assertEqual(BOOTSTRAP_PREVIOUS_RELEASE_SOURCE_COMMIT, "1b409e11345615b2a363d42bc8df2fd6697b01ea")
@@ -399,7 +399,7 @@ class GatewayRequestContractTests(unittest.TestCase):
         self.assertEqual(destination_sha.get("pattern"), "^[0-9a-f]{40}$")
         self.assertNotIn("const", destination_sha)
         self.assertEqual(apply["properties"]["source_commit"]["default"], BOOTSTRAP_SOURCE_COMMIT)
-        self.assertEqual(set(apply["properties"]["source_commit"]["enum"]), {BOOTSTRAP_SOURCE_COMMIT, "ff348abf385b83321c51c683806499839613e701", BOOTSTRAP_INITIAL_ADOPTION_PREVIOUS_SOURCE_COMMIT, BOOTSTRAP_PREVIOUS_RELEASE_SOURCE_COMMIT, BOOTSTRAP_OLDER_RELEASE_SOURCE_COMMIT, BOOTSTRAP_THIRD_RELEASE_SOURCE_COMMIT, BOOTSTRAP_LEGACY_SOURCE_COMMIT})
+        self.assertEqual(set(apply["properties"]["source_commit"]["enum"]), {BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_INITIAL_ADOPTION_PREVIOUS_V1_0_12_SOURCE_COMMIT, "ff348abf385b83321c51c683806499839613e701", BOOTSTRAP_INITIAL_ADOPTION_PREVIOUS_SOURCE_COMMIT, BOOTSTRAP_PREVIOUS_RELEASE_SOURCE_COMMIT, BOOTSTRAP_OLDER_RELEASE_SOURCE_COMMIT, BOOTSTRAP_THIRD_RELEASE_SOURCE_COMMIT, BOOTSTRAP_LEGACY_SOURCE_COMMIT})
 
     def test_gateway_instance_qualification_requires_explicit_complete_identity_and_permissions(self):
         config = {
