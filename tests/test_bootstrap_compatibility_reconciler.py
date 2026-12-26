@@ -172,7 +172,7 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
                 return None
 
             def read(self, _limit=-1):
-                return b"0.3.3\\n"
+                return b"0.3.3\n"
 
         def urlopen(request, timeout):
             calls.append((request.full_url, timeout))
@@ -182,7 +182,7 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
                 )
             return Response()
 
-        with patch("reconcile_bootstrap_compatibility.urllib.request.urlopen", side_effect=urlopen), \\
+        with patch("reconcile_bootstrap_compatibility.urllib.request.urlopen", side_effect=urlopen), \
              patch("reconcile_bootstrap_compatibility.time.sleep") as sleep:
             self.assertEqual(reconciler.read_pinned_gateway_version("a" * 40), "0.3.3")
 
@@ -193,7 +193,7 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
         def urlopen(request, timeout):
             raise urllib.error.HTTPError(request.full_url, 404, "Not Found", {}, io.BytesIO(b""))
 
-        with patch("reconcile_bootstrap_compatibility.urllib.request.urlopen", side_effect=urlopen) as call, \\
+        with patch("reconcile_bootstrap_compatibility.urllib.request.urlopen", side_effect=urlopen) as call, \
              patch("reconcile_bootstrap_compatibility.time.sleep") as sleep:
             with self.assertRaisesRegex(reconciler.ReconcileError, "HTTP 404"):
                 reconciler.read_pinned_gateway_version("b" * 40)
