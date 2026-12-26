@@ -15,7 +15,7 @@ from .task import REQUEST_ID_RE, SHA_RE, TaskError, strict_json_loads
 
 MARKER = "gateway-request:v1"
 BOOTSTRAP_SOURCE_REPOSITORY = "mojtaba-arvin/github-repository-bootstrap"
-BOOTSTRAP_SOURCE_COMMIT = "9e297a267ea102606bc31cdea201d23c57e8c0a8"
+BOOTSTRAP_SOURCE_COMMIT = "876d8c1164c120be2a3c0fba8c6c67045ab32bc2"
 # Previous immutable Bootstrap v1.0.12 release; Apply-only for already-bound plans.
 BOOTSTRAP_INITIAL_ADOPTION_PREVIOUS_V1_0_12_SOURCE_COMMIT = "052716a23467266e4e081dc3482a72f58100dde3"
 # Previous immutable Bootstrap v0.2.18 release; Apply-only for already-bound plans.
