@@ -1023,8 +1023,8 @@ def load_issue_comments(token:str,owner:str,name:str,repository:str,repository_i
         issues:list[dict[str,Any]])->dict[int,list[dict[str,Any]]]:
     """Batch recent comments; fall back to complete REST pagination whenever history is older."""
     result={}
-    for offset in range(0,len(issues),5):
-        batch=issues[offset:offset+5]
+    for offset in range(0,len(issues),MAX_GRAPHQL_COMMENT_BATCH_ISSUES):
+        batch=issues[offset:offset+MAX_GRAPHQL_COMMENT_BATCH_ISSUES]
         try:
             windows=graphql_comment_batch(token,owner,name,batch)
         except Exception:
