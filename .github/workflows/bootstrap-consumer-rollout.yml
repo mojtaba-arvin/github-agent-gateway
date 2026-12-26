@@ -85,7 +85,7 @@ jobs:
 
       - name: Verify the newest stable Bootstrap release and classify consumer impact
         id: classify
-        continue-on-error: true
+        # Classification is a hard prerequisite; never fall through to the legacy source on failure.
         env:
           BOOTSTRAP_GITHUB_TOKEN: ${{ steps.inventory-token.outputs.token }}
           GATEWAY_GITHUB_TOKEN: ${{ steps.inventory-token.outputs.token }}
