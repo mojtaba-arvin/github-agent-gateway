@@ -124,7 +124,7 @@ class TargetMarkerValidationTests(unittest.TestCase):
         issue, comment, marker = fixture()
         issue["state"] = "closed"
         marker["status"] = "dispatching"
-        comment["body"] = observer.MARKER + "\\n" + json.dumps(marker)
+        comment["body"] = observer.MARKER + "\n" + json.dumps(marker)
         validated = observer.validate_marker(issue, comment, GATEWAY)
         self.assertEqual(validated["status"], "dispatching")
         self.assertEqual(validated["run_id"], 123)
@@ -158,7 +158,7 @@ class DispatchingMarkerDiscoveryTests(unittest.TestCase):
         issue, comment, marker = fixture()
         issue["state"] = "closed"
         marker["status"] = "dispatching"
-        comment["body"] = observer.MARKER + "\\n" + json.dumps(marker)
+        comment["body"] = observer.MARKER + "\n" + json.dumps(marker)
         request.return_value = ({"id": 123, "full_name": GATEWAY}, {})
         paginate.side_effect = [[issue], []]
         load_comments.return_value = {issue["number"]: [comment]}
@@ -353,7 +353,7 @@ class TargetRunObservationTests(unittest.TestCase):
     def test_dispatching_marker_can_be_observed_to_terminal_success(self, request):
         issue, comment, marker = fixture()
         marker["status"] = "dispatching"
-        comment["body"] = observer.MARKER + "\\n" + json.dumps(marker)
+        comment["body"] = observer.MARKER + "\n" + json.dumps(marker)
         record = observer.validate_marker(issue, comment, GATEWAY)
         request.return_value = ({
             "id": 123, "repository": {"full_name": TARGET}, "workflow_id": 88,
