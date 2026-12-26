@@ -6,15 +6,18 @@ import base64
 import hashlib
 import io
 import json
+import math
 import os
 import re
 import stat
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
-from datetime import date
+from datetime import date, datetime, timezone
+from email.utils import parsedate_to_datetime
 from pathlib import PurePosixPath
 from typing import Any
 
@@ -26,6 +29,10 @@ DESCRIPTOR_NAME = "bootstrap-compatibility.json"
 MARKER_PREFIX = "<!-- bootstrap-gateway-compatibility:v1 "
 VERSION_RE = re.compile(r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$")
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+TRANSIENT_GET_HTTP_STATUSES = frozenset({502, 503, 504})
+MAX_GET_ATTEMPTS = 3
+MAX_RETRY_AFTER_SECONDS = 5.0
+GET_RETRY_BACKOFF_SECONDS = (0.25, 0.5)
 
 
 class ReconcileError(RuntimeError):
@@ -41,6 +48,31 @@ class GitHub:
         self.bootstrap_read_token = bootstrap_read_token
         self.gateway_write_token = gateway_write_token
 
+    @staticmethod
+    def _retry_delay(headers: Any, attempt: int) -> float:
+        """Return a bounded Retry-After delay or deterministic exponential backoff."""
+        raw = headers.get("Retry-After") if headers is not None else None
+        delay = None
+        if isinstance(raw, str) and raw.strip():
+            try:
+                delay = float(raw.strip())
+            except ValueError:
+                try:
+                    retry_at = parsedate_to_datetime(raw)
+                    if retry_at.tzinfo is None:
+                        retry_at = retry_at.replace(tzinfo=timezone.utc)
+                    delay = (retry_at - datetime.now(timezone.utc)).total_seconds()
+                except (TypeError, ValueError, OverflowError):
+                    delay = None
+        if delay is not None and math.isfinite(delay):
+            return min(max(delay, 0.0), MAX_RETRY_AFTER_SECONDS)
+        return GET_RETRY_BACKOFF_SECONDS[min(attempt, len(GET_RETRY_BACKOFF_SECONDS) - 1)]
+
+    @staticmethod
+    def _is_transient_transport_error(error: BaseException) -> bool:
+        reason = error.reason if isinstance(error, urllib.error.URLError) else error
+        return isinstance(reason, (TimeoutError, ConnectionError))
+
     def request(self, method: str, url: str, payload: Any = None, *, binary: bool = False):
         data = None if payload is None else json.dumps(payload).encode("utf-8")
         path = urllib.parse.urlsplit(url).path
@@ -54,20 +86,42 @@ class GitHub:
         if data is not None:
             headers["Content-Type"] = "application/json"
         req = urllib.request.Request(url, data=data, headers=headers, method=method)
-        try:
-            with urllib.request.urlopen(req, timeout=30) as response:
-                raw = response.read(25 * 1024 * 1024 + 1)
-                if len(raw) > 25 * 1024 * 1024:
-                    raise ReconcileError(f"GitHub response exceeds size limit: {url}")
-                if binary:
-                    return raw, response.headers
-                return json.loads(raw.decode("utf-8")), response.headers
-        except urllib.error.HTTPError as error:
-            detail = error.read(4000).decode("utf-8", "replace")
-            raise ReconcileError(f"GitHub API {method} {url} returned {error.code}: {detail}") from error
-        except (urllib.error.URLError, TimeoutError, UnicodeError, json.JSONDecodeError) as error:
-            raise ReconcileError(f"GitHub API request failed for {url}: {error}") from error
-
+        # Only payload-free GETs are retried. Never replay a mutation after an
+        # ambiguous network outcome; the caller must reconcile its write state.
+        retryable_get = method.upper() == "GET" and data is None
+        max_attempts = MAX_GET_ATTEMPTS if retryable_get else 1
+        for attempt in range(max_attempts):
+            try:
+                with urllib.request.urlopen(req, timeout=30) as response:
+                    raw = response.read(25 * 1024 * 1024 + 1)
+                    if len(raw) > 25 * 1024 * 1024:
+                        raise ReconcileError(f"GitHub response exceeds size limit: {url}")
+                    if binary:
+                        return raw, response.headers
+                    return json.loads(raw.decode("utf-8")), response.headers
+            except urllib.error.HTTPError as error:
+                if (retryable_get and error.code in TRANSIENT_GET_HTTP_STATUSES
+                        and attempt < max_attempts - 1):
+                    delay = self._retry_delay(error.headers, attempt)
+                    error.close()
+                    time.sleep(delay)
+                    continue
+                detail = error.read(4000).decode("utf-8", "replace")
+                raise ReconcileError(f"GitHub API {method} {url} returned {error.code}: {detail}") from error
+            except urllib.error.URLError as error:
+                if (retryable_get and self._is_transient_transport_error(error)
+                        and attempt < max_attempts - 1):
+                    time.sleep(self._retry_delay(None, attempt))
+                    continue
+                raise ReconcileError(f"GitHub API request failed for {url}: {error}") from error
+            except (TimeoutError, ConnectionError) as error:
+                if retryable_get and attempt < max_attempts - 1:
+                    time.sleep(self._retry_delay(None, attempt))
+                    continue
+                raise ReconcileError(f"GitHub API request failed for {url}: {error}") from error
+            except (UnicodeError, json.JSONDecodeError) as error:
+                raise ReconcileError(f"GitHub API response was invalid for {url}: {error}") from error
+        raise ReconcileError(f"GitHub API GET {url} exhausted its retry budget")
     def api(self, method: str, path: str, payload: Any = None):
         return self.request(method, API + path, payload)[0]
 
