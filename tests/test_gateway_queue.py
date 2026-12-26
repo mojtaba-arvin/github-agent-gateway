@@ -1372,7 +1372,7 @@ class GatewayQueueRecordTests(unittest.TestCase):
         payload={"capability_id":"GH-021","operation":"bootstrap.adoption","status":"error",
             "data":{"adoption_status":"STALE_DESTINATION","no_writes":True,"writes_performed":False}}
         with patch("scripts.process_gateway_queue.api") as api_mock:
-            self.assertTrue(close_terminal_issue("token","owner","repo",123,"error",payload))
+            self.assertTrue(close_terminal_issue("token","owner","repo",123,"error",payload,issue_labels=[{"name":label} for label in ("gateway-request","gateway-reconciliation-required","gateway-manual-review","gateway-awaiting-merge")]))
         api_mock.assert_any_call("token","PATCH","/repos/owner/repo/issues/123",
             {"state":"closed","state_reason":"not_planned","assignees":[]})
         for label in ("gateway-request","gateway-reconciliation-required","gateway-manual-review","gateway-awaiting-merge"):
@@ -1744,12 +1744,24 @@ class GatewayQueueRecordTests(unittest.TestCase):
     def test_verified_success_result_closes_issue_with_shared_lifecycle_reason(self):
         from gateway.issue_lifecycle import close_reason_for_result
         with patch("scripts.process_gateway_queue.api") as api_mock:
-            self.assertTrue(close_terminal_issue("token","owner","repo",123,"ok"))
+            self.assertTrue(close_terminal_issue("token","owner","repo",123,"ok",issue_labels=[{"name":label} for label in ("gateway-request","gateway-reconciliation-required","gateway-manual-review","gateway-awaiting-merge")]))
         api_mock.assert_any_call("token","PATCH","/repos/owner/repo/issues/123",
             {"state":"closed","state_reason":close_reason_for_result("ok"),"assignees":[]})
         for label in ("gateway-request","gateway-reconciliation-required","gateway-manual-review","gateway-awaiting-merge"):
             api_mock.assert_any_call("token","DELETE",f"/repos/owner/repo/issues/123/labels/{label}")
         self.assertEqual(api_mock.call_count,5)
+
+    def test_terminal_issue_closure_only_removes_labels_present_on_issue(self):
+        with patch("scripts.process_gateway_queue.api") as api_mock:
+            self.assertTrue(close_terminal_issue("token","owner","repo",123,"ok",
+                issue_labels=[{"name":"gateway-request"}]))
+        delete_paths=[call.args[2] for call in api_mock.call_args_list if call.args[1]=="DELETE"]
+        self.assertEqual(delete_paths,["/repos/owner/repo/issues/123/labels/gateway-request"])
+
+    def test_terminal_issue_closure_skips_label_deletes_when_none_are_present(self):
+        with patch("scripts.process_gateway_queue.api") as api_mock:
+            self.assertTrue(close_terminal_issue("token","owner","repo",123,"ok",issue_labels=[]))
+        self.assertEqual([call.args[1] for call in api_mock.call_args_list],["PATCH"])
 
     def test_failed_result_does_not_close_issue(self):
         with patch("scripts.process_gateway_queue.api") as api_mock:
@@ -2191,7 +2203,7 @@ class TerminalInboxLifecycleTests(unittest.TestCase):
         self.assertTrue(any(call[1] == "POST" and "/issues/123/comments" in call[2] for call in calls))
 
     def test_duplicate_finalization_publishes_result_closes_and_removes_queue_label(self):
-        issue = {"number": 124}
+        issue = {"number": 124, "labels": [{"name": "gateway-request"}]}
         comment = {"id": 457}
         record = {"request_id": "request-duplicate-124", "status": "queued"}
         with patch.dict("os.environ", {"GITHUB_RUN_ID": "42", "GITHUB_SERVER_URL": "https://github.com"}):
@@ -2202,7 +2214,7 @@ class TerminalInboxLifecycleTests(unittest.TestCase):
                         issue, comment, record, 123)
                     self.assertEqual(record["status"], "failed")
                     self.assertEqual(record["terminal_status"], "duplicate")
-                    close_mock.assert_called_once_with("token", "owner", "repo", 124, "duplicate")
+                    close_mock.assert_called_once_with("token", "owner", "repo", 124, "duplicate", issue_labels=issue["labels"])
                     calls = [call.args for call in api_mock.call_args_list]
                     self.assertTrue(any(call[1] == "POST" and "/issues/124/comments" in call[2] for call in calls))
                     result_body = next(call[3]["body"] for call in calls if call[1] == "POST" and "/issues/124/comments" in call[2])
@@ -2210,7 +2222,7 @@ class TerminalInboxLifecycleTests(unittest.TestCase):
                     self.assertIn("Target repository:", result_body)
                     self.assertIn("Preview workflow run:", result_body)
                     self.assertIn("Queue workflow run:", result_body)
-                    self.assertTrue(any(call[1] == "DELETE" and "/issues/124/labels/gateway-request" in call[2] for call in calls))
+                    self.assertFalse(any(call[1] == "DELETE" for call in calls))
 
 
 class PreviewAdmissionLifecycleTests(unittest.TestCase):
@@ -2244,6 +2256,7 @@ class AsynchronousApplyDispatchTests(unittest.TestCase):
     def sample_request(self, request_id="sample-queue-request"):
         return {
             "issue_number": 6753,
+            "issue_labels": ["gateway-request"],
             "request_id": request_id,
             "request_digest": "a" * 64,
             "actor_id": 6056661,
@@ -2404,7 +2417,7 @@ class AsynchronousApplyDispatchTests(unittest.TestCase):
         self.assertIn("Status: rejected", posted)
         self.assertIn('"terminal_status": "rejected"', patched)
         self.assertIn('"status": "failed"', patched)
-        close_mock.assert_called_once_with("test-token", "mojtaba-arvin", "github-agent-gateway", 6753, "rejected")
+        close_mock.assert_called_once_with("test-token", "mojtaba-arvin", "github-agent-gateway", 6753, "rejected", issue_labels=["gateway-request"])
     def test_forty_request_backlog_reports_exact_batch_and_target_deferrals(self):
         same_target=set()
         same_target_results=[queue_batch_slot_disposition(0 if i==0 else 1,same_target,"owner/hot") for i in range(40)]
