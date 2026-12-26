@@ -897,6 +897,9 @@ def run() -> int:
         for consumer in legacy_candidates:
             repository_id = consumer["repository_id"]
             repository = consumer["repository"]
+            record = records_by_key[("legacy", repository)]
+            stage = "preview"
+            preview_data: dict[str, Any] = {}
             try:
                 preview_request = _legacy_request(
                     repository, f"bootstrap-legacy-{repository_id}-preview", "preview"
@@ -920,12 +923,19 @@ def run() -> int:
                 preview_status = preview_data.get("adoption_status")
                 if preview.get("status") == "ok" and preview_status == "ALREADY_ADOPTED":
                     counts["legacy_no_change"] += 1
+                    rollout_report.update_target_record(
+                        record, status="no_change", stage="complete", preview_data=preview_data
+                    )
                     continue
                 if (preview.get("status") != "ok" or preview_status != "READY"
                         or preview_data.get("writes_performed") is not False):
                     counts["legacy_deferred"] += 1
-                    reason = preview_status if isinstance(preview_status, str) and preview_status.isupper() else "UNCLASSIFIED_PREVIEW"
-                    diagnostics[reason] = diagnostics.get(reason, 0) + 1
+                    diagnostic = _rollout_result_diagnostic(preview, repository, "preview")
+                    diagnostics[diagnostic] = diagnostics.get(diagnostic, 0) + 1
+                    rollout_report.update_target_record(
+                        record, status="deferred", stage="preview",
+                        diagnostic=diagnostic, preview_data=preview_data,
+                    )
                     continue
                 base_sha = preview_data.get("destination_base_sha")
                 plan_digest = preview_data.get("plan_digest")
@@ -936,12 +946,16 @@ def run() -> int:
                 if rollout_mode == "preview":
                     counts["legacy_preview_ready"] += 1
                     counts["preview_only"] += 1
+                    rollout_report.update_target_record(
+                        record, status="preview_ready", stage="preview", preview_data=preview_data
+                    )
                     continue
                 binding = {
                     "destination_base_sha": base_sha,
                     "plan_digest": plan_digest,
                     "idempotency_key": _legacy_idempotency_key(repository, base_sha, plan_digest),
                 }
+                stage = "apply_token"
                 apply_request = _legacy_request(
                     repository, f"bootstrap-legacy-{repository_id}-apply", "apply", binding
                 )
@@ -958,10 +972,20 @@ def run() -> int:
                 )
                 disposition = _legacy_apply_result_disposition(applied)
                 if disposition in {"updated", "no_change"}:
+                    rollout_report.update_target_record(
+                        record, status=disposition, stage="apply",
+                        preview_data=preview_data, applied=applied,
+                    )
                     lifecycle_payload = _legacy_lifecycle_payload(applied)
                     if lifecycle_payload is None:
                         counts["legacy_deferred"] += 1
+                        rollout_report.update_target_record(
+                            record, status="deferred", stage="lifecycle",
+                            diagnostic="lifecycle:RuntimeError:LIFECYCLE_PAYLOAD_UNAVAILABLE",
+                            preview_data=preview_data, applied=applied,
+                        )
                         continue
+                    stage = "lifecycle"
                     lifecycle = _reconcile_applied_pull_request(
                         repository,
                         lifecycle_payload,
@@ -971,6 +995,11 @@ def run() -> int:
                     )
                     if lifecycle["outcome"] == "merged":
                         counts["legacy_merged"] += 1
+                        rollout_report.update_target_record(
+                            record, status="merged", stage="lifecycle",
+                            preview_data=preview_data, applied=applied, lifecycle=lifecycle,
+                        )
+                        stage = "branch_cleanup"
                         cleanup = _request_gateway_branch_cleanup(
                             consumer, lifecycle, target_token=write_token, gateway_token=gateway_token
                         )
@@ -978,18 +1007,55 @@ def run() -> int:
                             "gateway_request_created", "gateway_request_already_opened", "branch_already_absent"
                         }:
                             counts["legacy_branch_cleanup_requested"] += 1
+                            rollout_report.update_target_record(
+                                record, status="branch_cleanup_requested", stage="branch_cleanup",
+                                preview_data=preview_data, applied=applied, lifecycle=lifecycle,
+                            )
                         else:
                             counts["legacy_deferred"] += 1
+                            rollout_report.update_target_record(
+                                record, status="deferred", stage="branch_cleanup",
+                                diagnostic="branch_cleanup:RuntimeError:BRANCH_CLEANUP_REQUEST_FAILED",
+                                preview_data=preview_data, applied=applied, lifecycle=lifecycle,
+                            )
                     elif lifecycle["outcome"] == "auto_merge_enabled":
                         counts["legacy_auto_merge_enabled"] += 1
+                        rollout_report.update_target_record(
+                            record, status="auto_merge_enabled", stage="lifecycle",
+                            preview_data=preview_data, applied=applied, lifecycle=lifecycle,
+                        )
                     elif lifecycle["outcome"] == "pull_request_ready":
                         counts["legacy_pr_ready"] += 1
+                        rollout_report.update_target_record(
+                            record, status="pull_request_ready", stage="lifecycle",
+                            preview_data=preview_data, applied=applied, lifecycle=lifecycle,
+                        )
                     else:
                         counts["legacy_deferred"] += 1
+                        rollout_report.update_target_record(
+                            record, status="deferred", stage="lifecycle",
+                            diagnostic=f"lifecycle:RuntimeError:{str(lifecycle.get('outcome') or 'DEFERRED').upper()}",
+                            preview_data=preview_data, applied=applied, lifecycle=lifecycle,
+                        )
                 else:
                     counts[f"legacy_{disposition}"] += 1
-            except Exception:
+                    report_status = disposition if disposition in rollout_report.STATUSES else "failed"
+                    diagnostic = (
+                        _rollout_result_diagnostic(applied, repository, "apply_result")
+                        if disposition == "failed" else None
+                    )
+                    rollout_report.update_target_record(
+                        record, status=report_status, stage="apply", diagnostic=diagnostic,
+                        preview_data=preview_data, applied=applied,
+                    )
+            except Exception as error:
                 counts["legacy_failed"] += 1
+                diagnostic = _rollout_exception_diagnostic(error, repository, stage)
+                diagnostics[diagnostic] = diagnostics.get(diagnostic, 0) + 1
+                rollout_report.update_target_record(
+                    record, status="failed", stage=stage, diagnostic=diagnostic,
+                    preview_data=preview_data,
+                )
 
         # A missing or blocked release pin defers only schema-v2 Template Update.
         if template_update_allowed:
