@@ -10,7 +10,7 @@
   "bootstrap": {},
   "gateway": {
     "repository": "mojtaba-arvin/github-agent-gateway",
-    "commit": "93dc184645d2c109219b6538a99df2d2c2726094",
+    "commit": "d8bf5b60cf8f8bf2b74decbfa2e1bb6cd7a9a084",
     "enabled_task_types": [
       "inspect",
       "test",
@@ -34,7 +34,7 @@
     "repository_id": 1485549376,
     "app_id": 6081322,
     "visibility": "public",
-    "skill_version": "0.6.1",
+    "skill_version": "0.7.0",
     "child_bundle": {
       "status": "INSTALLED_QUALIFIED",
       "source_commit": "63db290e448822d25ab33904928cd25ad0425dae",
@@ -185,9 +185,9 @@
       },
       "github-agent-gateway": {
         "repository": "mojtaba-arvin/github-agent-gateway",
-        "version": "0.6.1",
+        "version": "0.7.0",
         "channel": "stable",
-        "commit": "93dc184645d2c109219b6538a99df2d2c2726094",
+        "commit": "d8bf5b60cf8f8bf2b74decbfa2e1bb6cd7a9a084",
         "contracts": {
           "request_protocol": "gateway-request:v1",
           "task_contract": "task-v1",
