@@ -1392,7 +1392,7 @@ def update_changelog(content: str, gateway_version: str, release: dict[str, Any]
     section = (
         f"## [{gateway_version}] - {date.today().isoformat()}\n\n"
         "### Fixed\n"
-        f"- Reconcile existing-consumer Template Update to Bootstrap {release['version']} from its verified release descriptor; preserve older immutable sources only for bound compatibility.\n\n"
+        f"- Reconcile existing-consumer Template Update and GH-021 self-adoption to Bootstrap {release['version']} from its verified release descriptor; preserve older Template Update sources only for bound compatibility.\n\n"
     )
     return content.replace(heading, heading + "\n\n" + section.rstrip() + "\n", 1)
 
@@ -1405,8 +1405,8 @@ def create_or_reuse_issue(gh: GitHub, release: dict[str, Any]) -> dict[str, Any]
         if marker in item.get("body", ""):
             return item
     return gh.api("POST", f"/repos/{GATEWAY_REPOSITORY}/issues", {
-        "title": f"fix(bootstrap): reconcile template update source v{release['version'].replace('.', '-')}",
-        "body": marker + "\n\nAutomatically generated from the verified public Bootstrap release descriptor. Review the exact source provenance and generated compatibility contract before merge.",
+        "title": f"fix(bootstrap): reconcile Bootstrap source pins v{release['version'].replace('.', '-')}",
+        "body": marker + "\n\nAutomatically generated from the verified public Bootstrap release descriptor. Advance both existing-consumer Template Update and GH-021 self-adoption to the latest immutable release, retain the previous Template Update source only for already-bound compatibility, and keep the self-adoption engine plus initial-adoption source pins independent.",
     })
 
 
@@ -1435,7 +1435,7 @@ def changed_files(original: dict[str, str], rendered: dict[str, str]) -> dict[st
 def reconcile(gh: GitHub, release: dict[str, Any]) -> str:
     issue = create_or_reuse_issue(gh, release)
     issue_number = issue["number"]
-    branch = f"feat/issue-{issue_number}"
+    branch = f"fix/issue-{issue_number}"
     pulls = gh.api("GET", f"/repos/{GATEWAY_REPOSITORY}/pulls?state=all&head={urllib.parse.quote(GATEWAY_REPOSITORY.split('/')[0] + ':' + branch)}&base=main&per_page=100")
     for pull in pulls:
         if pull.get("merged_at"):
@@ -1455,6 +1455,7 @@ def reconcile(gh: GitHub, release: dict[str, Any]) -> str:
         "skills/github-agent-gateway/SKILL.md",
         ".github/agent-capabilities.md",
         "tests/test_bootstrap_adoption_contract.py",
+        "tests/test_bootstrap_self_adoption.py",
         "tests/test_gateway_api_contract.py",
         "tests/test_gateway_queue.py",
     ]
@@ -1472,12 +1473,12 @@ def reconcile(gh: GitHub, release: dict[str, Any]) -> str:
     for path, content in changed.items():
         branch_content, branch_sha = gh.get_file(path, branch)
         if branch_content != content:
-            gh.put_file(path, branch, content, branch_sha, "fix(bootstrap): reconcile verified template update source")
+            gh.put_file(path, branch, content, branch_sha, "fix(bootstrap): reconcile verified Bootstrap source pins")
     pr = gh.api("POST", f"/repos/{GATEWAY_REPOSITORY}/pulls", {
-        "title": f"fix(bootstrap): reconcile template update source v{release['version'].replace('.', '-')}",
+        "title": f"fix(bootstrap): reconcile Bootstrap source pins v{release['version'].replace('.', '-')}",
         "head": branch,
         "base": "main",
-        "body": f"## Summary\n\n- Update existing-consumer Template Update to verified Bootstrap {release['version']}.\n- Preserve previous immutable sources only for already-bound work.\n- Keep initial-adoption and self-adoption source pins independent.\n- Update the executable contract, strict schema, capability catalog, documentation, and regression tests.\n- Do not bump Gateway VERSION or its product release; Bootstrap and Gateway release lifecycles remain independent.\n\nCloses #{issue_number}\n\nDescriptor SHA-256: {release['descriptor_sha256']}\nTag commit: {release['release_commit']}\nFunctional source commit: {release['functional_source_commit']}",
+        "body": f"## Summary\n\n- Advance existing-consumer Template Update and GH-021 self-adoption to verified Bootstrap {release['version']}.\n- Preserve previous immutable Template Update sources only for already-bound work.\n- Keep the immutable self-adoption engine and separate initial-adoption source pins unchanged.\n- Update executable pins, strict schemas, capability catalog, branch-enforcement and product documentation, and regression fixtures.\n- Do not bump Gateway VERSION or its product release; Bootstrap and Gateway release lifecycles remain independent.\n\nCloses #{issue_number}\n\nDescriptor SHA-256: {release['descriptor_sha256']}\nTag commit: {release['release_commit']}\nFunctional source commit: {release['functional_source_commit']}",
     })
     return pr["html_url"]
 
