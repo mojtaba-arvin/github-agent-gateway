@@ -6,7 +6,9 @@ import io
 import json
 import sys
 import unittest
+import urllib.error
 import zipfile
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -590,6 +592,97 @@ class BootstrapReleaseImpactTests(unittest.TestCase):
         classifier = (ROOT / "scripts/classify_bootstrap_release_impact.py").read_text(encoding="utf-8")
         self.assertIn('".github/bootstrap-consumer-rollout-state.json"', classifier)
         self.assertIn('handle.write("source_commit="', classifier)
+
+
+class GitHubRequestRetryTests(unittest.TestCase):
+    def setUp(self):
+        self.client = reconciler.GitHub("bootstrap-read-token", "gateway-write-token")
+        self.url = "https://api.github.com/repos/mojtaba-arvin/github-agent-gateway/contents/README.md"
+
+    def response(self):
+        result = mock.MagicMock()
+        result.__enter__.return_value = result
+        result.read.return_value = b'{"ok": true}'
+        result.headers = {}
+        return result
+
+    def http_error(self, status, retry_after=None):
+        headers = {} if retry_after is None else {"Retry-After": retry_after}
+        return urllib.error.HTTPError(
+            self.url, status, "temporary backend failure", headers, io.BytesIO(b"temporary")
+        )
+
+    def test_get_retries_503_and_honors_retry_after(self):
+        response = self.response()
+        with (
+            mock.patch.object(
+                reconciler.urllib.request, "urlopen",
+                side_effect=[self.http_error(503, "0.75"), response],
+            ) as urlopen,
+            mock.patch.object(reconciler.time, "sleep") as sleep,
+        ):
+            result, _ = self.client.request("GET", self.url)
+        self.assertEqual(result, {"ok": True})
+        self.assertEqual(urlopen.call_count, 2)
+        sleep.assert_called_once_with(0.75)
+
+    def test_retry_after_is_capped(self):
+        response = self.response()
+        with (
+            mock.patch.object(
+                reconciler.urllib.request, "urlopen",
+                side_effect=[self.http_error(503, "30"), response],
+            ),
+            mock.patch.object(reconciler.time, "sleep") as sleep,
+        ):
+            self.client.request("GET", self.url)
+        sleep.assert_called_once_with(reconciler.MAX_RETRY_AFTER_SECONDS)
+
+    def test_transient_get_retries_are_bounded(self):
+        with (
+            mock.patch.object(
+                reconciler.urllib.request, "urlopen",
+                side_effect=[self.http_error(503), self.http_error(503), self.http_error(503)],
+            ) as urlopen,
+            mock.patch.object(reconciler.time, "sleep") as sleep,
+        ):
+            with self.assertRaisesRegex(reconciler.ReconcileError, "returned 503"):
+                self.client.request("GET", self.url)
+        self.assertEqual(urlopen.call_count, reconciler.MAX_GET_ATTEMPTS)
+        self.assertEqual(sleep.call_count, reconciler.MAX_GET_ATTEMPTS - 1)
+
+    def test_transient_transport_timeout_retries_get(self):
+        response = self.response()
+        with (
+            mock.patch.object(
+                reconciler.urllib.request, "urlopen",
+                side_effect=[urllib.error.URLError(TimeoutError("temporary timeout")), response],
+            ) as urlopen,
+            mock.patch.object(reconciler.time, "sleep") as sleep,
+        ):
+            result, _ = self.client.request("GET", self.url)
+        self.assertEqual(result, {"ok": True})
+        self.assertEqual(urlopen.call_count, 2)
+        sleep.assert_called_once_with(reconciler.GET_RETRY_BACKOFF_SECONDS[0])
+
+    def test_mutation_requests_are_never_retried(self):
+        with (
+            mock.patch.object(
+                reconciler.urllib.request, "urlopen",
+                side_effect=self.http_error(503),
+            ) as urlopen,
+            mock.patch.object(reconciler.time, "sleep") as sleep,
+        ):
+            with self.assertRaisesRegex(reconciler.ReconcileError, "returned 503"):
+                self.client.request("PUT", self.url, {"content": "value"})
+        self.assertEqual(urlopen.call_count, 1)
+        sleep.assert_not_called()
+
+    def test_consumer_rollout_stops_when_release_classification_fails(self):
+        workflow = (ROOT / ".github/workflows/bootstrap-consumer-rollout.yml").read_text(encoding="utf-8")
+        classify_step = workflow.split("id: classify", 1)[1].split("id: source-pin", 1)[0]
+        self.assertNotIn("continue-on-error: true", classify_step)
+        self.assertIn("Require the verified release to be approved by Gateway GH-021", workflow)
 
 
 if __name__ == "__main__":
