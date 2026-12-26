@@ -192,7 +192,7 @@ class DispatchingMarkerObserveTests(unittest.TestCase):
         issue, comment, marker = fixture()
         issue["state"] = "closed"
         marker["status"] = "dispatching"
-        comment["body"] = observer.MARKER + "\\n" + json.dumps(marker)
+        comment["body"] = observer.MARKER + "\n" + json.dumps(marker)
         validated = observer.validate_marker(issue, comment, GATEWAY)
         load_record.return_value = (issue, comment, validated)
         updated_body = {}
