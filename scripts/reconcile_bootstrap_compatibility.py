@@ -571,7 +571,8 @@ def _is_additive_optional_schema_extension(
                     and len(old_value) == len(set(old_value))
                     and len(new_value) == len(set(new_value))
                     and set(old_value).issubset(new_value)
-                    and set(new_value) - set(old_value) == allowed
+                    and bool(set(new_value) - set(old_value))
+                    and (set(new_value) - set(old_value)).issubset(allowed)
                 )
             return old_value == new_value
         return type(old_value) is type(new_value) and old_value == new_value
