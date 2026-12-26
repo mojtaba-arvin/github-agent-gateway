@@ -339,6 +339,7 @@ SUPPORTED_MIGRATION_IDS = {
     "gateway-capabilities-v2",
     "legacy-inspect-preserve-v1",
     "update-policy-v1",
+    "template-update-three-way-v1",
 }
 MANAGED_OWNERS = {"bootstrap-managed", "repository-owned", "owner-managed", "externally-managed"}
 
@@ -751,7 +752,7 @@ def classify_release_impact(baseline: dict[str, Any], target: dict[str, Any]) ->
                         (
                             "$defs", "managed_path", "properties", "reconciliation",
                             "properties", "migration_id", "enum",
-                        ): {"update-policy-v1"}
+                        ): {"update-policy-v1", "template-update-three-way-v1"}
                     },
                 )
             ):
