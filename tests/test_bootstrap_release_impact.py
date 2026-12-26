@@ -847,8 +847,8 @@ class GitHubRequestRetryTests(unittest.TestCase):
                 "GITHUB_RUN_ID": "98765",
                 "GITHUB_RUN_ATTEMPT": "1",
             }
-            with mock.patch.dict(os.environ, environment, clear=False), \\
-                 mock.patch.object(impact, "GitHub", return_value=object()), \\
+            with mock.patch.dict(os.environ, environment, clear=False), \
+                 mock.patch.object(impact, "GitHub", return_value=object()), \
                  mock.patch.object(
                      impact,
                      "classify_latest",
