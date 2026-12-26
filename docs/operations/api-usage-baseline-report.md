@@ -553,7 +553,7 @@ Queue age is measured from the durable queue marker's `retry_at` to the discover
 | #13964 | #51403941809 | #51404454667 / 158832117756 | 147 s | 4 s | 14 s | 29 s | 17692204830 | 16 / 8,822 ms | GH-012 metadata read succeeded (#51404569963) |
 | #16683 | #51864408199 | #51864959555 / 160348455459 | 284 s | 91 s | 88 s | 27 s | 17878829388 | 16 / 7,891 ms | target preflight rejected the workflow-basename mismatch; no ref mutation |
 | #16692 | #51866179517 | #51866263704 / 160352616377 | 46 s | 17 s | 15 s | 19 s | 17880067025 | 14 / 5,348 ms | GH-020 update-branch verified, behind_by=0 |
-| #16696 | #51866751355 | #51866763702 / 160354215609 | 7 s | ~0 s (1 s timestamp skew) | 8 s | 27 s | 17879502648 | 15 / 8,748 ms | GH-005 batch deleted two refs; one ref rejected and was separately re-authorized |
+| #16696 | #51866751355 | #51866763702 / 160354215609 | 7 s | ~0 s (1 s timestamp skew) | 8 s | 27 s | 17879502648 | 15 / 8,748 ms | GH-005 batch #51866859919 deleted two refs; the remaining ref was rejected and then deleted_verified by explicit DISCARD batch #51867604533; all three stale refs are now gone |
 
 For the five successful direct wakes (n=5), nearest-rank p50/p95 are:
 - Preview-to-queue creation: **46 / 284 s**.
