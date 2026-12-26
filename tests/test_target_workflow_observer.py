@@ -171,6 +171,53 @@ class DispatchingMarkerDiscoveryTests(unittest.TestCase):
         self.assertEqual(records[0]["run_id"], 123)
 
 
+class DispatchingMarkerObserveTests(unittest.TestCase):
+    @patch.dict(os.environ, {
+        "GH_TOKEN": "gateway-token",
+        "GH_APP_TOKEN": "target-token",
+        "GATEWAY_REPOSITORY": GATEWAY,
+        "GITHUB_STEP_SUMMARY": "",
+    }, clear=False)
+    @patch("scripts.observe_target_workflows.write_output")
+    @patch("scripts.observe_target_workflows.apply_terminal_issue_policy", return_value="closed_completed")
+    @patch("scripts.observe_target_workflows.update_gateway_result_target_outcome")
+    @patch("scripts.observe_target_workflows.target_state", return_value=(
+        "target_succeeded", "target workflow completed successfully", "success"
+    ))
+    @patch("scripts.observe_target_workflows.load_record")
+    @patch("scripts.observe_target_workflows.request")
+    def test_dispatching_marker_is_reconciled_to_terminal_success_with_readback(
+        self, request, load_record, target_state, update_result, apply_policy, write_output
+    ):
+        issue, comment, marker = fixture()
+        issue["state"] = "closed"
+        marker["status"] = "dispatching"
+        comment["body"] = observer.MARKER + "\\n" + json.dumps(marker)
+        validated = observer.validate_marker(issue, comment, GATEWAY)
+        load_record.return_value = (issue, comment, validated)
+        updated_body = {}
+
+        def request_side_effect(token, method, path, payload=None):
+            if method == "PATCH":
+                updated_body["body"] = payload["body"]
+                return ({"id": 99, "body": updated_body["body"]}, {})
+            if method == "GET":
+                return ({"id": 99, "body": updated_body["body"]}, {})
+            raise AssertionError("observer must not redispatch or mutate the target")
+
+        request.side_effect = request_side_effect
+        observer.observe_command({"issue_number": 7, "comment_id": 99}, GATEWAY)
+
+        self.assertEqual([call.args[1] for call in request.call_args_list], ["PATCH", "GET"])
+        observed_marker = observer.parse_json_marker(updated_body["body"], observer.MARKER)
+        self.assertEqual(observed_marker["status"], "target_succeeded")
+        self.assertEqual(observed_marker["observed_conclusion"], "success")
+        target_state.assert_called_once()
+        update_result.assert_called_once()
+        apply_policy.assert_called_once()
+        write_output.assert_any_call("queue_wakeup", "true")
+
+
 class ObserverResponse:
     status = 200
     headers = {}
