@@ -416,6 +416,10 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
             rendered["tests/test_bootstrap_self_adoption.py"],
         )
         self.assertIn(
+            f"Bootstrap v{release['version']} Release commit {chr(96)}{{SELF_SOURCE}}{chr(96)}",
+            rendered["tests/test_bootstrap_adoption_contract.py"],
+        )
+        self.assertIn(
             f'BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT = "{release["release_commit"]}"',
             rendered["gateway/api_contract.py"],
         )

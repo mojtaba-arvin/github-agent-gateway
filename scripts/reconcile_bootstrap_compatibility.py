@@ -1169,7 +1169,7 @@ def update_product_catalog(content: str, newest: dict[str, Any], old_sha: str, o
     if old_self_phrase not in lines[self_index]:
         raise ReconcileError("Cannot locate the self-adoption product source pin")
     lines[self_index] = lines[self_index].replace(old_self_phrase, new_self_phrase, 1)
-    return "\n".join(lines) + "\n
+    return "\n".join(lines) + "\n"
 
 
 
@@ -1324,6 +1324,14 @@ def update_test_contract(content: str, newest: dict[str, Any], old_sha: str,
         updated, pin_count = re.subn(pattern, rf'\g<1>{newest["release_commit"]}\g<2>', updated, count=1)
         if pin_count != 1 and f'"{newest["release_commit"]}"' not in updated:
             raise ReconcileError("Cannot update a pinned self-adoption or branch-enforcement test assertion")
+    tick = chr(96)
+    catalog_source_pattern = (
+        r"Bootstrap v[0-9.]+ Release commit " + re.escape(tick) + r"\{SELF_SOURCE\}" + re.escape(tick)
+    )
+    catalog_source_replacement = f"Bootstrap v{newest['version']} Release commit {tick}{{SELF_SOURCE}}{tick}"
+    updated, catalog_source_count = re.subn(catalog_source_pattern, catalog_source_replacement, updated, count=1)
+    if catalog_source_count != 1 and catalog_source_replacement not in updated:
+        raise ReconcileError("Cannot update the self-adoption source version assertion in contract tests")
     initial_source = re.search(
         r'assertEqual\(BOOTSTRAP_SOURCE_COMMIT, "([0-9a-f]{40})"\)',
         updated,
@@ -1331,7 +1339,7 @@ def update_test_contract(content: str, newest: dict[str, Any], old_sha: str,
     if initial_source is None:
         raise ReconcileError("Cannot locate the independent initial-adoption source pin in contract tests")
     # The raw schema count includes self-adoption fields, plus initial-adoption fields when they share the primary release commit.
-    expected_schema_count = 11 if newest["release_commit"] == initial_source.group(1) else 9
+    expected_schema_count = 15 if newest["release_commit"] == initial_source.group(1) else 13
     updated, count = re.subn(
         r"(schema_text\.count\(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT\), )\d+(\))",
         rf"\g<1>{expected_schema_count}\g<2>",
