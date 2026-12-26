@@ -2421,16 +2421,22 @@ class AsynchronousApplyDispatchTests(unittest.TestCase):
                 "QUEUE": json.dumps([malformed, request]),
                 "GITHUB_REPOSITORY": "mojtaba-arvin/github-agent-gateway",
                 "DEFERRED_REQUEST_IDS": json.dumps(["deferred-request-456"]),
+                "GATEWAY_DISPATCH_MAX_WORKERS": "7",
                 "GITHUB_STEP_SUMMARY": str(summary_path),
             }):
                 with patch.object(dispatch_gateway_apply, "dispatch_requests", return_value=(
                     ["valid-request-123"], [{"request_id": "malformed-request-123", "error": "preview_run_url is invalid"}]
-                )):
+                )) as dispatch_mock:
                     self.assertEqual(dispatch_gateway_apply.main(), 0)
+            dispatch_mock.assert_called_once_with(
+                [malformed, request], "mojtaba-arvin/github-agent-gateway", max_workers=7
+            )
             summary = summary_path.read_text(encoding="utf-8")
+            self.assertIn("Dispatch worker limit: 7", summary)
             self.assertIn("Selected:", summary)
             self.assertIn("Dispatched:", summary)
             self.assertIn("Failed:", summary)
+            self.assertIn("Ambiguous:", summary)
             self.assertIn("Deferred:", summary)
             self.assertIn("malformed-request-123", summary)
             self.assertIn("valid-request-123", summary)
