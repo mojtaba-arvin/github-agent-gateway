@@ -120,6 +120,15 @@ class TargetMarkerValidationTests(unittest.TestCase):
         self.assertEqual(validated["run_id"], 123)
         self.assertEqual(validated["comment_id"], 99)
 
+    def test_accepts_dispatching_marker_as_nonterminal(self):
+        issue, comment, marker = fixture()
+        issue["state"] = "closed"
+        marker["status"] = "dispatching"
+        comment["body"] = observer.MARKER + "\\n" + json.dumps(marker)
+        validated = observer.validate_marker(issue, comment, GATEWAY)
+        self.assertEqual(validated["status"], "dispatching")
+        self.assertEqual(validated["run_id"], 123)
+
     def test_rejects_marker_with_wrong_body_digest_or_actor(self):
         issue, comment, marker = fixture()
         marker["request_digest"] = "0" * 64
@@ -139,6 +148,27 @@ class TargetMarkerValidationTests(unittest.TestCase):
         issue, comment, marker = fixture()
         comment["user"] = {"id": 123, "login": "untrusted-user"}
         self.assertIsNone(observer.validate_marker(issue, comment, GATEWAY))
+
+
+class DispatchingMarkerDiscoveryTests(unittest.TestCase):
+    @patch("scripts.observe_target_workflows.load_issue_comments")
+    @patch("scripts.observe_target_workflows.paginate")
+    @patch("scripts.observe_target_workflows.request")
+    def test_discovery_keeps_closed_dispatching_request_eligible(self, request, paginate, load_comments):
+        issue, comment, marker = fixture()
+        issue["state"] = "closed"
+        marker["status"] = "dispatching"
+        comment["body"] = observer.MARKER + "\\n" + json.dumps(marker)
+        request.return_value = ({"id": 123, "full_name": GATEWAY}, {})
+        paginate.side_effect = [[issue], []]
+        load_comments.return_value = {issue["number"]: [comment]}
+
+        records = observer.discover("gateway-token", GATEWAY)
+
+        self.assertEqual(len(records), 1)
+        self.assertEqual(records[0]["issue_number"], issue["number"])
+        self.assertEqual(records[0]["status"], "dispatching")
+        self.assertEqual(records[0]["run_id"], 123)
 
 
 class ObserverResponse:
@@ -316,6 +346,23 @@ class TargetRunObservationTests(unittest.TestCase):
             "status": "completed", "conclusion": "success",
         }, {})
         status, summary, conclusion = observer.target_state("target-token", self.record)
+        self.assertEqual(status, "target_succeeded")
+        self.assertEqual(conclusion, "success")
+
+    @patch("scripts.observe_target_workflows.request")
+    def test_dispatching_marker_can_be_observed_to_terminal_success(self, request):
+        issue, comment, marker = fixture()
+        marker["status"] = "dispatching"
+        comment["body"] = observer.MARKER + "\\n" + json.dumps(marker)
+        record = observer.validate_marker(issue, comment, GATEWAY)
+        request.return_value = ({
+            "id": 123, "repository": {"full_name": TARGET}, "workflow_id": 88,
+            "path": ".github/workflows/ci.yml@refs/heads/main", "head_sha": "a" * 40,
+            "head_branch": "main", "html_url": record["run_url"],
+            "event": "workflow_dispatch", "display_title": f"CI / {REQUEST_ID}",
+            "status": "completed", "conclusion": "success",
+        }, {})
+        status, summary, conclusion = observer.target_state("target-token", record)
         self.assertEqual(status, "target_succeeded")
         self.assertEqual(conclusion, "success")
 
