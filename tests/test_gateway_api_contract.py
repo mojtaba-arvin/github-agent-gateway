@@ -182,6 +182,12 @@ class GatewayRequestContractTests(unittest.TestCase):
         self.assertIn("Gateway child v0.4.0 at 1adf15e1a814099b07c9430b4a83ce0162de8e26", source_comment)
         capability_catalog = json.loads((root / "docs/reference/gateway/github-app-capabilities.json").read_text(encoding="utf-8"))
         capability = next(item for item in capability_catalog["capabilities"] if item["id"] == "GH-021")
+        implementation_notes = capability["implementation_notes"]
+        self.assertIn("existing-adopter Template Update uses immutable Bootstrap v1.1.3 release commit 944e2a687ca46dd47eab3f801056e1f9c04024bc", implementation_notes)
+        self.assertIn("Current new-work Template Update source is immutable Bootstrap v1.1.3 release commit 944e2a687ca46dd47eab3f801056e1f9c04024bc", implementation_notes)
+        self.assertIn("v1.0.15 source 9e297a267ea102606bc31cdea201d23c57e8c0a8 and v1.1.0 source 75fb12ba67215479cb8a706900b64f2b5318c1fc are compatibility-only", implementation_notes)
+        self.assertNotIn("existing-adopter Template Update uses the immutable Bootstrap v0.2.20 release commit", implementation_notes)
+        self.assertNotIn("Current new-work source is the immutable Bootstrap v0.2.20 release commit", implementation_notes)
         self.assertEqual(capability["parameters"]["template_update"]["gateway_child"], {
             "gateway_version": "0.4.0",
             "gateway_ref": "1adf15e1a814099b07c9430b4a83ce0162de8e26",
