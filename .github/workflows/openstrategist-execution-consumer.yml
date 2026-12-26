@@ -34,7 +34,7 @@ jobs:
   consume:
     if: github.ref == 'refs/heads/main' && github.actor == 'mojtaba-repository-automation[bot]'
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 150
     permissions:
       contents: read
       issues: write
