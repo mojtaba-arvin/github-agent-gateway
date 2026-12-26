@@ -1153,7 +1153,7 @@ class GatewayQueueRecordTests(unittest.TestCase):
             request=opened.call_args.args[0]
             payload=json.loads(request.data)
             self.assertEqual(payload["variables"]["n0"],42)
-            self.assertIn("comments(last: 50)",payload["query"])
+            self.assertIn("comments(last: 20)",payload["query"])
             self.assertEqual(result[42][1],False)
             self.assertEqual(result[42][0][0]["id"],123)
             self.assertEqual(result[42][0][0]["user"]["login"],"github-actions[bot]")
@@ -1163,9 +1163,48 @@ class GatewayQueueRecordTests(unittest.TestCase):
         finally:
             METRICS.update(previous)
 
-    def test_graphql_comment_batch_rejects_more_than_five_issues(self):
+    def test_graphql_comment_batch_rejects_more_than_ten_issues(self):
         with self.assertRaises(ValueError):
-            graphql_comment_batch("token","owner","repo",[{"number":n} for n in range(1,7)])
+            graphql_comment_batch("token","owner","repo",[{"number":n} for n in range(1,12)])
+
+    def test_graphql_comment_batch_rejects_oversized_comment_window(self):
+        import json
+        from unittest.mock import patch
+        class Response:
+            status=200
+            headers={}
+            def __enter__(self): return self
+            def __exit__(self,*args): return False
+            def read(self,n):
+                nodes=[{"databaseId":i,"body":"comment","createdAt":"2026-12-12T10:00:00Z",
+                    "url":"https://github.com/mojtaba-arvin/github-agent-gateway/issues/42#issuecomment-"+str(i),
+                    "author":{"login":"github-actions"}} for i in range(21)]
+                return json.dumps({"data":{"repository":{"issue_0":{"comments":{
+                    "nodes":nodes,"pageInfo":{"hasPreviousPage":False}}}},
+                    "rateLimit":{"cost":1,"remaining":4900}}}).encode()
+        with patch("scripts.process_gateway_queue.urllib.request.urlopen",return_value=Response()):
+            with self.assertRaises(ValueError):
+                graphql_comment_batch("token","owner","repo",[{"number":42}])
+
+    def test_issue_comment_loading_uses_ten_issue_graphql_batches(self):
+        from unittest.mock import patch
+        issues=[{"number":n,"labels":[{"name":"gateway-request"}]} for n in range(1,12)]
+        batch_sizes=[]
+        def batch(_token,_owner,_name,batch_issues):
+            batch_sizes.append(len(batch_issues))
+            return {item["number"]:([{"id":item["number"],"body":"gateway-queue:v1\\n{}",
+                "user":{"login":"github-actions[bot]"},"created_at":"2026-12-12T10:00:00Z",
+                "html_url":""}],False) for item in batch_issues}
+        previous=dict(METRICS)
+        try:
+            for key in METRICS: METRICS[key]=0
+            with patch("scripts.process_gateway_queue.graphql_comment_batch",side_effect=batch), \
+                 patch("scripts.process_gateway_queue.pages",side_effect=AssertionError("REST fallback was unexpected")):
+                result=load_issue_comments("token","owner","repo","owner/repo","1",issues)
+            self.assertEqual(batch_sizes,[10,1])
+            self.assertEqual(set(result),set(range(1,12)))
+        finally:
+            METRICS.update(previous)
 
     def test_graphql_http_rate_limit_updates_shared_failure_metrics(self):
         import io
