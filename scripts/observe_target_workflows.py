@@ -478,7 +478,7 @@ def validate_marker(issue: dict[str, Any], comment: dict[str, Any], gateway_repo
             or run_url != f"https://github.com/{repository}/actions/runs/{run_id}"):
         return None
     status = marker.get("status")
-    if status not in {"target_queued", "target_running", "target_unavailable", "target_succeeded", "target_failed", "target_cancelled"}:
+    if status not in {"dispatching", "target_queued", "target_running", "target_unavailable", "target_succeeded", "target_failed", "target_cancelled"}:
         return None
     return {
         "issue_number": issue.get("number"),
