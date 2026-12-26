@@ -43,7 +43,7 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
                 if path.endswith("/pulls?state=open&base=main&per_page=100"):
                     return [{
                         "html_url": "https://github.com/mojtaba-arvin/github-agent-gateway/pull/17428",
-                        "body": f"{marker}\\n\\nDepends on #17406",
+                        "body": f"{marker}\n\nDepends on #17406",
                     }]
                 if path.endswith("/pulls/17406"):
                     return {"merged_at": "2026-12-26T15:00:00Z" if self.dependency_merged else None}
