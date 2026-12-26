@@ -505,6 +505,8 @@ def _is_additive_optional_schema_extension(
     new_schema: Any,
     *,
     allowed_enum_additions: dict[tuple[str, ...], set[str]] | None = None,
+    allowed_property_additions: dict[tuple[str, ...], Any] | None = None,
+    allowed_definition_additions: dict[tuple[str, ...], Any] | None = None,
 ) -> bool:
     """Accept optional additions while preserving old constraints; allow only explicitly bound enum extensions."""
     if not isinstance(old_schema, dict) or not isinstance(new_schema, dict):
@@ -518,6 +520,8 @@ def _is_additive_optional_schema_extension(
         "patternProperties",
     }
     allowed_enum_additions = allowed_enum_additions or {}
+    allowed_property_additions = allowed_property_additions or {}
+    allowed_definition_additions = allowed_definition_additions or {}
 
     def blocks_added_properties(parent: dict[str, Any]) -> bool:
         for guard in unsafe_property_guards:
@@ -541,8 +545,26 @@ def _is_additive_optional_schema_extension(
                     if not isinstance(old_map, dict) or not isinstance(new_map, dict):
                         return False
                     added = set(new_map) - set(old_map)
-                    if key == "properties" and added and blocks_added_properties(old_value):
-                        return False
+                    if key == "properties" and added:
+                        if allowed_property_additions and any(
+                            path + (key, name) not in allowed_property_additions
+                            or new_map[name] != allowed_property_additions[path + (key, name)]
+                            for name in added
+                        ):
+                            return False
+                        if blocks_added_properties(old_value) and any(
+                            path + (key, name) not in allowed_property_additions
+                            or new_map[name] != allowed_property_additions[path + (key, name)]
+                            for name in added
+                        ):
+                            return False
+                    if key in {"$defs", "definitions"} and added and allowed_definition_additions:
+                        if any(
+                            path + (key, name) not in allowed_definition_additions
+                            or new_map[name] != allowed_definition_additions[path + (key, name)]
+                            for name in added
+                        ):
+                            return False
                     for name, old_definition in old_map.items():
                         if name not in new_map or not compatible(
                             old_definition, new_map[name], path + (key, name)
@@ -754,6 +776,41 @@ def classify_release_impact(baseline: dict[str, Any], target: dict[str, Any]) ->
                             "$defs", "managed_path", "properties", "reconciliation",
                             "properties", "migration_id", "enum",
                         ): {"update-policy-v1", "template-update-three-way-v1"}
+                    },
+                    allowed_property_additions={
+                        ("properties", "update_policy"): {"$ref": "#/$defs/update_policy"},
+                        ("$defs", "managed_path", "properties", "source_sha256"): {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{64}$",
+                        },
+                    },
+                    allowed_definition_additions={
+                        ("$defs", "update_policy"): {
+                            "type": "object",
+                            "additionalProperties": False,
+                            "required": [
+                                "contract_version",
+                                "enabled",
+                                "auto_merge",
+                                "update_channels",
+                                "require_required_checks",
+                                "require_exact_preview_apply_binding",
+                            ],
+                            "properties": {
+                                "contract_version": {"const": 1},
+                                "enabled": {"type": "boolean"},
+                                "auto_merge": {
+                                    "enum": ["when_required_checks_pass", "never"]
+                                },
+                                "update_channels": {
+                                    "type": "array",
+                                    "minItems": 1,
+                                    "items": {"enum": ["compatible", "registered_migration"]},
+                                },
+                                "require_required_checks": {"const": True},
+                                "require_exact_preview_apply_binding": {"const": True},
+                            },
+                        }
                     },
                 )
             ):
