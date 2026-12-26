@@ -5,6 +5,7 @@ import hashlib, json, tempfile, unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 from pathlib import Path
+from gateway.queue_config import queue_max_batch, dispatch_max_workers
 from scripts.process_gateway_queue import QueueAPIError, handle_queue_api_error, parse_marker, render, epoch, validation_environment, is_gateway_request_issue, next_page_path, parse_result, matching_results, terminal_record, lease_run_action, is_exact_queue_run, parse_actions_run_id, MAX_BATCH, queue_batch_slot_disposition, lease_minutes_for_parallel_batch, admitted_gateway_revision, reserve_target_repository, idempotency_scope_for_request, dispatch_is_authorized, queue_attempt_state, validate_batch_authorization, quarantine_request, finalize_duplicate_request, manual_review_report, METRICS, api, api_with_workflow_job_token, index_manual_review, comment_scan_group, targeted_reconciliation_issue, has_reconciliation_label, should_run_manual_review_diagnosis, graphql_comment_batch, load_issue_comments, close_terminal_issue, is_serialized_inbox_self_dispatch, orphan_inbox_diagnosis, correlated_preview_run, render_inbox_diagnosis, workflow_run_pages, repository_queued_run_inventory, queue_continuation_decision, next_scheduled_queue_scan, queue_lag_warning, queue_lag_summary_lines, write_queue_step_summary, queue_decision_record, runner_state_snapshot, queue_workflow_state, classify_queued_workflow_run, verified_result_comments_for_record, is_exact_apply_run, is_exact_legacy_apply_run, is_exact_preview_run, payload_targets_repository, recovery_dispatch_action, requeue_failed_dispatch, inspect_preview_run, inspect_legacy_apply_run, is_exact_legacy_recovery_apply_run, legacy_gh022_payload_matches, merge_queue_marker_history, restore_retry_admission_record, reconcile_terminal_result_after_marker_conflict, preview_only_marker_conflict_candidate, resolve_preview_only_marker_conflict, should_load_issue_comments, bounded_pages, request_identity_mismatch_fields, MAX_RECOVERY_RECONCILE_PAGES, MAX_RECOVERY_RECONCILE_ISSUES, MAX_RECOVERY_DISPATCHING_RECORDS, MAX_TERMINAL_RECOVERY_PAGES, MAX_TERMINAL_RECOVERY_ISSUES
 
 class RepositoryQueuedRunInventoryCredentialTests(unittest.TestCase):
@@ -2407,6 +2408,7 @@ class AsynchronousApplyDispatchTests(unittest.TestCase):
         self.assertEqual(failures, [{
             "request_id": "failed-request",
             "error": "workflow_dispatch was not accepted",
+            "outcome_ambiguous": True,
         }])
 
     def test_per_request_dispatch_failure_keeps_batch_job_successful_and_reports_ids(self):
@@ -2420,16 +2422,22 @@ class AsynchronousApplyDispatchTests(unittest.TestCase):
                 "QUEUE": json.dumps([malformed, request]),
                 "GITHUB_REPOSITORY": "mojtaba-arvin/github-agent-gateway",
                 "DEFERRED_REQUEST_IDS": json.dumps(["deferred-request-456"]),
+                "GATEWAY_DISPATCH_MAX_WORKERS": "7",
                 "GITHUB_STEP_SUMMARY": str(summary_path),
             }):
                 with patch.object(dispatch_gateway_apply, "dispatch_requests", return_value=(
                     ["valid-request-123"], [{"request_id": "malformed-request-123", "error": "preview_run_url is invalid"}]
-                )):
+                )) as dispatch_mock:
                     self.assertEqual(dispatch_gateway_apply.main(), 0)
+            dispatch_mock.assert_called_once_with(
+                [malformed, request], "mojtaba-arvin/github-agent-gateway", max_workers=7
+            )
             summary = summary_path.read_text(encoding="utf-8")
+            self.assertIn("Dispatch worker limit: 7", summary)
             self.assertIn("Selected:", summary)
             self.assertIn("Dispatched:", summary)
             self.assertIn("Failed:", summary)
+            self.assertIn("Ambiguous:", summary)
             self.assertIn("Deferred:", summary)
             self.assertIn("malformed-request-123", summary)
             self.assertIn("valid-request-123", summary)
@@ -2943,3 +2951,146 @@ class QueueCommentIssueSelectionTests(unittest.TestCase):
             self.issue("open",["gateway-manual-review","gateway-request"]),"manual_review"
         ))
 
+
+
+class QueueThroughputOverrideTests(unittest.TestCase):
+    def test_production_defaults_remain_conservative(self):
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(queue_max_batch(), 5)
+            self.assertEqual(dispatch_max_workers(), 1)
+
+    def test_manual_throughput_overrides_are_bounded(self):
+        with patch.dict(os.environ, {
+            "GATEWAY_QUEUE_MAX_BATCH": "100",
+            "GATEWAY_DISPATCH_MAX_WORKERS": "20",
+        }, clear=True):
+            self.assertEqual(queue_max_batch(), 100)
+            self.assertEqual(dispatch_max_workers(), 20)
+
+    def test_invalid_throughput_overrides_fail_closed(self):
+        for value in ("0", "101", "-1", "1.5", "true", ""):
+            with patch.dict(os.environ, {"GATEWAY_QUEUE_MAX_BATCH": value}, clear=True):
+                with self.subTest(queue_max_batch=value), self.assertRaises(ValueError):
+                    queue_max_batch()
+        for value in ("0", "21", "-1", "1.5", "true", ""):
+            with patch.dict(os.environ, {"GATEWAY_DISPATCH_MAX_WORKERS": value}, clear=True):
+                with self.subTest(dispatch_max_workers=value), self.assertRaises(ValueError):
+                    dispatch_max_workers()
+
+    def test_batch_override_never_bypasses_same_target_serialization(self):
+        with patch.dict(os.environ, {"GATEWAY_QUEUE_MAX_BATCH": "100"}, clear=True):
+            selected = set()
+            self.assertEqual(queue_batch_slot_disposition(0, selected, "owner/hot"), "selected")
+            self.assertEqual(queue_batch_slot_disposition(1, selected, "owner/hot"), "target_serialization")
+            self.assertEqual(queue_batch_slot_disposition(100, selected, "owner/other"), "batch_limit")
+
+    def test_dispatch_worker_pool_is_bounded_and_preserves_result_order(self):
+        import json
+        import threading
+        import time
+        from types import SimpleNamespace
+        from scripts.dispatch_gateway_apply import dispatch_requests
+
+        active = 0
+        peak = 0
+        lock = threading.Lock()
+        requests = []
+        for index in range(6):
+            requests.append({
+                "issue_number": 12000 + index,
+                "actor_id": 6056661,
+                "request_id": f"parallel-request-{index:03d}",
+                "request_digest": "a" * 64,
+                "repository": f"mojtaba-arvin/parallel-target-{index:03d}",
+                "preview_run_url": f"https://github.com/mojtaba-arvin/parallel-target-{index:03d}/actions/runs/8200",
+                "gateway_sha": "b" * 40,
+                "queue_attempt": 1,
+                "queue_run_id": 8200,
+                "idempotency_key": "",
+                "operation": "workflow.dispatch",
+            })
+
+        def runner(_command, **kwargs):
+            nonlocal active, peak
+            request_id = json.loads(kwargs["input"])["inputs"]["request_id"]
+            with lock:
+                active += 1
+                peak = max(peak, active)
+            time.sleep(0.04)
+            with lock:
+                active -= 1
+            return SimpleNamespace(returncode=1 if request_id == "parallel-request-002" else 0)
+
+        accepted, failures = dispatch_requests(
+            requests,
+            "mojtaba-arvin/github-agent-gateway",
+            runner=runner,
+            max_workers=3,
+        )
+        self.assertEqual(
+            accepted,
+            ["parallel-request-000", "parallel-request-001", "parallel-request-003",
+             "parallel-request-004", "parallel-request-005"],
+        )
+        self.assertEqual([item["request_id"] for item in failures], ["parallel-request-002"])
+        self.assertGreater(peak, 1)
+        self.assertLessEqual(peak, 3)
+
+    def test_dispatch_worker_pool_isolates_ambiguous_runner_failures(self):
+        import json
+        from types import SimpleNamespace
+        from scripts.dispatch_gateway_apply import dispatch_requests
+
+        requests = []
+        for index in range(3):
+            requests.append({
+                "issue_number": 12100 + index,
+                "actor_id": 6056661,
+                "request_id": f"ambiguous-request-{index:03d}",
+                "request_digest": "c" * 64,
+                "repository": f"mojtaba-arvin/ambiguous-target-{index:03d}",
+                "preview_run_url": f"https://github.com/mojtaba-arvin/ambiguous-target-{index:03d}/actions/runs/8300",
+                "gateway_sha": "d" * 40,
+                "queue_attempt": 1,
+                "queue_run_id": 8300,
+                "idempotency_key": "",
+                "operation": "workflow.dispatch",
+            })
+
+        def runner(_command, **kwargs):
+            request_id = json.loads(kwargs["input"])["inputs"]["request_id"]
+            if request_id == "ambiguous-request-001":
+                raise TimeoutError("simulated transport reset")
+            return SimpleNamespace(returncode=0)
+
+        accepted, failures = dispatch_requests(
+            requests,
+            "mojtaba-arvin/github-agent-gateway",
+            runner=runner,
+            max_workers=3,
+        )
+        self.assertEqual(accepted, ["ambiguous-request-000", "ambiguous-request-002"])
+        self.assertEqual(len(failures), 1)
+        self.assertEqual(failures[0]["request_id"], "ambiguous-request-001")
+        self.assertTrue(failures[0]["outcome_ambiguous"])
+        self.assertEqual(failures[0]["error_class"], "TimeoutError")
+
+    def test_dispatch_worker_pool_rejects_out_of_range_values(self):
+        from scripts.dispatch_gateway_apply import dispatch_requests
+        with self.assertRaises(ValueError):
+            dispatch_requests([], "mojtaba-arvin/github-agent-gateway", max_workers=0)
+        with self.assertRaises(ValueError):
+            dispatch_requests([], "mojtaba-arvin/github-agent-gateway", max_workers=21)
+
+    def test_queue_workflow_exposes_and_propagates_manual_overrides(self):
+        workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
+        self.assertIn("queue_max_batch:", workflow)
+        self.assertIn("dispatch_max_workers:", workflow)
+        self.assertIn("GATEWAY_QUEUE_MAX_BATCH:", workflow)
+        self.assertIn("GATEWAY_DISPATCH_MAX_WORKERS:", workflow)
+        self.assertIn("inputs[queue_max_batch]", workflow)
+        self.assertIn("inputs[dispatch_max_workers]", workflow)
+        self.assertIn("default: 5", workflow)
+        self.assertIn("default: 1", workflow)
+        self.assertIn("concurrency:", workflow)
+        self.assertIn("cancel-in-progress: false", workflow)
