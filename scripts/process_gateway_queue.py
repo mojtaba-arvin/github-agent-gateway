@@ -10,6 +10,7 @@ if str(ROOT) not in sys.path: sys.path.insert(0,str(ROOT))
 from gateway.result_rendering import extract_result_json
 from typing import Any
 from gateway.rate_limit import is_rate_limit_response
+from gateway.queue_config import queue_max_batch, dispatch_max_workers
 from gateway.api_usage import ApiUsageCollector, capture_api_usage, operation_variant_for_request, record_api_request
 from gateway.api_cli import write_usage_artifact
 from gateway.issue_lifecycle import close_reason_for_result
@@ -56,7 +57,7 @@ METRICS={"api_calls":0,"api_reads":0,"api_writes":0,"api_errors":0,"http_error_r
     "active_queue_issues_scanned":0,"manual_review_issues_scanned":0,"other_issues_scanned":0,
     "active_queue_comments_pages":0,"manual_review_comments_pages":0,"other_comments_pages":0,
     "active_queue_comments_elapsed_ms":0,"manual_review_comments_elapsed_ms":0,"other_comments_elapsed_ms":0,
-    "graphql_comment_batches":0,"graphql_comment_cost":0,"graphql_comment_remaining":-1,"graphql_comment_fallback_issues":0,"graphql_comment_marker_fallback_issues":0,"graphql_comment_errors":0,"reconciliation_reason_counts":{},"reconciliation_unresolved_reason_counts":{},"reconciliation_resolution_counts":{},"reconciliation_resolutions_by_outcome":{},"reconciliation_false_positive_count":0,"reconciliation_cases_created":0,"reconciliation_owner_notifications":0,"reconciliation_duplicate_events_suppressed":0,"manual_review_age_seconds":[]}
+    "graphql_comment_batches":0,"graphql_comment_cost":0,"graphql_comment_remaining":-1,"graphql_comment_fallback_issues":0,"graphql_comment_marker_fallback_issues":0,"graphql_comment_errors":0,"reconciliation_reason_counts":{},"reconciliation_unresolved_reason_counts":{},"reconciliation_resolution_counts":{},"reconciliation_resolutions_by_outcome":{},"reconciliation_false_positive_count":0,"reconciliation_cases_created":0,"reconciliation_owner_notifications":0,"reconciliation_duplicate_events_suppressed":0,"manual_review_age_seconds":[],"queue_batch_limit":MAX_BATCH,"dispatch_max_workers":1}
 def has_reconciliation_label(labels:set[str])->bool:
     return bool({MANUAL_REVIEW_LABEL,LEGACY_MANUAL_REVIEW_LABEL,LEGACY_AWAITING_MERGE_LABEL}&labels)
 
@@ -2215,7 +2216,7 @@ def queue_batch_slot_disposition(ready_count:int,selected:set[str]|None,reposito
     """Reserve a bounded batch slot and one mutation per target, returning a stable deferral reason."""
     if type(ready_count) is not int or ready_count<0:
         raise ValueError("ready count must be a non-negative integer")
-    if ready_count>=MAX_BATCH:
+    if ready_count>=queue_max_batch():
         return "batch_limit"
     if selected is None:
         return "available"
@@ -2380,6 +2381,8 @@ def capture_queue_api_usage(function):
 @capture_queue_api_usage
 def main()->int:
     MUTATION_EVIDENCE.clear()
+    METRICS["queue_batch_limit"] = queue_max_batch()
+    METRICS["dispatch_max_workers"] = dispatch_max_workers()
     scan_started=time.monotonic()
     token=os.environ.get("GH_TOKEN",""); repository=os.environ.get("GITHUB_REPOSITORY",""); repository_id=os.environ.get("GATEWAY_REPOSITORY_ID",""); current_sha=os.environ.get("GITHUB_SHA","")
     if not token or repository.count("/")!=1 or not repository_id.isdigit() or len(current_sha)!=40: raise SystemExit("queue runner context is incomplete")
