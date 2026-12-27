@@ -34,12 +34,12 @@ A v1 manifest contains:
 
 - `schema_version`, `batch_id`, creation timestamp, and canonical manifest digest;
 - at most 100 subrequests;
-- for each subrequest: unique `request_id`, exact target repository, registered operation, validated parameters, and idempotency key.
+- for each subrequest: exact target repository, registered operation, validated parameters, and batch-scoped identity. V1 derives `request_id` as `<batch_id>-<ordinal>` and `idempotency_key` as `<batch_id>:<ordinal>`; admission performs one exact batch-ID duplicate lookup before leasing.
 
 Validation rules:
 
 - Enforce a strict serialized-size ceiling below GitHub's Issue body limit (proposed maximum 60,000 bytes).
-- Reject duplicate request IDs, duplicate idempotency keys, malformed operations, unknown parameters, and digest mismatches.
+- Reject duplicate request IDs, duplicate idempotency keys, identities not scoped to the batch ID, reused batch IDs, malformed operations, unknown parameters, and digest mismatches.
 - V1 is restricted to public target repositories and registered read-only operations such as repository metadata reads. Private target names must not be placed in a public batch Issue.
 - Allow repeated targets in a batch, but group all subrequests for the same repository into one matrix worker and execute them sequentially within that worker. Across batches, retain one active mutation reservation per target. This makes repeated-target cohorts measurable without permitting overlap; the 100/minute performance target applies to the distinct-target read-only cohort, while repeated-target acceptance proves serialization and bounded backlog rather than requiring 100/minute.
 - Do not put request/response bodies, tokens, raw URLs, or arbitrary target metadata into telemetry or result comments.
