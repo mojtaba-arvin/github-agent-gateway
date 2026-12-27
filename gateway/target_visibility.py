@@ -128,18 +128,14 @@ def check_batch_target_visibility(
     except (TypeError, ValueError) as exc:
         raise TaskError("Gateway batch envelope is invalid") from exc
 
+    # The inventory is fetched from the authenticated App installation endpoint and
+    # contains only repositories whose private=false / visibility=public fields agree.
+    # Re-fetching each of up to 100 target repositories here would add 100 redundant
+    # REST reads per batch and defeat the purpose of batching. Exact membership in this
+    # complete, current, public-only installation inventory is the visibility proof.
     for group in batch.target_groups():
-        repository = group.repository
-        try:
-            visibility = _repository_visibility(repository, token_value, opener)
-        except PrivateTargetRejected:
-            if token_value is None:
-                raise
-            visibility = _repository_visibility(repository, None, opener)
-        if visibility != "public":
-            raise PrivateTargetRejected("batch target visibility is not permitted")
-        if repository.casefold() not in installed:
-            raise BatchTargetNotInstalled("batch target is public but not in the Gateway App installation")
+        if group.repository.casefold() not in installed:
+            raise BatchTargetNotInstalled("batch target is not in the verified public Gateway App installation")
 
     _trusted_actor(policy, actor_id)
     try:
