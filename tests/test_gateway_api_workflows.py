@@ -728,13 +728,19 @@ class ReleaseAppProfileWorkflowTests(unittest.TestCase):
 
 
 class GatewayStateReconciliationConcurrencyTests(unittest.TestCase):
-    def test_queue_and_batch_recovery_preserve_pending_single_writer_runs(self):
-        queue = (ROOT / ".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
-        recovery = (ROOT / ".github/workflows/gateway-inbox-batch-admission-recovery.yml").read_text(encoding="utf-8")
-        for workflow in (queue, recovery):
-            self.assertIn("gateway-inbox-state-reconciliation", workflow)
-            self.assertIn("queue: max", workflow)
-            self.assertIn("cancel-in-progress: false", workflow)
+    def test_every_state_writer_preserves_pending_single_writer_runs(self):
+        workflow_paths = (
+            ".github/workflows/gateway-inbox-queue.yml",
+            ".github/workflows/gateway-inbox-batch-admission.yml",
+            ".github/workflows/gateway-inbox-batch-admission-recovery.yml",
+            ".github/workflows/gateway-inbox-batch-queue.yml",
+        )
+        for path in workflow_paths:
+            with self.subTest(path=path):
+                workflow = (ROOT / path).read_text(encoding="utf-8")
+                self.assertIn("gateway-inbox-state-reconciliation", workflow)
+                self.assertIn("queue: max", workflow)
+                self.assertIn("cancel-in-progress: false", workflow)
         self.assertIn("Issue markers and the recovery scanner remain authoritative", (ROOT / "docs/operations/queue-throughput-tuning.md").read_text(encoding="utf-8"))
 
 class GatewayManualReviewConcurrencyTests(unittest.TestCase):
