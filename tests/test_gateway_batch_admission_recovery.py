@@ -68,6 +68,7 @@ class BatchAdmissionRecoveryTests(unittest.TestCase):
         self.assertIn("group: gateway-inbox-state-reconciliation", queue)
         self.assertIn("GATEWAY_APP_TOKEN:", queue)
         self.assertIn("continue-on-error: true", queue)
+        self.assertIn("timeout-minutes: 5", queue)
         recovery_step = queue.index("run: python scripts/recover_gateway_batch_admissions.py")
         dispatch_step = queue.index("run: python scripts/process_gateway_batch_queue.py")
         self.assertLess(recovery_step, dispatch_step)
