@@ -157,8 +157,16 @@ def main() -> int:
         logical_request_count=len(expected_ids),
         missing_usage_count=0,
     )
-    if report.get("api_usage") != expected_usage or report.get("capacity_qualified") is not True:
+    if report.get("api_usage") != expected_usage or not expected_usage.get("telemetry_complete"):
         raise SystemExit("CI rehearsal API usage summary does not reconcile")
+    if (
+        report.get("evidence_class") != "CI_REHEARSAL_ONLY"
+        or report.get("capacity_qualified") is not False
+        or report.get("end_to_end_elapsed_ms") != 241_000
+        or report.get("observed_requests_per_minute") != 24.9
+        or "END_TO_END_RATE_BELOW_100_PER_MINUTE" not in report.get("capacity_qualification_reasons", [])
+    ):
+        raise SystemExit("CI rehearsal must remain explicitly non-capacity evidence under end-to-end qualification")
     print(json.dumps({
         "status": "ARTIFACT_UPLOAD_AND_READBACK_VERIFIED",
         "batch_id": batch.batch_id,
