@@ -66,6 +66,8 @@ class BatchAdmissionRecoveryTests(unittest.TestCase):
 
         self.assertIn('cron: "*/5 * * * *"', queue)
         self.assertIn("group: gateway-inbox-state-reconciliation", queue)
+        self.assertIn("queue: max", queue)
+        self.assertIn("cancel-in-progress: false", queue)
         self.assertIn("GATEWAY_APP_TOKEN:", queue)
         self.assertIn("continue-on-error: true", queue)
         self.assertIn("timeout-minutes: 5", queue)
