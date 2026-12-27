@@ -14,6 +14,7 @@ if str(ROOT) not in sys.path:
 
 from gateway.batch_lifecycle import _validate_state
 from gateway.batch_request import parse_batch_body
+from gateway.batch_sharding import build_worker_shards
 from gateway.batch_observability import (
     aggregate_api_usage,
     canonical_digest as usage_digest,
@@ -58,6 +59,28 @@ def main() -> int:
     target_groups = set()
     usage_snapshots = []
     state_by_id = {item["request_id"]: item for item in state["subrequests"]}
+    grouped_state = {}
+    for item in state["subrequests"]:
+        grouped_state.setdefault(item["repository"].casefold(), []).append(item)
+    expected_groups = []
+    for target_index, (repository_key, items) in enumerate(sorted(grouped_state.items()), start=1):
+        repository = items[0]["repository"]
+        owner, repository_name = repository.split("/", 1)
+        expected_groups.append({
+            "repository": repository,
+            "owner": owner,
+            "repository_name": repository_name,
+            "worker_id": items[0]["result_worker_id"],
+            "target_index": target_index,
+            "request_ids": [item["request_id"] for item in items],
+        })
+    expected_shards = build_worker_shards(expected_groups, max_workers=4)
+    uploaded_shards = json.loads((root / "worker-shards.json").read_text(encoding="utf-8"))
+    if uploaded_shards != expected_shards or len(uploaded_shards) != 4:
+        raise SystemExit("CI rehearsal worker shard assignment does not reconcile")
+    if any(len(shard["target_groups"]) != 25 for shard in uploaded_shards):
+        raise SystemExit("CI rehearsal worker shards are not evenly bounded")
+    expected_by_repository = {item["repository"].casefold(): item for item in expected_groups}
     for path in root.glob("target-results-*.json"):
         artifact = json.loads(path.read_text(encoding="utf-8"))
         if (
@@ -68,6 +91,13 @@ def main() -> int:
             or not isinstance(artifact.get("results"), list)
         ):
             raise SystemExit("CI rehearsal worker artifact identity mismatch")
+        expected_group = expected_by_repository.get(str(artifact.get("repository", "")).casefold())
+        if (
+            expected_group is None
+            or artifact.get("target_index") != expected_group["target_index"]
+            or artifact.get("worker_id") != expected_group["worker_id"]
+        ):
+            raise SystemExit("CI rehearsal target artifact does not match its assigned shard group")
         target_groups.add(artifact.get("repository"))
         for result in artifact["results"]:
             if not isinstance(result, dict):
@@ -107,8 +137,15 @@ def main() -> int:
     expected_ids = [item.request.request_id for item in batch.subrequests]
     if sorted(request_ids) != sorted(expected_ids) or len(request_ids) != len(set(request_ids)):
         raise SystemExit("CI rehearsal lost or duplicated subrequest evidence")
-    if len(target_groups) != 2 or report.get("subrequest_count") != len(expected_ids):
-        raise SystemExit("CI rehearsal target grouping or request count mismatch")
+    if (
+        len(target_groups) != 100
+        or report.get("subrequest_count") != 100
+        or report.get("target_group_count") != 100
+        or report.get("shard_count") != 4
+        or report.get("max_parallel_workers") != 4
+        or len(expected_ids) != 100
+    ):
+        raise SystemExit("CI rehearsal 100-request/four-shard envelope does not reconcile")
     if (
         report.get("succeeded_count") != len(expected_ids)
         or report.get("failed_count") != 0
@@ -126,6 +163,7 @@ def main() -> int:
         "status": "ARTIFACT_UPLOAD_AND_READBACK_VERIFIED",
         "batch_id": batch.batch_id,
         "target_group_count": len(target_groups),
+        "shard_count": len(uploaded_shards),
         "subrequest_count": len(expected_ids),
         "final_result_digest": state["final_result_digest"],
     }, sort_keys=True))

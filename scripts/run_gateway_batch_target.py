@@ -27,6 +27,7 @@ from gateway.batch_observability import (
 )
 from gateway.batch_lifecycle import BATCH_STATE_MARKER, parse_batch_state
 from gateway.batch_request import parse_batch_body
+from gateway.batch_sharding import validate_worker_shard_groups
 
 
 API = "https://api.github.com"
@@ -98,53 +99,47 @@ def safe_error_code(value, fallback: str) -> str:
     return candidate if re.fullmatch(r"[A-Z0-9_]{1,64}", candidate) else fallback
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--issue-number", type=int, required=True)
-    parser.add_argument("--batch-id", required=True)
-    parser.add_argument("--manifest-digest", required=True)
-    parser.add_argument("--repository", required=True)
-    parser.add_argument("--worker-id", required=True)
-    parser.add_argument("--target-index", type=int, required=True)
-    parser.add_argument("--output-file", required=True)
-    args = parser.parse_args()
-
-    gateway_token = os.environ.get("GH_TOKEN", "")
-    target_token = os.environ.get("GH_APP_TOKEN", "")
-    gateway_repository = os.environ.get("GITHUB_REPOSITORY", "")
-    run_id = int(os.environ.get("GITHUB_RUN_ID", "0") or "0")
-    run_attempt = int(os.environ.get("GITHUB_RUN_ATTEMPT", "0") or "0")
-    if not gateway_token or not target_token or "/" not in gateway_repository or run_id <= 0 or run_attempt <= 0:
-        raise SystemExit("Gateway batch worker context is incomplete")
-
-    issue = api_get(gateway_token, f"/repos/{gateway_repository}/issues/{args.issue_number}")
-    if not isinstance(issue, dict) or issue.get("state") != "open" or "pull_request" in issue:
-        raise SystemExit("Gateway batch source Issue is not open")
-    batch = parse_batch_body(issue.get("body", ""))
-    if batch.batch_id != args.batch_id or batch.manifest_digest != args.manifest_digest:
-        raise SystemExit("Gateway batch manifest identity changed")
-    state = latest_state(gateway_token, gateway_repository, args.issue_number, batch)
+def execute_target_group(
+    *,
+    batch,
+    state: dict,
+    target_token: str,
+    issue_number: int,
+    actor_id: int,
+    actor_login: str,
+    run_id: int,
+    run_attempt: int,
+    group: dict,
+    output_path: Path,
+) -> dict:
+    repository = group.get("repository")
+    expected_worker = group.get("worker_id")
+    target_index = group.get("target_index")
+    request_ids = group.get("request_ids")
     if (
-        state.get("status") != "running"
-        or state.get("dispatch_outcome") != "dispatched"
-        or state.get("dispatch_run_id") != str(run_id)
-        or state.get("dispatch_run_attempt") != run_attempt
+        not isinstance(repository, str)
+        or repository.count("/") != 1
+        or not isinstance(expected_worker, str)
+        or not expected_worker
+        or type(target_index) is not int
+        or target_index <= 0
+        or not isinstance(request_ids, list)
+        or not request_ids
+        or any(not isinstance(value, str) or not value for value in request_ids)
+        or len(request_ids) != len(set(request_ids))
     ):
-        raise SystemExit("Gateway batch workflow run is not exactly correlated")
+        raise SystemExit("Gateway batch shard target identity is invalid")
 
-    actor = issue.get("user") or {}
-    actor_id = actor.get("id")
-    actor_login = actor.get("login")
-    if type(actor_id) is not int or not isinstance(actor_login, str):
-        raise SystemExit("Gateway batch source actor identity is incomplete")
-
-    expected_worker = args.worker_id
     leased_ids = {
         entry["request_id"] for entry in state["subrequests"]
         if entry.get("status") == "leased"
-        and entry.get("repository", "").casefold() == args.repository.casefold()
+        and entry.get("repository", "").casefold() == repository.casefold()
         and entry.get("worker_id") == expected_worker
+        and entry.get("dispatch_run_id") == str(run_id)
+        and entry.get("dispatch_run_attempt") == run_attempt
     }
+    if set(request_ids) != leased_ids or len(request_ids) != len(leased_ids):
+        raise SystemExit("Gateway batch shard target request set does not match the durable lease")
     selected = [
         item for item in batch.subrequests
         if item.request.request_id in leased_ids
@@ -159,9 +154,16 @@ def main() -> int:
             or state_item.get("worker_id") != expected_worker
             or state_item.get("dispatch_run_id") != str(run_id)
             or state_item.get("dispatch_run_attempt") != run_attempt
-            or state_item.get("repository", "").casefold() != args.repository.casefold()
+            or state_item.get("repository", "").casefold() != repository.casefold()
+            or item.request.repository.casefold() != repository.casefold()
             or state_item.get("operation") != item.request.operation
-            or state_item.get("request_digest") == ""
+            or state_item.get("request_digest") != canonical_digest({
+                "schema_version": 1,
+                "request_id": item.request.request_id,
+                "operation": item.request.operation,
+                "target": {"repository": item.request.repository},
+                "params": item.request.params,
+            })
         ):
             raise SystemExit("Gateway batch target lease does not match the exact worker identity")
 
@@ -186,7 +188,7 @@ def main() -> int:
             env = dict(os.environ)
             env.update({
                 "GH_APP_TOKEN": target_token,
-                "GATEWAY_SOURCE_ISSUE_NUMBER": str(args.issue_number),
+                "GATEWAY_SOURCE_ISSUE_NUMBER": str(issue_number),
                 "GATEWAY_ACTOR_ID": str(actor_id),
                 "GATEWAY_ACTOR_LOGIN": actor_login,
                 "GATEWAY_API_USAGE_FILE": str(usage_file),
@@ -261,24 +263,126 @@ def main() -> int:
         "schema_version": 1,
         "batch_id": batch.batch_id,
         "manifest_digest": batch.manifest_digest,
-        "issue_number": args.issue_number,
+        "issue_number": issue_number,
         "dispatch_run_id": run_id,
         "dispatch_run_attempt": run_attempt,
-        "repository": args.repository,
+        "repository": repository,
         "worker_id": expected_worker,
-        "target_index": args.target_index,
+        "target_index": target_index,
         "results": results,
     }
-    output_path = Path(args.output_file)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(json.dumps(output, sort_keys=True, separators=(",", ":")) + "\n", encoding="utf-8")
-    print(json.dumps({
-        "status": "TARGET_GROUP_COMPLETED",
-        "batch_id": batch.batch_id,
-        "target_index": args.target_index,
+    return {
+        "target_index": target_index,
+        "repository": repository,
         "subrequest_count": len(results),
         "unresolved_count": sum(1 for item in results if item["status"] == "unresolved"),
         "failed_count": sum(1 for item in results if item["status"] == "failed"),
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--issue-number", type=int, required=True)
+    parser.add_argument("--batch-id", required=True)
+    parser.add_argument("--manifest-digest", required=True)
+    parser.add_argument("--target-groups-file")
+    parser.add_argument("--repository")
+    parser.add_argument("--worker-id")
+    parser.add_argument("--target-index", type=int)
+    parser.add_argument("--output-file")
+    args = parser.parse_args()
+
+    gateway_token = os.environ.get("GH_TOKEN", "")
+    target_token = os.environ.get("GH_APP_TOKEN", "")
+    gateway_repository = os.environ.get("GITHUB_REPOSITORY", "")
+    run_id = int(os.environ.get("GITHUB_RUN_ID", "0") or "0")
+    run_attempt = int(os.environ.get("GITHUB_RUN_ATTEMPT", "0") or "0")
+    if not gateway_token or not target_token or "/" not in gateway_repository or run_id <= 0 or run_attempt <= 0:
+        raise SystemExit("Gateway batch worker context is incomplete")
+
+    issue = api_get(gateway_token, f"/repos/{gateway_repository}/issues/{args.issue_number}")
+    if not isinstance(issue, dict) or issue.get("state") != "open" or "pull_request" in issue:
+        raise SystemExit("Gateway batch source Issue is not open")
+    batch = parse_batch_body(issue.get("body", ""))
+    if batch.batch_id != args.batch_id or batch.manifest_digest != args.manifest_digest:
+        raise SystemExit("Gateway batch manifest identity changed")
+    state = latest_state(gateway_token, gateway_repository, args.issue_number, batch)
+    if (
+        state.get("status") != "running"
+        or state.get("dispatch_outcome") != "dispatched"
+        or state.get("dispatch_run_id") != str(run_id)
+        or state.get("dispatch_run_attempt") != run_attempt
+    ):
+        raise SystemExit("Gateway batch workflow run is not exactly correlated")
+
+    actor = issue.get("user") or {}
+    actor_id = actor.get("id")
+    actor_login = actor.get("login")
+    if type(actor_id) is not int or not isinstance(actor_login, str):
+        raise SystemExit("Gateway batch source actor identity is incomplete")
+
+    if args.target_groups_file:
+        if any(value is not None for value in (args.repository, args.worker_id, args.target_index, args.output_file)):
+            raise SystemExit("Gateway batch shard mode cannot mix single-target arguments")
+        try:
+            groups = json.loads(Path(args.target_groups_file).read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            raise SystemExit("Gateway batch shard target list is unreadable") from None
+        if not isinstance(groups, list) or not groups or len(groups) > 100:
+            raise SystemExit("Gateway batch shard target list is empty or exceeds its bound")
+    else:
+        if not all((args.repository, args.worker_id, args.target_index, args.output_file)):
+            raise SystemExit("Gateway batch single-target arguments are incomplete")
+        request_ids = [
+            entry["request_id"] for entry in state["subrequests"]
+            if entry.get("status") == "leased"
+            and entry.get("repository", "").casefold() == args.repository.casefold()
+            and entry.get("worker_id") == args.worker_id
+        ]
+        owner, repository_name = args.repository.split("/", 1)
+        groups = [{
+            "repository": args.repository,
+            "owner": owner,
+            "repository_name": repository_name,
+            "worker_id": args.worker_id,
+            "target_index": args.target_index,
+            "request_ids": request_ids,
+        }]
+
+    try:
+        validate_worker_shard_groups(groups)
+    except ValueError as exc:
+        raise SystemExit("Gateway batch shard target identity or request list is inconsistent") from None
+
+    summaries = []
+    for group in groups:
+        output_path = (
+            Path(args.output_file)
+            if args.output_file
+            else Path(f"target-results-{group['target_index']}.json")
+        )
+        summaries.append(execute_target_group(
+            batch=batch,
+            state=state,
+            target_token=target_token,
+            issue_number=args.issue_number,
+            actor_id=actor_id,
+            actor_login=actor_login,
+            run_id=run_id,
+            run_attempt=run_attempt,
+            group=group,
+            output_path=output_path,
+        ))
+
+    print(json.dumps({
+        "status": "TARGET_SHARD_COMPLETED",
+        "batch_id": batch.batch_id,
+        "target_group_count": len(summaries),
+        "subrequest_count": sum(item["subrequest_count"] for item in summaries),
+        "unresolved_count": sum(item["unresolved_count"] for item in summaries),
+        "failed_count": sum(item["failed_count"] for item in summaries),
     }, sort_keys=True))
     return 0
 
