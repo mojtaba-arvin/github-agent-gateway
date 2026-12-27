@@ -36,6 +36,12 @@ The scheduled queue workflow explicitly pins both defaults to 5 and 1. Manual va
 
 Return manual values to batch 5 / workers 1. Do not change scheduled defaults as a rollback shortcut. If any marker/lease inconsistency, duplicate dispatch, same-target overlap, unexpected 403, secondary-limit response, or unexplained backlog growth appears, stop the elevated cohort and reconcile exact request IDs before retrying anything.
 
+## Hot-path API demand
+
+The ordinary `active_queue` scan no longer performs the three report-only Actions inventory reads (queue workflow runs, recovery workflow runs, and repository-wide queued runs). Those observations do not authorize Apply or change queue admission; they are retained in the dedicated `inventory_only`, recovery, and other non-hot-path scans. This removes diagnostic API demand from every five-minute queue continuation without weakening the durable queue, stale-run recovery, or exact target lifecycle checks.
+
+The report explicitly marks this inventory as not sampled on the active-queue hot path rather than presenting it as an unavailable API or as zero queued runs.
+
 ## Evidence classification
 
 - Unit tests and CI rehearsal prove deterministic behavior and artifact upload/read-back only. They are **not** live capacity evidence.
