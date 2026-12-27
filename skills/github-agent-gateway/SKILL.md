@@ -27,6 +27,18 @@ For human-authored Issues in the Gateway repository, follow the canonical [Issue
 
 The current user request is the scope authority. Work only on the named target repository. Never broaden to a portfolio unless explicitly requested.
 
+## Orphaned workflow run removal — GH-002
+
+The high-risk `workflow.run.delete_orphaned` operation is a last-resort cleanup path for a platform-orphaned Actions run. It is not a general run-history cleanup API and must never be replaced with generic `rest.request`.
+
+Use it only when all of the following are independently verified for the exact run:
+- The run is still `queued`, has no conclusion, and its repository, event, head branch, and full head SHA match the request.
+- Its exact source pull request is closed and unmerged, and the PR head repository, branch, and SHA match the run.
+- The source head branch ref is absent from the repository.
+- The exact run has zero assigned jobs.
+
+The executor repeats run, PR, branch-ref, and job checks immediately before DELETE, then requires a subsequent exact-run GET to return 404. Any mismatch, existing branch, active/assigned job, open or merged PR, or non-queued run fails closed without deletion. The operation requires Actions:write, Pull requests:read, and Contents:read. Do not delete default-branch runs or runs whose source PR/branch identity cannot be established.
+
 ## Gateway instance discovery contract
 
 The operator, not the target repository, selects the Gateway instance. When Gateway setup is not yet present in the target, obtain the explicit operator configuration defined by `schemas/gateway-instance-config-v1.schema.json`; do not ask the target to discover Gateway from its own files. Require the selected owner/name locator, numeric repository ID, numeric operator-owned App ID, full immutable commit SHA, expected visibility, and Skill version. Resolve the repository by ID and compare live metadata. Verify the commit and Skill version independently, then verify the exact target repository identity, target visibility, App installation, and required App permissions. When operating through the central Inbox, use GH-022 `gateway.instance.qualify` for this live check; it returns a structured `GATEWAY_*` result and stops before any subsequent operation if qualification fails. Missing evidence returns a stable `GATEWAY_*` status and stops before target metadata is submitted to an Inbox. The null values in `examples/gateway-operator-config.json` are placeholders only; they are not defaults. See [Gateway Instance Discovery](../../docs/agent/protocol/gateway-instance-discovery.md) for the status/remediation contract.

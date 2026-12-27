@@ -179,26 +179,30 @@
     },
     {
       "id": "GH-002",
-      "name": "Asynchronous workflow status and cancellation",
+      "name": "Asynchronous workflow status, cancellation, and guarded orphaned-run removal",
       "priority": "P0",
       "status": "live_e2e_verified",
       "owner_surface": "github_agent_gateway",
       "authentication": "github_app_installation_access_token",
       "required_permissions": [
         "actions:read",
-        "actions:write for cancellation"
+        "actions:write for cancellation and guarded deletion",
+        "pull_requests:read for source-PR verification",
+        "contents:read for head-ref absence verification"
       ],
-      "api_surface": "GET /repos/{owner}/{repo}/actions/runs/{run_id}; POST /repos/{owner}/{repo}/actions/runs/{run_id}/cancel",
-      "required_behavior": "Expose durable operation status and correlate Gateway request IDs with GitHub run IDs; inspect jobs and terminal conclusions; cancel only authorized runs.",
-      "safety_constraints": "Distinguish accepted, queued, in_progress, completed, cancelled, timed_out, and unknown; authorize every lookup and cancellation.",
-      "acceptance_criteria": "Observe queued/running/terminal states; cancel a test run; reject cross-repository or unauthorized run access.",
-      "implementation_notes": "Run lookup and cancellation are registered; terminal conclusion must be read from the exact run.",
+      "api_surface": "GET /repos/{owner}/{repo}/actions/runs/{run_id}; POST /repos/{owner}/{repo}/actions/runs/{run_id}/cancel; DELETE /repos/{owner}/{repo}/actions/runs/{run_id} (only through workflow.run.delete_orphaned)",
+      "required_behavior": "Expose durable operation status and correlate Gateway request IDs with GitHub run IDs; inspect jobs and terminal conclusions; cancel only authorized runs. Add exact orphaned-run deletion only after fresh run, source-PR, absent-ref, and zero-job preflight; verify exact run GET returns 404 after deletion.",
+      "safety_constraints": "Distinguish accepted, queued, in_progress, completed, cancelled, timed_out, and unknown; authorize every lookup and cancellation. Never delete a run with an existing head ref, open/merged/mismatched source PR, assigned jobs, non-queued status, or mismatched run identity; do not expose this through generic REST.",
+      "acceptance_criteria": "Observe queued/running/terminal states; cancel a test run; reject cross-repository or unauthorized run access. Prove the guarded deletion succeeds only for an exact queued run with a closed unmerged source PR, absent head branch, zero jobs, and verified post-delete 404; prove all unsafe preconditions fail closed.",
+      "implementation_notes": "Run lookup and cancellation are registered; terminal conclusion must be read from the exact run. The guarded workflow.run.delete_orphaned operation is implemented pending its first live verification; generic rest.request remains denied for DELETE /actions/runs/{run_id}.",
       "live_e2e_evidence": {
         "verified_operations": [
           "workflow.run.get",
           "workflow.run.cancel"
         ],
-        "pending_acceptance": [],
+        "pending_acceptance": [
+          "workflow.run.delete_orphaned: live verification pending; first exact orphaned-run cleanup is tracked by #17700."
+        ],
         "evidence": [
           {
             "target_repository": "mojtaba-arvin/github-agent-gateway",
