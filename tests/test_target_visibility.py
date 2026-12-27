@@ -250,17 +250,16 @@ class TargetVisibilityTests(unittest.TestCase):
         result = check_batch_target_visibility(
             BATCH_BODY, self.policy, 123, "octo/public-gateway", "token",
             ["octo/public-repo"],
-            opener=self.sequence({"visibility": "public"}, {"visibility": "public", "private": False}),
+            opener=self.sequence({"visibility": "public"}),
         )
         self.assertEqual(result.batch_id, BATCH_ID)
         self.assertEqual(len(result.subrequests), 1)
 
-    def test_private_batch_target_is_rejected_before_actor_authorization(self):
-        with self.assertRaises(PrivateTargetRejected):
+    def test_private_or_unlisted_batch_target_is_rejected_before_actor_authorization(self):
+        with self.assertRaises(BatchTargetNotInstalled):
             check_batch_target_visibility(
                 BATCH_BODY, self.policy, 999, "octo/public-gateway", "token",
-                ["octo/public-repo"],
-                opener=self.sequence({"visibility": "public"}, {"visibility": "private", "private": True}),
+                [], opener=self.sequence({"visibility": "public"}),
             )
 
     def test_public_batch_target_must_be_in_verified_installation(self):
@@ -311,7 +310,7 @@ class TargetVisibilityTests(unittest.TestCase):
             ["octo/public-repo"], opener=lookup,
         )
         self.assertEqual(len(result.subrequests), 2)
-        self.assertEqual(len(requests), 2)  # Gateway visibility + one unique target lookup.
+        self.assertEqual(len(requests), 1)  # Only the Gateway visibility read; targets come from the verified App inventory.
 
     def test_untrusted_actor_is_rejected_after_private_target_screening(self):
         with self.assertRaises(TaskError):

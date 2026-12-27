@@ -110,3 +110,8 @@ Until these conditions pass, the existing production defaults and admission/shad
 - PR #17705 merged the validation-only CLI boundary: trusted numeric actor policy, expected manifest digest, and verified public-target inventory. It does not dispatch workers or change production behavior.
 - PR #17706 adds the pure batch lifecycle state machine and state-marker serialization. It binds every worker result to the batch digest, exact workflow run, request ID, and worker lease; stores result digests rather than raw target responses; and converts expired leases to `unresolved`, never back to `pending`. Deferred work can be resumed only after the prior exact workflow run is terminal and the retry time has arrived.
 - The batch intake workflow, installation inventory acquisition, serialized queue integration, matrix workers, artifact upload/read-back, finalizer, and live capacity qualification are not yet implemented. The `gateway-batch` label is not created and the issue template remains draft-only. No batch request is admitted in production.
+
+
+### Public installation inventory efficiency
+
+Batch admission obtains the full repository inventory from the authenticated GitHub App installation endpoint, validates pagination against `total_count`, rejects duplicate or conflicting repository identities, and derives the public-only target set from the repository object's `private` and `visibility` fields. A truncated, changing, or inaccessible inventory fails closed. Because this complete inventory is already the authoritative installation and visibility proof, admission does not issue one additional `GET /repos/{owner}/{repo}` per target; that would add up to 100 redundant REST reads to a 100-target batch.
