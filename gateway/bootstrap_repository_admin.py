@@ -23,7 +23,7 @@ def _decode_contents_api_text(response: dict[str, Any], path: str) -> str:
     if response.get("encoding") != "base64" or not isinstance(response.get("content"), str):
         raise ValueError(f"{path} response did not contain base64 content")
     encoded = response["content"]
-    for whitespace in (" ", "\\t", "\\r", "\\n"):
+    for whitespace in (" ", chr(9), chr(13), chr(10)):
         encoded = encoded.replace(whitespace, "")
     return base64.b64decode(encoded, validate=True).decode("utf-8")
 
