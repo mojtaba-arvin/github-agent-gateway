@@ -5237,11 +5237,19 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
             "merge_method": merge_method,
         }
 
-        def fail(code: str, message: str) -> dict[str, Any]:
-            return _result(op, "error", {
+        def fail(
+            code: str,
+            message: str,
+            *,
+            details: dict[str, Any] | None = None,
+        ) -> dict[str, Any]:
+            data = {
                 **common_data,
                 "errors": [{"code": code, "message": message}],
-            })
+            }
+            if details:
+                data.update(details)
+            return _result(op, "error", data)
 
         pull_path = repo + f"/pulls/{pull_number}"
         pull = client.get(pull_path)
@@ -5389,7 +5397,12 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
         mutation_payload = mutation_data.get("enablePullRequestAutoMerge") if isinstance(mutation_data, dict) else None
         mutation_pr = mutation_payload.get("pullRequest") if isinstance(mutation_payload, dict) else None
         if mutation_errors or not isinstance(mutation_pr, dict) or mutation_pr.get("id") != pull_node_id:
-            return fail("GRAPHQL_MUTATION_REJECTED", "GitHub did not accept the guarded Auto-merge mutation.")
+            details = {"graphql_errors": mutation_errors} if mutation_errors else {}
+            return fail(
+                "GRAPHQL_MUTATION_REJECTED",
+                "GitHub did not accept the guarded Auto-merge mutation.",
+                details=details,
+            )
 
         try:
             after_response, _ = client.request("POST", "/graphql", {
