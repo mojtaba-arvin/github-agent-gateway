@@ -29,6 +29,7 @@
         "workflow.dispatch",
         "workflow.run.get",
         "workflow.run.cancel",
+        "workflow.run.delete_orphaned",
         "rest.labels.list",
         "rest.request",
         "graphql.request",
@@ -1314,6 +1315,52 @@
             "properties": {
               "value": {
                 "type": "boolean"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "operation": {
+            "const": "workflow.run.delete_orphaned"
+          }
+        },
+        "required": [
+          "operation"
+        ]
+      },
+      "then": {
+        "properties": {
+          "params": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "run_id",
+              "expected_head_branch",
+              "expected_head_sha",
+              "source_pull_request_number"
+            ],
+            "properties": {
+              "run_id": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "expected_head_branch": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 255,
+                "pattern": "^(?!/)(?!.*//)(?!.*\\.\\.)(?!.*(?:^|/)\\.)(?!.*(?:^|/)[^/]*\\.lock(?:/|$))(?!.*@\\{)(?!.*[/.]$)[A-Za-z0-9][A-Za-z0-9._/-]{0,254}$"
+              },
+              "expected_head_sha": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{40}$"
+              },
+              "source_pull_request_number": {
+                "type": "integer",
+                "minimum": 1
               }
             }
           }
