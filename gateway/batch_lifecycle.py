@@ -181,8 +181,11 @@ def record_subrequest_result(
         raise BatchLifecycleError("result belongs to a different workflow run")
     if status not in TERMINAL_STATUSES:
         raise BatchLifecycleError("result status is not a recognized terminal outcome")
-    if not isinstance(result, dict) or not isinstance(result_digest, str) or not result_digest.startswith("sha256:"):
+    if not isinstance(result, dict) or not isinstance(result_digest, str):
         raise BatchLifecycleError("result evidence or digest is invalid")
+    expected_result_digest = "sha256:" + hashlib.sha256(_canonical(result)).hexdigest()
+    if result_digest != expected_result_digest:
+        raise BatchLifecycleError("result digest does not match canonical evidence")
     _utc(completed_at)
     if status == "deferred":
         if not retry_at:
