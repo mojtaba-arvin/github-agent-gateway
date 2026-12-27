@@ -72,7 +72,7 @@ class BatchWorkerShardExecutionTests(unittest.TestCase):
         def execute(command, **kwargs):
             body_file = Path(command[command.index("--body-file") + 1])
             output_file = Path(command[command.index("--output-file") + 1])
-            body = body_file.read_text(encoding="utf-8").split("\\n", 1)[1]
+            body = body_file.read_text(encoding="utf-8").split("\n", 1)[1]
             request_id = json.loads(body)["request_id"]
             output_file.write_text(json.dumps({"request_id": request_id, "status": "ok"}), encoding="utf-8")
             return SimpleNamespace(returncode=0)
