@@ -1,5 +1,5 @@
 name: Gateway Batch Apply
-run-name: Gateway Batch Apply ${{ inputs.batch_id }} ${{ inputs.dispatch_key }}
+run-name: Gateway Batch Apply ${{ inputs.batch_id }} ${{ inputs.dispatch_key }}${{ inputs.finalization_only && format(' finalize:{0}:{1}:{2}', inputs.source_run_id, inputs.source_run_attempt, inputs.gateway_request_id) || '' }}
 
 on:
   workflow_dispatch:
@@ -20,6 +20,39 @@ on:
         description: Previously persisted exact dispatch intent
         required: true
         type: string
+      finalization_only:
+        description: Reconcile an exact completed source run without preparing or executing target shards.
+        required: false
+        default: false
+        type: boolean
+      source_run_id:
+        description: Exact prior Batch Apply workflow run whose shard artifacts must be finalized.
+        required: false
+        type: string
+      source_run_attempt:
+        description: Exact attempt number for the source Batch Apply workflow run.
+        required: false
+        type: string
+      gateway_request_id:
+        description: Gateway dispatch correlation identifier for manual finalization recovery.
+        required: false
+        type: string
+      source_issue_number:
+        description: Gateway request Issue number injected by the trusted dispatcher.
+        required: false
+        type: string
+      actor_id:
+        description: Authenticated Gateway actor ID injected by the trusted dispatcher.
+        required: false
+        type: string
+      actor_login:
+        description: Authenticated Gateway actor login injected by the trusted dispatcher.
+        required: false
+        type: string
+      recovery_nonce:
+        description: Unique non-secret value distinguishing explicit finalization recovery attempts.
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -31,6 +64,7 @@ concurrency:
 jobs:
   prepare:
     name: Correlate exact run and lease target matrix
+    if: inputs.finalization_only != true
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -80,7 +114,7 @@ jobs:
   target:
     name: Read target shard ${{ matrix.shard_index }}
     needs: prepare
-    if: needs.prepare.result == 'success'
+    if: inputs.finalization_only != true && needs.prepare.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -176,6 +210,9 @@ jobs:
           pattern: gateway-batch-${{ inputs.issue_number }}-shard-*
           path: gateway-batch-artifacts
           merge-multiple: true
+          run-id: ${{ inputs.finalization_only && inputs.source_run_id || github.run_id }}
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
 
       - name: Reconcile every leased request and persist final state
         id: finalize
@@ -189,7 +226,9 @@ jobs:
             --issue-number "${{ inputs.issue_number }}" \
             --batch-id "${{ inputs.batch_id }}" \
             --manifest-digest "${{ inputs.manifest_digest }}" \
-            --artifact-dir gateway-batch-artifacts
+            --artifact-dir gateway-batch-artifacts \
+            --source-run-id "${{ inputs.finalization_only && inputs.source_run_id || github.run_id }}" \
+            --source-run-attempt "${{ inputs.finalization_only && inputs.source_run_attempt || github.run_attempt }}"
           python - <<'PY'
           import hashlib, json, os
           path = "gateway-batch-finalization-report.json"
