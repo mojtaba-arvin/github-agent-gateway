@@ -135,7 +135,7 @@ def find_unadmitted_issues(token: str, repository: str, issues: list[dict]) -> l
     for issue in issues:
         if not isinstance(issue, dict) or type(issue.get("number")) is not int or not isinstance(issue.get("body"), str):
             raise RuntimeError("batch admission recovery returned an invalid Issue")
-        if not issue["body"].startswith(BATCH_MARKER + "\\n"):
+        if not issue["body"].startswith(BATCH_MARKER + "\n"):
             continue
         comments = list_comments(token, repository, issue["number"])
         if not has_trusted_state(issue, comments):
