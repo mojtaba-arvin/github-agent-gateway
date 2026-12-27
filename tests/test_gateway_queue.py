@@ -461,7 +461,7 @@ class BoundedRecoveryInventoryTests(unittest.TestCase):
         self.assertIn('elif scan_mode=="terminal_recovery":',content)
         self.assertIn("max_pages=MAX_TERMINAL_RECOVERY_PAGES",content)
         self.assertIn("max_records=MAX_TERMINAL_RECOVERY_ISSUES",content)
-        self.assertIn("combined_scan_limit=MAX_TERMINAL_RECOVERY_ISSUES if scan_mode==\"terminal_recovery\" else MAX_ISSUES",content)
+        self.assertIn("combined_scan_limit=MAX_TERMINAL_RECOVERY_ISSUES if scan_mode==\"terminal_recovery\" else MAX_INVENTORY_TOTAL_ISSUES if scan_mode==\"inventory_only\" else MAX_ISSUES",content)
         source=(Path(__file__).resolve().parents[1]/"scripts/process_gateway_queue.py").read_text(encoding="utf-8")
         self.assertIn('if scan_mode=="recovery_only":\n                if recovery_dispatching_seen>=MAX_RECOVERY_DISPATCHING_RECORDS:',source)
         self.assertIn("unobserved queue records are explicitly deferred",source)
