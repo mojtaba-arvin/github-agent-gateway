@@ -149,7 +149,15 @@ def parse_batch_body(
 
     public_set = None
     if public_repositories is not None:
-        public_set = {name.casefold() for name in public_repositories if isinstance(name, str)}
+        if isinstance(public_repositories, (str, bytes)):
+            raise BatchRequestError("public repository inventory must be a collection of repository names")
+        public_values = list(public_repositories)
+        if any(
+            not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", name)
+            for name in public_values
+        ):
+            raise BatchRequestError("verified public repository inventory contains an invalid repository name")
+        public_set = {name.casefold() for name in public_values}
     if require_public_targets and public_set is None:
         raise BatchRequestError("verified public target inventory is required for admission")
 
