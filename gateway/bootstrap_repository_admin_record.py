@@ -424,6 +424,8 @@ def execute(request: Any, *, client: Any, gateway_token: str | None,
         })
 
     canonical = _serialize_manifest(updated_manifest)
+    if tracking_issue_number is not None:
+        _validate_tracking_issue(client, repo_path, tracking_issue_number)
     refs_path = repo_path + "/git/ref/heads/" + quote(branch, safe="/")
     try:
         client.request("POST", repo_path + "/git/refs", {"ref": "refs/heads/" + branch, "sha": base_sha})
@@ -448,8 +450,6 @@ def execute(request: Any, *, client: Any, gateway_token: str | None,
     if branch_needs_commit:
         payload = _manifest_commit_payload(canonical, contents["sha"], branch)
         client.request("PUT", repo_path + "/contents/" + MANIFEST_PATH, payload)
-    if tracking_issue_number is not None:
-        _validate_tracking_issue(client, repo_path, tracking_issue_number)
     pr_body = _record_pr_body(marker, p["audit_issue_number"], tracking_issue_number)
     pr_payload = {
         "title": "chore(repository-admin): record verified audit evidence",
