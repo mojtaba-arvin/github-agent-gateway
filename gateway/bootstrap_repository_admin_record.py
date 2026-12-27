@@ -212,21 +212,21 @@ def _validate_tracking_issue(client: Any, repo_path: str, tracking_issue_number:
     if not isinstance(issue, dict) or "pull_request" in issue or issue.get("state") != "open":
         raise TaskError("tracking_issue_number must identify an open Issue in the exact target repository")
     title = issue.get("title")
-    if not isinstance(title, str) or re.match(r"^chore(?:\\([a-z0-9]+(?:-[a-z0-9]+)*\\))?: ", title) is None:
+    if not isinstance(title, str) or re.match(r"^chore(?:\([a-z0-9]+(?:-[a-z0-9]+)*\))?: ", title) is None:
         raise TaskError("tracking Issue title must use the chore type for a chore/issue-N evidence branch")
 
 
 def _record_pr_body(marker: str, audit_issue_number: int, tracking_issue_number: int | None = None) -> str:
     body = (
-        "## Summary\\n"
-        "- Record terminal GH-021 administrative audit evidence in the Bootstrap manifest.\\n"
-        "- Re-read target settings, rulesets, and default-branch protection independently.\\n"
-        "- No repository settings or protections are changed.\\n\\n"
-        f"{marker}\\n\\n"
-        f"Audit issue: https://github.com/{GATEWAY_REPOSITORY}/issues/{audit_issue_number}\\n"
+        "## Summary\n"
+        "- Record terminal GH-021 administrative audit evidence in the Bootstrap manifest.\n"
+        "- Re-read target settings, rulesets, and default-branch protection independently.\n"
+        "- No repository settings or protections are changed.\n\n"
+        f"{marker}\n\n"
+        f"Audit issue: https://github.com/{GATEWAY_REPOSITORY}/issues/{audit_issue_number}\n"
     )
     if tracking_issue_number is not None:
-        body += f"Closes #{tracking_issue_number}\\n"
+        body += f"Closes #{tracking_issue_number}\n"
     return body
 
 
