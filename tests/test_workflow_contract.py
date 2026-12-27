@@ -88,6 +88,21 @@ class CanonicalContractTests(unittest.TestCase):
         self.assertIn("actions/workflows/gateway-target-workflow-observer.yml/dispatches", discover)
         self.assertIn("inputs[gateway_request_id]=queue-completion-$QUEUE_RUN_ID", discover)
         self.assertNotIn("  wake-observer:", workflow)
+    def test_batch_admission_drains_queue_inline_under_the_serialized_writer_lock(self):
+        admission = (ROOT / ".github/workflows/gateway-inbox-batch-admission.yml").read_text(encoding="utf-8")
+        queue = (ROOT / ".github/workflows/gateway-inbox-batch-queue.yml").read_text(encoding="utf-8")
+        self.assertIn("group: gateway-inbox-state-reconciliation", admission)
+        self.assertIn("run: python scripts/recover_gateway_batch_admissions.py", admission)
+        self.assertIn("continue-on-error: true", admission)
+        self.assertIn("timeout-minutes: 5", admission)
+        self.assertIn("run: python scripts/process_gateway_batch_queue.py", admission)
+        self.assertNotIn("actions/workflows/gateway-inbox-batch-queue.yml/dispatches", admission)
+        self.assertIn('    - cron: "*/5 * * * *"', queue)
+        self.assertIn("workflow_dispatch:", queue)
+        self.assertNotIn("\n  issues:\n", queue)
+        self.assertNotIn("if: github.event_name != 'issues'", queue)
+        self.assertIn("group: gateway-inbox-state-reconciliation", queue)
+
     def test_pending_work_index_refreshes_on_pr_and_issue_branch_events(self):
         workflow = (ROOT / ".github/workflows/pending-actions.yml").read_text(encoding="utf-8")
         self.assertIn("pull_request:", workflow)
