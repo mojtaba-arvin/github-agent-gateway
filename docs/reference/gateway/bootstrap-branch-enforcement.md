@@ -13,7 +13,7 @@ Gateway treats branch-name enforcement as part of Bootstrap initialization, not 
 
 ## Enforcement modes
 
-The policy is pinned to Bootstrap v1.1.4 release commit `b4832535dfa02725f0585025fc3cc428d3c0d104` (functional source `eae313d3dbb3ec8febcd55c6ce1160ecd8b641d1` and Gateway child v0.4.0 at `1adf15e1a814099b07c9430b4a83ce0162de8e26`), file `scripts/github-repository-bootstrap/bootstrap.sh`; the previous Bootstrap v1.1.3 release commit `944e2a687ca46dd47eab3f801056e1f9c04024bc` remains compatibility-only for already-bound work.
+The policy is pinned to Bootstrap v1.1.5 release commit `b1fe300e15876651e47d5302eb70f2abca2c988c` (functional source `8d2d61883782b08f3e6011856df5f5b8c05d4405` and Gateway child v0.4.0 at `1adf15e1a814099b07c9430b4a83ce0162de8e26`), file `scripts/github-repository-bootstrap/bootstrap.sh`; the previous Bootstrap v1.1.4 release commit `b4832535dfa02725f0585025fc3cc428d3c0d104` remains compatibility-only for already-bound work.
 
 ### Enterprise Organization
 
@@ -42,7 +42,7 @@ Instead, after the exact-head PR gate succeeds, Gateway verifies that the PR hea
 - `.github/workflows/branch-name-enforcement.yml`
 - `scripts/enforce_branch_name.py`
 
-The result is `POST_CREATE_CLEANUP_VERIFIED`, with `pre_create_blocking=false`. This is explicit post-create cleanup, not a pre-receive rejection. The post-merge audit re-reads both files at the exact merge SHA and requires their Git blob SHAs to match the pinned Bootstrap v1.1.4 source; structurally similar but byte-different files are not verified. Invalid refs are removed by the create-event workflow; historical refs are not renamed or deleted by initialization.
+The result is `POST_CREATE_CLEANUP_VERIFIED`, with `pre_create_blocking=false`. This is explicit post-create cleanup, not a pre-receive rejection. The post-merge audit re-reads both files at the exact merge SHA and requires their Git blob SHAs to match the pinned Bootstrap v1.1.5 source; structurally similar but byte-different files are not verified. Invalid refs are removed by the create-event workflow; historical refs are not renamed or deleted by initialization.
 
 The `mojtaba-arvin/github-repository-bootstrap` repository is owned by a personal account, so its applicable mode is this post-create cleanup fallback. The fallback workflow and validator are present in the pinned v1.0.15 source.
 
