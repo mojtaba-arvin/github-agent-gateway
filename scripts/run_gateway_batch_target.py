@@ -20,6 +20,11 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from gateway.api_contract import MARKER
+from gateway.batch_observability import (
+    BatchUsageError,
+    canonical_digest as usage_digest,
+    normalize_api_usage_snapshot,
+)
 from gateway.batch_lifecycle import BATCH_STATE_MARKER, parse_batch_state
 from gateway.batch_request import parse_batch_body
 
@@ -202,6 +207,20 @@ def main() -> int:
             status = "unresolved"
             error_code = "RESULT_NOT_VERIFIABLE"
             raw_result_digest = ""
+            api_usage = None
+            api_usage_status = "missing"
+            api_usage_digest = ""
+            if usage_file.is_file():
+                try:
+                    api_usage = normalize_api_usage_snapshot(
+                        json.loads(usage_file.read_text(encoding="utf-8")),
+                        expected_operation=item.request.operation,
+                    )
+                    api_usage_digest = usage_digest(api_usage)
+                    api_usage_status = "present"
+                except (OSError, UnicodeDecodeError, json.JSONDecodeError, BatchUsageError, TypeError, ValueError):
+                    api_usage = None
+                    api_usage_status = "invalid"
             if result_file.is_file():
                 raw = result_file.read_bytes()
                 raw_result_digest = "sha256:" + hashlib.sha256(raw).hexdigest()
@@ -227,9 +246,12 @@ def main() -> int:
                 "status": status,
                 "raw_result_digest": raw_result_digest,
                 "error_code": error_code,
+                "api_usage_status": api_usage_status,
+                "api_usage_digest": api_usage_digest,
             }
             results.append({
                 **evidence,
+                "api_usage": api_usage,
                 "result_digest": canonical_digest(evidence),
                 "completed_at": now_iso(),
                 "worker_id": expected_worker,
