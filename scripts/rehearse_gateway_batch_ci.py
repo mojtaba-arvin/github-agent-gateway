@@ -125,7 +125,7 @@ def main() -> int:
         })
     shards = build_worker_shards(target_groups, max_workers=4)
     (output_dir / "worker-shards.json").write_text(
-        json.dumps(shards, sort_keys=True, separators=(",", ":")) + "\\n",
+        json.dumps(shards, sort_keys=True, separators=(",", ":")) + "\n",
         encoding="utf-8",
     )
 
@@ -214,7 +214,7 @@ def main() -> int:
                 "results": results,
             }
             (output_dir / f"target-results-{target_index}.json").write_text(
-                json.dumps(artifact, sort_keys=True, separators=(",", ":")) + "\\n",
+                json.dumps(artifact, sort_keys=True, separators=(",", ":")) + "\n",
                 encoding="utf-8",
             )
 
