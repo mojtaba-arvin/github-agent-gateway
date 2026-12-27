@@ -76,7 +76,6 @@ def create_batch_state(
             "lease_until": "",
             "worker_id": "",
             "result_digest": "",
-            "result": None,
         })
     return {
         "schema_version": 1,
@@ -208,7 +207,6 @@ def record_subrequest_result(
         raise BatchLifecycleError("result does not match the subrequest dispatch run")
     item.update(
         status=status,
-        result=deepcopy(result),
         result_digest=result_digest,
         completed_at=completed_at,
         retry_at=retry_at,
