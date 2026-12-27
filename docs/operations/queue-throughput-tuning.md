@@ -78,3 +78,8 @@ Until the batch workflow and its recovery path are implemented and measured:
 - restrict the proposed 100/minute target to read-only logical subrequests and measure write-heavy workloads separately.
 
 Reference: [ADR-0010 — Durable batch envelopes](../architecture/decisions/ADR-0010-durable-batch-envelopes.md) and [GitHub secondary rate limits](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api).
+
+
+## 2026-12-27 post-merge operating note
+
+The post-merge evidence for PR #17685 is recorded in [the API usage baseline report](api-usage-baseline-report.md#post-merge-active-queue-observations--pr-17685-2026-12-27). Active-queue scan API calls and scan elapsed time fell materially, while the two scheduled samples kept oldest queued age at 0–30 seconds. Queue-continuation samples still experienced 150–200 seconds of hosted-runner wait; treat that as a separate runner-capacity signal, not queue-scan execution time. Production defaults remain batch=5 / workers=1, and no 100/minute capacity claim is made.
