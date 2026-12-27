@@ -1148,9 +1148,15 @@ class P0WorkflowExecutionTests(unittest.TestCase):
         self.assertTrue(_run_name_contains_request_input(workflow, "gateway_request_id"))
         for input_name in ("gateway_request_id", "source_issue_number", "actor_id", "actor_login"):
             self.assertTrue(_workflow_declares_dispatch_input(workflow, input_name), input_name)
-        self.assertIn("schedule:", workflow)
-        self.assertIn('cron: "*/5 * * * *"', workflow)
+        self.assertNotIn("schedule:", workflow)
+        self.assertIn("workflow_dispatch:", workflow)
+        self.assertIn("Manual recovery shares the single-writer queue lock", workflow)
         self.assertIn("group: gateway-inbox-state-reconciliation", workflow)
+        queue_path = Path(__file__).resolve().parents[1] / ".github" / "workflows" / "gateway-inbox-batch-queue.yml"
+        queue = queue_path.read_text(encoding="utf-8")
+        self.assertIn('cron: "*/5 * * * *"', queue)
+        self.assertIn("run: python scripts/recover_gateway_batch_admissions.py", queue)
+        self.assertIn("queue: max", queue)
     def test_workflow_dispatch_rejects_commit_sha_before_any_api_call(self):
         client = FakeClient()
         with patch("gateway.api_executor.GitHubClient", return_value=client):
