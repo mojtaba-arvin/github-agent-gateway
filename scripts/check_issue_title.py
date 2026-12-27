@@ -19,7 +19,7 @@ GENERIC = {
     "updates", "update", "work", "misc", "fix stuff", "wip",
     "changes", "various updates", "things", "improvements",
 }
-RESERVED_PREFIXES = ("[Gateway Request] ", "[Gateway Protocol] ")
+RESERVED_PREFIXES = ("[Gateway Request] ", "[Gateway Protocol] ", "[Gateway Batch] ")
 
 
 def validate(title: str) -> list[str]:

@@ -53,3 +53,18 @@ The report explicitly marks this inventory as not sampled on the active-queue ho
 ## Request rate versus write rate
 
 A durable ingress rate of 100 requests/minute is not equivalent to 100 content-generating GitHub API operations/minute. Each logical request can require multiple provider calls and may have different resource buckets. Capacity claims must state which rate is measured and include the downstream operation mix.
+
+
+## Provider content-generation boundary
+
+GitHub's published secondary-rate-limit guidance generally caps content-generating requests at 80/minute and 500/hour, including actions through the web UI, REST API, and GraphQL API. One Issue per logical request therefore cannot sustain 100 distinct Issues/minute (6,000 Issue creations/hour), even before Gateway marker writes, workflow dispatches, or target-side content creation. Increasing `queue_max_batch` or `dispatch_max_workers` does not remove this provider boundary.
+
+The 10/2 and 20/4 profiles above are bounded tuning steps for the existing single-request queue; they are not evidence that the one-Issue-per-request architecture can reach 100 logical requests/minute. ADR-0010 proposes a separate, repository-local `gateway-batch:v1` envelope: one durable Issue and one bounded batch workflow represent many read-only subrequests, with per-subrequest identity and results, a single queue-state writer, and sequential execution within each same-target worker group.
+
+Until the batch workflow and its recovery path are implemented and measured:
+- keep the current single-request path and production defaults unchanged;
+- do not claim 100 logical requests/minute;
+- do not claim 100 content-generating target mutations/minute;
+- restrict the proposed 100/minute target to read-only logical subrequests and measure write-heavy workloads separately.
+
+Reference: [ADR-0010 — Durable batch envelopes](../architecture/decisions/ADR-0010-durable-batch-envelopes.md) and [GitHub secondary rate limits](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api).

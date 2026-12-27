@@ -38,10 +38,10 @@ A v1 manifest contains:
 
 Validation rules:
 
-- Enforce a strict serialized-size ceiling below GitHub's Issue body limit (proposed maximum 60 KiB).
+- Enforce a strict serialized-size ceiling below GitHub's Issue body limit (proposed maximum 60,000 bytes).
 - Reject duplicate request IDs, duplicate idempotency keys, malformed operations, unknown parameters, and digest mismatches.
 - V1 is restricted to public target repositories and registered read-only operations such as repository metadata reads. Private target names must not be placed in a public batch Issue.
-- Admit at most one subrequest per target repository in a batch. Duplicate-target requests remain in the durable intake for a later batch; do not relax per-target serialization.
+- Allow repeated targets in a batch, but group all subrequests for the same repository into one matrix worker and execute them sequentially within that worker. Across batches, retain one active mutation reservation per target. This makes repeated-target cohorts measurable without permitting overlap; the 100/minute performance target applies to the distinct-target read-only cohort, while repeated-target acceptance proves serialization and bounded backlog rather than requiring 100/minute.
 - Do not put request/response bodies, tokens, raw URLs, or arbitrary target metadata into telemetry or result comments.
 
 ### 3. Preserve one queue-state writer
@@ -55,7 +55,7 @@ Validation rules:
 
 - The queue scanner dispatches one `gateway-batch-apply.yml` workflow per batch Issue, not one workflow per subrequest.
 - Dispatch inputs contain only the batch Issue number, batch ID, manifest digest, and pinned Gateway SHA. The worker fetches and verifies the exact manifest from the Issue; do not pass the full manifest through workflow inputs.
-- The batch workflow creates one matrix job per admitted subrequest, with a bounded `max-parallel` derived from measured runner capacity. A 100-item matrix does not imply 100 simultaneous runners.
+- The batch workflow creates one matrix job per unique target group, with a bounded `max-parallel` derived from measured runner capacity. Each target worker processes its subrequests sequentially. A 100-item matrix does not imply 100 simultaneous runners.
 - Each worker receives an exact target-scoped least-privilege App token and executes only the registered read-only operation.
 - Workers do not write Gateway queue state. They emit sanitized, immutable per-subrequest result records bound to the exact batch run, batch digest, request ID, target hash, and operation.
 - The finalizer runs even when some matrix jobs fail. It validates every result artifact and publishes one bounded batch result comment containing all subrequest terminal outcomes. Do not create one result comment or one workflow dispatch per subrequest.
