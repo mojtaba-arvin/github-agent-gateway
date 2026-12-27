@@ -102,6 +102,25 @@ class StructuredExecutorDiagnosticsTests(unittest.TestCase):
         self.assertEqual(details["accepted_permissions"], "contents=read")
         self.assertNotIn("sensitive response content", details["summary"])
 
+    def test_github_403_exposes_only_sanitized_authorization_message(self):
+        token = "ghp_abcdefghijklmnopqrstuvwxyz1234567890"
+        error = GitHubAPIError(
+            403,
+            json.dumps({
+                "message": f"Resource not accessible by integration {token}",
+                "documentation_url": "https://docs.github.com/",
+            }),
+        )
+
+        details = _execution_error_details(error)
+
+        self.assertEqual(details["category"], "FORBIDDEN")
+        self.assertIn("Safe authorization detail:", details["summary"])
+        self.assertIn("Resource not accessible by integration", details["summary"])
+        self.assertIn("REDACTED TOKEN", details["summary"])
+        self.assertNotIn(token, details["summary"])
+        self.assertNotIn("documentation_url", details["summary"])
+
     def test_github_422_exposes_only_sanitized_validation_message(self):
         error = GitHubAPIError(
             422,
