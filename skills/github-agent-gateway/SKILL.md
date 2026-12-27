@@ -501,7 +501,7 @@ This endpoint does **not** expose a generic release-asset Upload budget or a Sec
 
 ## Per-pull-request Auto-merge (GH-029)
 
-Use `rest.pull_requests.auto_merge.enable` to enable GitHub Auto-merge on one exact pull request. This is distinct from repository-level GH-024. The operation requires only the exact target installation's `pull_requests:write` permission.
+Use `rest.pull_requests.auto_merge.enable` to enable GitHub Auto-merge on one exact pull request. This is distinct from repository-level GH-024. The operation requires both `contents:write` and `pull_requests:write` on the exact target installation; GitHub's App-backed `enablePullRequestAutoMerge` GraphQL mutation requires both.
 
 Request contract:
 
