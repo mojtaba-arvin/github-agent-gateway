@@ -11,7 +11,9 @@ from gateway.batch_lifecycle import (
     create_batch_state,
     expire_subrequest_lease,
     lease_target_group,
+    parse_batch_state,
     record_subrequest_result,
+    render_batch_state,
 )
 
 
@@ -59,6 +61,19 @@ def evidence_digest(evidence):
 
 
 class BatchLifecycleTests(unittest.TestCase):
+    def test_state_marker_round_trips_without_raw_result_payloads(self):
+        state = initial_state()
+        body = render_batch_state(state)
+        self.assertTrue(body.startswith("gateway-batch-state:v1\\n"))
+        restored = parse_batch_state(body)
+        self.assertEqual(restored, state)
+        self.assertNotIn('"result":', body)
+
+    def test_state_marker_rejects_duplicate_json_keys(self):
+        body = 'gateway-batch-state:v1\\n{"schema_version":1,"schema_version":1}'
+        with self.assertRaisesRegex(BatchLifecycleError, "duplicate-key JSON"):
+            parse_batch_state(body)
+
     def test_initial_state_preserves_each_subrequest_identity_and_digest(self):
         state = initial_state()
         self.assertEqual(state["status"], "pending")
