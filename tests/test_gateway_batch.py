@@ -96,7 +96,7 @@ class GatewayBatchRequestTests(unittest.TestCase):
         self.assertEqual(len(groups[0].subrequests), 2)
         self.assertEqual(
             [sub.request.request_id for sub in groups[0].subrequests],
-            ["gateway-20261227-0001", "gateway-20261227-0002"],
+            ["gateway-batch-20261227-abcd1234-0001", "gateway-batch-20261227-abcd1234-0002"],
         )
 
     def test_target_grouping_is_case_insensitive(self):
