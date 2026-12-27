@@ -38,7 +38,7 @@ def issue(number: int = 17708, *, labeled: bool = True, body: str | None = None)
     return {
         "number": number,
         "body": batch_body() if body is None else body,
-        "labels": [{"name": "gateway-batch"}] if labeled else [],
+        "labels": {"nodes": [{"name": "gateway-batch"}] if labeled else []},
     }
 
 
@@ -64,6 +64,13 @@ class BatchAdmissionRecoveryTests(unittest.TestCase):
     def test_unlabeled_issue_without_state_is_also_recovered(self):
         candidate = issue(labeled=False)
         with patch("scripts.recover_gateway_batch_admissions.list_comments", return_value=[]):
+            pending = find_unadmitted_issues("token", "owner/gateway", [candidate])
+        self.assertEqual(pending, [candidate])
+
+    def test_unlabeled_issue_with_state_is_recovered_to_restore_discovery_label(self):
+        candidate = issue(labeled=False)
+        marker = state_comment(candidate)
+        with patch("scripts.recover_gateway_batch_admissions.list_comments", return_value=[marker]):
             pending = find_unadmitted_issues("token", "owner/gateway", [candidate])
         self.assertEqual(pending, [candidate])
 
