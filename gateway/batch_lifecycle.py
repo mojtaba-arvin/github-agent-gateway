@@ -9,6 +9,7 @@ from copy import deepcopy
 from datetime import datetime, timezone
 import hashlib
 import json
+import re
 from typing import Any
 
 from gateway.batch_request import GatewayBatch\nfrom gateway.api_contract import TaskError, strict_json_loads
@@ -100,10 +101,23 @@ def _validate_state(state: dict[str, Any]) -> None:
         raise BatchLifecycleError("unsupported batch state")
     if not isinstance(state.get("batch_id"), str) or not isinstance(state.get("manifest_digest"), str):
         raise BatchLifecycleError("batch state identity is incomplete")
+    if not re.fullmatch(r"gateway-batch-[0-9]{8}-[a-z0-9]{8,24}", state["batch_id"]):
+        raise BatchLifecycleError("batch state ID is invalid")
+    if not re.fullmatch(r"sha256:[0-9a-f]{64}", state["manifest_digest"]):
+        raise BatchLifecycleError("batch state manifest digest is invalid")
+    if type(state.get("issue_number")) is not int or state["issue_number"] <= 0:
+        raise BatchLifecycleError("batch state Issue number is invalid")
+    if not isinstance(state.get("gateway_sha"), str) or not re.fullmatch(r"[0-9a-f]{40}", state["gateway_sha"]):
+        raise BatchLifecycleError("batch state Gateway SHA is invalid")
+    if state.get("status") not in {"pending", "running", "completed", "manual_review"}:
+        raise BatchLifecycleError("batch state status is invalid")
+    if not isinstance(state.get("dispatch_run_id"), str) or type(state.get("dispatch_run_attempt")) is not int:
+        raise BatchLifecycleError("batch dispatch identity is invalid")
     items = state.get("subrequests")
     if not isinstance(items, list) or not items:
         raise BatchLifecycleError("batch state has no subrequests")
     seen: set[str] = set()
+    seen_keys: set[str] = set()
     for item in items:
         if not isinstance(item, dict) or item.get("status") not in ALL_STATUSES:
             raise BatchLifecycleError("batch state contains an invalid subrequest")
@@ -111,6 +125,29 @@ def _validate_state(state: dict[str, Any]) -> None:
         if not isinstance(request_id, str) or request_id in seen:
             raise BatchLifecycleError("batch state contains duplicate request identity")
         seen.add(request_id)
+        key = item.get("idempotency_key")
+        repository = item.get("repository")
+        if not isinstance(key, str) or key in seen_keys or not key.startswith(state["batch_id"] + ":"):
+            raise BatchLifecycleError("batch state contains an invalid or duplicate idempotency key")
+        seen_keys.add(key)
+        if not isinstance(repository, str) or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository):
+            raise BatchLifecycleError("batch state contains an invalid target repository")
+        if item.get("operation") != "rest.repository.metadata.get":
+            raise BatchLifecycleError("batch state contains a non-read-only operation")
+        if not isinstance(item.get("request_digest"), str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", item["request_digest"]):
+            raise BatchLifecycleError("batch state contains an invalid request digest")
+        if type(item.get("retry_safe")) is not bool or type(item.get("attempt")) is not int or item["attempt"] < 0:
+            raise BatchLifecycleError("batch state retry or attempt metadata is invalid")
+        if item["status"] == "leased":
+            if not item.get("worker_id") or not item.get("lease_until") or not item.get("dispatch_run_id"):
+                raise BatchLifecycleError("leased subrequest is missing exact lease identity")
+            _utc(item["lease_until"])
+        elif item.get("worker_id") or item.get("lease_until"):
+            raise BatchLifecycleError("non-leased subrequest retains an active lease")
+        if item["status"] == "deferred":
+            if item.get("retry_safe") is not True or not item.get("retry_at"):
+                raise BatchLifecycleError("deferred subrequest lacks safe retry evidence")
+            _utc(item["retry_at"])
 
 
 def lease_target_group(
@@ -230,7 +267,7 @@ def record_subrequest_result(
         worker_id="",
     )
     if all(entry.get("status") in TERMINAL_STATUSES for entry in updated["subrequests"]):
-        updated["status"] = "completed"
+        updated["status"] = "manual_review" if any(entry.get("status") == "unresolved" for entry in updated["subrequests"]) else "completed"
     return updated
 
 
@@ -372,7 +409,7 @@ def finalize_batch_state(state: dict[str, Any], *, finalized_at: str) -> dict[st
     digest = batch_finalization_digest(state)
     updated = deepcopy(state)
     updated.update(
-        status="completed",
+        status=("manual_review" if any(item.get("status") == "unresolved" for item in state["subrequests"]) else "completed"),
         finalized_at=finalized_at,
         final_result_digest=digest,
         lease_until="",
