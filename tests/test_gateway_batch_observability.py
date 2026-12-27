@@ -158,6 +158,21 @@ class EndToEndCapacityQualificationTests(unittest.TestCase):
         self.assertEqual(report["observed_requests_per_minute"], 98.36)
         self.assertIn("END_TO_END_RATE_BELOW_100_PER_MINUTE", report["capacity_qualification_reasons"])
 
+    def test_rounding_cannot_turn_a_subthreshold_rate_into_a_pass(self):
+        report = end_to_end_capacity_qualification(
+            admitted_at="2026-12-27T00:00:00.000Z",
+            terminal_state_readback_at="2026-12-27T00:01:00.001Z",
+            logical_request_count=100,
+            telemetry_complete=True,
+            succeeded_count=100,
+            failed_count=0,
+            unresolved_count=0,
+            secondary_rate_limit_observed=False,
+        )
+        self.assertEqual(report["observed_requests_per_minute"], 100.0)
+        self.assertFalse(report["capacity_qualified"])
+        self.assertIn("END_TO_END_RATE_BELOW_100_PER_MINUTE", report["capacity_qualification_reasons"])
+
     def test_small_safety_cohorts_are_not_capacity_qualified(self):
         report = self.qualify(count=20, seconds=1)
         self.assertFalse(report["capacity_qualified"])
