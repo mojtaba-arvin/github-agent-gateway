@@ -130,6 +130,26 @@ def persist_state_marker(
         raise RuntimeError("Gateway batch state marker read-back identity mismatch")
 
 
+def safe_admission_failure_category(exc: BaseException) -> str:
+    """Return bounded diagnostics without exposing Issue bodies or API response data."""
+    if isinstance(exc, PrivateTargetRejected):
+        return "private_target"
+    if isinstance(exc, BatchDuplicateCheckError):
+        return "duplicate_batch_id_check"
+    if isinstance(exc, InstallationInventoryError):
+        return "installation_inventory"
+    if isinstance(exc, BatchAdmissionError):
+        cause = exc.__cause__
+        return "batch_admission:" + type(cause).__name__ if cause is not None else "batch_admission"
+    if isinstance(exc, GitHubAPIError):
+        return f"github_api_http_{exc.status}"
+    if isinstance(exc, RuntimeError):
+        return "state_or_label_readback"
+    if isinstance(exc, (TypeError, ValueError)):
+        return "invalid_input"
+    return "internal"
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--issue-number", type=int, default=int(os.environ.get("ISSUE_NUMBER", "0") or "0"))
@@ -196,8 +216,11 @@ def main() -> int:
     except PrivateTargetRejected:
         print("GATEWAY_BATCH_PRIVATE_OR_UNVERIFIED_TARGET", file=sys.stderr)
         return 3
-    except (BatchAdmissionError, BatchDuplicateCheckError, InstallationInventoryError, GitHubAPIError, OSError, ValueError, TypeError, RuntimeError):
-        print("GATEWAY_BATCH_ADMISSION_FAILED_CLOSED", file=sys.stderr)
+    except (BatchAdmissionError, BatchDuplicateCheckError, InstallationInventoryError, GitHubAPIError, OSError, ValueError, TypeError, RuntimeError) as exc:
+        print(
+            "GATEWAY_BATCH_ADMISSION_FAILED_CLOSED:" + safe_admission_failure_category(exc),
+            file=sys.stderr,
+        )
         return 2
 
 
