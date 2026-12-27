@@ -151,6 +151,7 @@ jobs:
         if: steps.request.outcome == 'failure' && steps.request.outputs.error_retryable == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           ISSUE_NUMBER: ${{ inputs.issue_number }}
           REQUEST_ID: ${{ inputs.request_id }}
           REQUEST_DIGEST: ${{ inputs.request_digest }}
