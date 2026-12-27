@@ -1,5 +1,5 @@
 name: Gateway Batch Apply
-run-name: Gateway Batch Apply ${{ inputs.batch_id }} ${{ inputs.dispatch_key }}${{ inputs.finalization_only && format(' finalize:{0}:{1}:{2}:{3}', inputs.source_run_id, inputs.source_run_attempt, inputs.gateway_request_id, inputs.recovery_nonce) || '' }}
+run-name: Gateway Batch Apply ${{ inputs.batch_id }} ${{ inputs.dispatch_key }} ${{ inputs.gateway_request_id || 'manual' }}${{ inputs.finalization_only && format(' finalize:{0}:{1}:{2}', inputs.source_run_id, inputs.source_run_attempt, inputs.recovery_nonce) || '' }}
 
 on:
   workflow_dispatch:
