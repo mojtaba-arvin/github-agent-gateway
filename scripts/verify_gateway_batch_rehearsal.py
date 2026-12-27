@@ -70,7 +70,7 @@ def main() -> int:
             "repository": repository,
             "owner": owner,
             "repository_name": repository_name,
-            "worker_id": items[0]["worker_id"],
+            "worker_id": items[0]["result_worker_id"],
             "target_index": target_index,
             "request_ids": [item["request_id"] for item in items],
         })
