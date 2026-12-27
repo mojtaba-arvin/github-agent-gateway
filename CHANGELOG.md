@@ -6,6 +6,9 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ## [Unreleased]
 
+### Fixed
+- Reconcile the exact accepted tag, ref, and workflow-dispatch sequence after an unconfirmed release result; verify the correlated workflow run, named artifact, published Release metadata, and SHA-256 asset digests, then resolve as published without authorizing any replay.
+
 ## [0.8.3] - 2026-12-27
 
 ### Fixed
