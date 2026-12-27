@@ -32,6 +32,10 @@ class GatewayPreviewWorkflowTests(unittest.TestCase):
         self.assertIn('elif [[ "$OPERATION" == "workflow.dispatch" ]]; then', apply)
         self.assertIn(expected_query, preview)
         self.assertIn(expected_query, apply)
+        preview_duplicate_step = preview.split("      - name: Reject duplicate request IDs before queue admission", 1)[1].split(
+            "      - name:", 1
+        )[0]
+        self.assertIn("GH_REPO: ${{ github.repository }}", preview_duplicate_step)
         duplicate_step = apply.split("      - name: Reject duplicate request IDs and completed replays", 1)[1].split(
             "      - name:", 1
         )[0]
