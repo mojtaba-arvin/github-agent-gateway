@@ -90,9 +90,13 @@ class ReleaseWorkflowContractTests(unittest.TestCase):
 
 
 class ReleaseWorkflowClient:
-    def __init__(self, conflicting_tag=False):
+    def __init__(self, conflicting_tag=False, tag_ref_visibility_404s=0, tag_object_visibility_404s=0):
         self.tag_exists = False
         self.conflicting_tag = conflicting_tag
+        self.tag_ref_visibility_404s = tag_ref_visibility_404s
+        self.tag_object_visibility_404s = tag_object_visibility_404s
+        self.tag_ref_reads = 0
+        self.tag_object_reads = 0
         self.calls = []
 
     def get(self, path):
@@ -101,8 +105,14 @@ class ReleaseWorkflowClient:
         if path.endswith("/git/ref/tags/v1.2.3"):
             if not self.tag_exists:
                 raise GitHubAPIError(404, "not found")
+            self.tag_ref_reads += 1
+            if self.tag_ref_reads <= self.tag_ref_visibility_404s:
+                raise GitHubAPIError(404, "tag ref not visible yet")
             return {"ref": "refs/tags/v1.2.3", "object": {"sha": TAG_OBJECT, "type": "tag"}}
         if path.endswith("/git/tags/" + TAG_OBJECT):
+            self.tag_object_reads += 1
+            if self.tag_object_reads <= self.tag_object_visibility_404s:
+                raise GitHubAPIError(404, "tag object not visible yet")
             return {
                 "tag": "v1.2.3", "message": "Release v1.2.3",
                 "object": {"sha": ("c" * 40) if self.conflicting_tag else SHA, "type": "commit"},
@@ -911,6 +921,49 @@ class ReleaseWorkflowExecutionTests(unittest.TestCase):
         self.assertEqual(len([call for call in client.calls if call[1].endswith("/git/refs")]), 1)
         publish.assert_called_once()
 
+
+    def test_created_tag_readback_polls_transient_404s_without_duplicate_writes(self):
+        from gateway.api_executor import _publish_release_from_workflow
+
+        request = make_request()
+        client = ReleaseWorkflowClient(tag_ref_visibility_404s=2, tag_object_visibility_404s=1)
+        inventory = (
+            123, {"distribution.zip": b"archive"},
+            [{"name": "distribution.zip", "content_type": "application/zip",
+              "artifact_path": "distribution.zip", "sha256": "c" * 64}],
+            {"workflow_id": 55, "workflow_path": request.params["workflow_path"],
+             "workflow_run_id": 123, "artifact_id": 88, "artifact_name": "release-distribution",
+             "source_sha": SHA, "asset_count": 1, "total_size": 7},
+        )
+        with patch("gateway.api_executor._release_workflow_artifact_inventory", return_value=inventory), \
+             patch("gateway.api_executor._publish_release_bundle",
+                   return_value={"status": "ok", "data": {"release_id": 99, "verified": True}}), \
+             patch("gateway.api_executor.time.sleep") as sleep:
+            result = _publish_release_from_workflow(client, request, "token")
+
+        self.assertEqual(result["status"], "ok")
+        self.assertTrue(result["data"]["tag_created"])
+        self.assertEqual(client.tag_ref_reads, 3)
+        self.assertEqual(client.tag_object_reads, 2)
+        self.assertEqual(len([call for call in client.calls if call[1].endswith("/git/tags")]), 1)
+        self.assertEqual(len([call for call in client.calls if call[1].endswith("/git/refs")]), 1)
+        self.assertEqual(sleep.call_count, 3)
+
+    def test_created_tag_readback_persistent_404_fails_without_redispatch_or_duplicate_writes(self):
+        from gateway.api_executor import _publish_release_from_workflow
+
+        request = make_request()
+        client = ReleaseWorkflowClient(tag_ref_visibility_404s=99)
+        with patch("gateway.api_executor._release_workflow_artifact_inventory") as inventory, \
+             patch("gateway.api_executor.time.sleep") as sleep:
+            with self.assertRaisesRegex(GitHubAPIError, "404"):
+                _publish_release_from_workflow(client, request, "token")
+
+        inventory.assert_not_called()
+        self.assertEqual(client.tag_ref_reads, 5)
+        self.assertEqual(len([call for call in client.calls if call[1].endswith("/git/tags")]), 1)
+        self.assertEqual(len([call for call in client.calls if call[1].endswith("/git/refs")]), 1)
+        self.assertEqual(sleep.call_count, 4)
 
     def test_retry_reuses_existing_annotated_tag_without_retagging(self):
         from gateway.api_executor import _publish_release_from_workflow
