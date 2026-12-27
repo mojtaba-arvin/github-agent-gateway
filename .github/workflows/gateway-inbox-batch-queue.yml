@@ -52,6 +52,7 @@ jobs:
       - name: Recover unadmitted batch Issues from the durable inbox
         id: recover
         continue-on-error: true
+        timeout-minutes: 5
         env:
           GH_TOKEN: ${{ github.token }}
           GATEWAY_APP_TOKEN: ${{ steps.inventory-token.outputs.token }}
