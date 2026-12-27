@@ -11,7 +11,7 @@ import hashlib
 import json
 from typing import Any
 
-from gateway.batch_request import GatewayBatch
+from gateway.batch_request import GatewayBatch\nfrom gateway.api_contract import strict_json_loads
 
 BATCH_STATE_MARKER = "gateway-batch-state:v1"
 ACTIVE_STATUSES = frozenset({"pending", "leased"})
@@ -121,6 +121,7 @@ def lease_target_group(
     repository: str,
     lease_until: str,
     now: str,
+    dispatch_run_attempt: int = 1,
 ) -> dict[str, Any]:
     """Lease all currently pending subrequests for one exact target, serially."""
     _validate_state(state)
@@ -128,6 +129,8 @@ def lease_target_group(
         raise BatchLifecycleError("batch manifest digest changed before worker lease")
     if type(dispatch_run_id) is not int or dispatch_run_id <= 0:
         raise BatchLifecycleError("dispatch_run_id must be a positive integer")
+    if type(dispatch_run_attempt) is not int or dispatch_run_attempt <= 0:
+        raise BatchLifecycleError("dispatch_run_attempt must be a positive integer")
     if not isinstance(worker_id, str) or not worker_id or len(worker_id) > 128:
         raise BatchLifecycleError("worker_id is invalid")
     now_dt, lease_dt = _utc(now), _utc(lease_until)
@@ -135,6 +138,8 @@ def lease_target_group(
         raise BatchLifecycleError("lease_until must be in the future")
     if state.get("dispatch_run_id") not in {"", str(dispatch_run_id)}:
         raise BatchLifecycleError("batch is already correlated to a different workflow run")
+    if state.get("dispatch_run_attempt") not in {0, dispatch_run_attempt}:
+        raise BatchLifecycleError("batch is already correlated to a different workflow run attempt")
     updated = deepcopy(state)
     selected = [
         item for item in updated["subrequests"]
@@ -155,6 +160,7 @@ def lease_target_group(
             dispatch_run_id=str(dispatch_run_id),
         )
     updated["dispatch_run_id"] = str(dispatch_run_id)
+    updated["dispatch_run_attempt"] = dispatch_run_attempt
     updated["status"] = "running"
     return updated
 
@@ -263,3 +269,29 @@ def batch_finalization_digest(state: dict[str, Any]) -> str:
         "dispatch_run_id": state.get("dispatch_run_id", ""),
         "outcomes": outcomes,
     })).hexdigest()
+
+
+def render_batch_state(state: dict[str, Any]) -> str:
+    """Serialize a validated state marker without including raw target responses."""
+    _validate_state(state)
+    body = BATCH_STATE_MARKER + "\\n" + json.dumps(
+        state, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    )
+    if len(body.encode("utf-8")) > 60_000:
+        raise BatchLifecycleError("batch state marker exceeds the 60 KB Issue comment budget")
+    return body
+
+
+def parse_batch_state(body: str) -> dict[str, Any]:
+    """Parse one exact state marker and reject duplicate JSON keys."""
+    if not isinstance(body, str) or len(body.encode("utf-8")) > 60_000:
+        raise BatchLifecycleError("batch state marker must be text no larger than 60 KB")
+    lines = body.splitlines()
+    if not lines or lines[0] != BATCH_STATE_MARKER:
+        raise BatchLifecycleError("missing exact batch state marker")
+    try:
+        state = strict_json_loads("\\n".join(lines[1:]).strip())
+    except (TypeError, ValueError) as exc:
+        raise BatchLifecycleError("batch state marker contains invalid or duplicate-key JSON") from exc
+    _validate_state(state)
+    return state
