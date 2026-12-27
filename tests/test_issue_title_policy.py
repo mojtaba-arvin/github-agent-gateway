@@ -31,6 +31,7 @@ class IssueTitleTests(unittest.TestCase):
         valid = [
             "[Gateway Request] workflow.dispatch — owner/repository: run preview",
             "[Gateway Protocol] rest.repository.metadata.get request-20261210-0001",
+            "[Gateway Batch] gateway-batch-20261227-abcd1234 — 100 read-only requests",
         ]
         for title in valid:
             with self.subTest(title=title):
@@ -42,7 +43,7 @@ class IssueTitleTests(unittest.TestCase):
             "feat(Protocol): add branch updates", "feat(protocol): Add branch updates",
             "feat(protocol): updates", "feat(protocol): add branch updates.",
             "feat(protocol): ", "feat(protocol): " + "x" * 100,
-            "[Gateway Request] ", "[Gateway Protocol] ",
+            "[Gateway Request] ", "[Gateway Protocol] ", "[Gateway Batch] ",
         ]
         for title in invalid:
             with self.subTest(title=title):
