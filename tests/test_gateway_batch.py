@@ -15,7 +15,12 @@ from gateway.batch_request import (
 )
 
 
+DEFAULT_BATCH_ID = "gateway-batch-20261227-abcd1234"
+
+
 def request(request_id: str, repository: str, *, operation: str = "rest.repository.metadata.get", params=None):
+    suffix = request_id.split("-")[-1]
+    request_id = f"{DEFAULT_BATCH_ID}-{suffix}"
     return {
         "schema_version": 1,
         "request_id": request_id,
@@ -46,14 +51,15 @@ def raw_batch_body(subrequests, *, batch_id="gateway-batch-20261227-abcd1234", c
     return BATCH_MARKER + "\n" + json.dumps(manifest, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
 def item(request_data, key):
-    return {"request": request_data, "idempotency_key": key}
+    suffix = key.split("-")[-1]
+    return {"request": request_data, "idempotency_key": f"{DEFAULT_BATCH_ID}:{suffix}"}
 
 
 class GatewayBatchRequestTests(unittest.TestCase):
     def test_issue_builder_emits_canonical_title_and_digest_bound_body(self):
         title, body = build_batch_issue(
             "gateway-batch-20261227-abcd1234",
-            [item(request("gateway-20261227-0001", "mojtaba-arvin/repo-one"), "idempotency-key-0001")],
+            ["mojtaba-arvin/repo-one"],
             "2026-12-27T06:00:00Z",
         )
         self.assertEqual(
