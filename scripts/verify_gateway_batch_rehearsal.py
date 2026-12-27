@@ -71,7 +71,7 @@ def main() -> int:
             if (
                 state_item is None
                 or state_item.get("repository") != artifact.get("repository")
-                or state_item.get("worker_id") != artifact.get("worker_id")
+                or state_item.get("result_worker_id") != artifact.get("worker_id")
                 or state_item.get("request_digest") != result.get("request_digest")
                 or result.get("worker_id") != artifact.get("worker_id")
             ):
