@@ -1,4 +1,5 @@
 name: Gateway Batch admission recovery
+run-name: Gateway Batch admission recovery / ${{ inputs.gateway_request_id || github.run_id }}
 
 on:
   schedule:
