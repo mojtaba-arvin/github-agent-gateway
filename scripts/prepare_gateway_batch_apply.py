@@ -2,6 +2,13 @@
 """Correlate the exact batch Apply run and atomically lease its pending target groups."""
 from __future__ import annotations
 
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
 from datetime import datetime, timedelta, timezone
 import json
 import os
