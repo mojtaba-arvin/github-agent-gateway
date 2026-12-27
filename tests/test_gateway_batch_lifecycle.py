@@ -1,12 +1,17 @@
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import unittest
+import zlib
 
 from gateway.batch_request import build_batch_body, parse_batch_body
 from gateway.batch_lifecycle import (
     BatchLifecycleError,
+    BATCH_STATE_MARKER,
+    MAX_BATCH_STATE_UNCOMPRESSED_BYTES,
+    STATE_COMPRESSION_HEADER,
     authorize_batch_dispatch,
     batch_finalization_digest,
     correlate_batch_dispatch,
@@ -90,6 +95,75 @@ class BatchLifecycleTests(unittest.TestCase):
         restored = parse_batch_state(body)
         self.assertEqual(restored, state)
         self.assertNotIn('"result":', body)
+
+    def test_large_completed_state_marker_uses_bounded_compression_and_round_trips(self):
+        subrequests = []
+        for ordinal in range(1, 101):
+            suffix = f"{ordinal:03d}"
+            subrequests.append({
+                "request": {
+                    "schema_version": 1,
+                    "request_id": f"{BATCH_ID}-{suffix}",
+                    "operation": "rest.repository.metadata.get",
+                    "target": {"repository": f"owner/repo-{suffix}"},
+                    "params": {},
+                },
+                "idempotency_key": f"{BATCH_ID}:{suffix}",
+            })
+        batch = parse_batch_body(build_batch_body({
+            "schema_version": 1,
+            "batch_id": BATCH_ID,
+            "created_at": "2026-12-27T06:00:00Z",
+            "subrequests": subrequests,
+        }))
+        state = create_batch_state(
+            batch, issue_number=17846, gateway_sha=GATEWAY_SHA,
+            admitted_at="2026-12-27T06:01:00Z",
+        )
+        dispatch_key = BATCH_ID + ":dispatch:1"
+        state = authorize_batch_dispatch(
+            state, batch_digest=state["manifest_digest"], dispatch_key=dispatch_key,
+            now="2026-12-27T06:01:30Z",
+        )
+        state = correlate_batch_dispatch(
+            state, batch_digest=state["manifest_digest"], dispatch_key=dispatch_key,
+            run_id=52116432442, run_attempt=1,
+        )
+        state = lease_all_target_groups(
+            state, batch_digest=state["manifest_digest"], dispatch_run_id=52116432442,
+            dispatch_run_attempt=1, worker_prefix="batch-worker",
+            lease_until="2026-12-27T06:20:00Z", now="2026-12-27T06:02:00Z",
+        )
+        for item in list(state["subrequests"]):
+            evidence = {
+                "request_id": item["request_id"],
+                "request_digest": item["request_digest"],
+                "status": "succeeded",
+            }
+            state = record_subrequest_result(
+                state, batch_digest=state["manifest_digest"],
+                dispatch_run_id=52116432442, request_id=item["request_id"],
+                worker_id=item["worker_id"], status="succeeded",
+                result=evidence, result_digest=evidence_digest(evidence),
+                completed_at="2026-12-27T06:03:00Z",
+            )
+        state = finalize_batch_state(state, finalized_at="2026-12-27T06:04:00Z")
+
+        body = render_batch_state(state)
+        self.assertIn(STATE_COMPRESSION_HEADER, body)
+        self.assertLess(len(body.encode("utf-8")), 60_000)
+        self.assertEqual(parse_batch_state(body), state)
+
+    def test_compressed_state_marker_rejects_invalid_base64_and_oversized_payloads(self):
+        invalid = BATCH_STATE_MARKER + "\n" + STATE_COMPRESSION_HEADER + "\nnot-base64!"
+        with self.assertRaisesRegex(BatchLifecycleError, "invalid compressed JSON"):
+            parse_batch_state(invalid)
+
+        oversized = b" " * (MAX_BATCH_STATE_UNCOMPRESSED_BYTES + 1)
+        encoded = base64.b64encode(zlib.compress(oversized, level=9)).decode("ascii")
+        body = BATCH_STATE_MARKER + "\n" + STATE_COMPRESSION_HEADER + "\n" + encoded
+        with self.assertRaisesRegex(BatchLifecycleError, "exceeds its bounded payload"):
+            parse_batch_state(body)
 
     def test_state_marker_rejects_duplicate_json_keys(self):
         body = 'gateway-batch-state:v1\n{"schema_version":1,"schema_version":1}'

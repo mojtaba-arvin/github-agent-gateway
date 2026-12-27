@@ -7,15 +7,21 @@ from __future__ import annotations
 
 from copy import deepcopy
 from datetime import datetime, timezone
+import base64
+import binascii
 import hashlib
 import json
 import re
+import zlib
 from typing import Any
 
 from gateway.batch_request import GatewayBatch
 from gateway.api_contract import TaskError, strict_json_loads
 
 BATCH_STATE_MARKER = "gateway-batch-state:v1"
+STATE_COMPRESSION_HEADER = "encoding:zlib+base64"
+STATE_COMPRESSION_THRESHOLD_BYTES = 24_000
+MAX_BATCH_STATE_UNCOMPRESSED_BYTES = 512_000
 ACTIVE_STATUSES = frozenset({"pending", "leased"})
 TERMINAL_STATUSES = frozenset({"succeeded", "failed", "deferred", "cancelled", "unresolved"})
 ALL_STATUSES = ACTIVE_STATUSES | TERMINAL_STATUSES
@@ -587,25 +593,51 @@ def batch_finalization_digest(state: dict[str, Any]) -> str:
 
 
 def render_batch_state(state: dict[str, Any]) -> str:
-    """Serialize a validated state marker without including raw target responses."""
+    """Serialize a validated state marker, compressing large state without relaxing the comment bound."""
     _validate_state(state)
-    body = BATCH_STATE_MARKER + "\n" + json.dumps(
-        state, sort_keys=True, separators=(",", ":"), ensure_ascii=False
-    )
+    raw = _canonical(state)
+    if len(raw) >= STATE_COMPRESSION_THRESHOLD_BYTES:
+        encoded = base64.b64encode(zlib.compress(raw, level=9)).decode("ascii")
+        body = BATCH_STATE_MARKER + "\n" + STATE_COMPRESSION_HEADER + "\n" + encoded
+    else:
+        body = BATCH_STATE_MARKER + "\n" + raw.decode("utf-8")
     if len(body.encode("utf-8")) > 60_000:
         raise BatchLifecycleError("batch state marker exceeds the 60 KB Issue comment budget")
     return body
 
 
 def parse_batch_state(body: str) -> dict[str, Any]:
-    """Parse one exact state marker and reject duplicate JSON keys."""
+    """Parse one exact state marker, supporting legacy JSON and bounded compressed JSON."""
     if not isinstance(body, str) or len(body.encode("utf-8")) > 60_000:
         raise BatchLifecycleError("batch state marker must be text no larger than 60 KB")
     lines = body.splitlines()
     if not lines or lines[0] != BATCH_STATE_MARKER:
         raise BatchLifecycleError("missing exact batch state marker")
+    payload_lines = lines[1:]
+    if payload_lines and payload_lines[0].startswith("encoding:"):
+        if payload_lines[0] != STATE_COMPRESSION_HEADER:
+            raise BatchLifecycleError("batch state marker uses an unsupported encoding")
+        encoded = "".join(payload_lines[1:]).strip()
+        try:
+            compressed = base64.b64decode(encoded.encode("ascii"), validate=True)
+            decoder = zlib.decompressobj()
+            raw = decoder.decompress(compressed, MAX_BATCH_STATE_UNCOMPRESSED_BYTES + 1)
+            if (
+                len(raw) > MAX_BATCH_STATE_UNCOMPRESSED_BYTES
+                or decoder.unconsumed_tail
+                or not decoder.eof
+                or decoder.unused_data
+            ):
+                raise BatchLifecycleError("compressed batch state exceeds its bounded payload")
+            payload = raw.decode("utf-8")
+        except BatchLifecycleError:
+            raise
+        except (binascii.Error, UnicodeError, ValueError, zlib.error) as exc:
+            raise BatchLifecycleError("batch state marker contains invalid compressed JSON") from exc
+    else:
+        payload = "\n".join(payload_lines).strip()
     try:
-        state = strict_json_loads("\n".join(lines[1:]).strip())
+        state = strict_json_loads(payload)
     except (TaskError, TypeError, ValueError) as exc:
         raise BatchLifecycleError("batch state marker contains invalid or duplicate-key JSON") from exc
     _validate_state(state)

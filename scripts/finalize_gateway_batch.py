@@ -135,6 +135,29 @@ def load_worker_artifacts(directory: Path) -> tuple[list[dict], bool]:
     return artifacts, invalid
 
 
+def resolve_source_run_identity(
+    source_run_id: int | None,
+    source_run_attempt: int | None,
+    environment: dict[str, str],
+) -> tuple[int, int]:
+    """Resolve the exact Apply run whose artifacts are being finalized."""
+    if (source_run_id is None) != (source_run_attempt is None):
+        raise RuntimeError("source run ID and attempt must be supplied together")
+    if source_run_id is not None and source_run_attempt is not None:
+        if type(source_run_id) is not int or type(source_run_attempt) is not int:
+            raise RuntimeError("source workflow run identity must use integer values")
+        run_id, run_attempt = source_run_id, source_run_attempt
+    else:
+        try:
+            run_id = int(environment.get("GITHUB_RUN_ID", "0") or "0")
+            run_attempt = int(environment.get("GITHUB_RUN_ATTEMPT", "0") or "0")
+        except (TypeError, ValueError) as exc:
+            raise RuntimeError("current workflow run identity is invalid") from exc
+    if run_id <= 0 or run_attempt <= 0:
+        raise RuntimeError("source workflow run identity must be positive")
+    return run_id, run_attempt
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--issue-number", type=int, required=True)
@@ -142,12 +165,18 @@ def main() -> int:
     parser.add_argument("--manifest-digest", required=True)
     parser.add_argument("--artifact-dir", default="gateway-batch-artifacts")
     parser.add_argument("--report-file", default="gateway-batch-finalization-report.json")
+    parser.add_argument("--source-run-id", type=int)
+    parser.add_argument("--source-run-attempt", type=int)
     args = parser.parse_args()
     token = os.environ.get("GH_TOKEN", "")
     repository = os.environ.get("GITHUB_REPOSITORY", "")
-    run_id = int(os.environ.get("GITHUB_RUN_ID", "0") or "0")
-    run_attempt = int(os.environ.get("GITHUB_RUN_ATTEMPT", "0") or "0")
-    if not token or "/" not in repository or run_id <= 0 or run_attempt <= 0:
+    try:
+        run_id, run_attempt = resolve_source_run_identity(
+            args.source_run_id, args.source_run_attempt, os.environ
+        )
+    except RuntimeError as exc:
+        raise SystemExit(str(exc)) from exc
+    if not token or "/" not in repository:
         raise SystemExit("Gateway batch finalizer context is incomplete")
 
     issue = api(token, "GET", f"/repos/{repository}/issues/{args.issue_number}")
