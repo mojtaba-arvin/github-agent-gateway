@@ -12,6 +12,7 @@ from gateway.api_contract import (
 )
 from gateway.bootstrap_repository_admin_record import (
     _manifest_commit_payload, _record_branch_name, _record_pr_body, _record_prs_path,
+    _validate_tracking_issue,
 )
 from gateway.task import TaskError
 
@@ -50,6 +51,17 @@ class RepositoryAdminRecordContractTests(unittest.TestCase):
             "administration": "read",
         })
 
+
+    def test_record_mode_adds_issues_read_only_when_tracking_issue_is_supplied(self):
+        params = self.valid_params()
+        params["tracking_issue_number"] = 432
+        request = parse_request(self.request_body(params))
+        self.assertEqual(required_permissions_for_request(request), {
+            "contents": "write",
+            "pull_requests": "write",
+            "administration": "read",
+            "issues": "read",
+        })
 
     def test_record_mode_accepts_prior_gh024_only_with_explicit_same_issue_authorization(self):
         params = self.valid_params()
