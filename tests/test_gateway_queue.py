@@ -1286,20 +1286,52 @@ class GatewayQueueRecordTests(unittest.TestCase):
         finally:
             METRICS.update(previous)
 
-    def test_complete_graphql_window_without_trusted_queue_marker_falls_back_to_rest(self):
+    def test_complete_graphql_window_without_trusted_queue_marker_uses_complete_history(self):
         from unittest.mock import patch
         issue={"number":43,"labels":[{"name":"gateway-request"}]}
-        comment={"id":123,"body":"gateway-queue:v1","user":{"login":"github-actions[bot]"}}
+        comment={"id":1,"body":"human note","user":{"login":"maintainer"}}
         previous=dict(METRICS)
         try:
             for key in METRICS: METRICS[key]=0
             with patch("scripts.process_gateway_queue.graphql_comment_batch",
-                       return_value={43:([{"id":1,"body":"human note","user":{"login":"maintainer"}}],False)}), \
-                 patch("scripts.process_gateway_queue.pages",return_value=[comment]) as rest:
+                       return_value={43:([comment],False)}), \
+                 patch("scripts.process_gateway_queue.pages",side_effect=AssertionError("complete GraphQL history must not fall back")):
                 result=load_issue_comments("token","owner","repo","owner/repo","1",[issue])
             self.assertEqual(result[43],[comment])
-            self.assertIn("/issues/43/comments?per_page=100",rest.call_args.args[1])
-            self.assertEqual(METRICS["graphql_comment_marker_fallback_issues"],1)
+            self.assertEqual(METRICS["graphql_comment_marker_fallback_issues"],0)
+            self.assertEqual(METRICS["graphql_comment_fallback_issues"],0)
+        finally:
+            METRICS.update(previous)
+
+    def test_truncated_graphql_window_with_trusted_marker_avoids_rest_fallback(self):
+        from unittest.mock import patch
+        issue={"number":45,"labels":[{"name":"gateway-request"}]}
+        marker={"id":124,"body":"gateway-queue:v1\\n{}","user":{"login":"github-actions[bot]"}}
+        previous=dict(METRICS)
+        try:
+            for key in METRICS: METRICS[key]=0
+            with patch("scripts.process_gateway_queue.graphql_comment_batch",
+                       return_value={45:([marker],True)}), \
+                 patch("scripts.process_gateway_queue.pages",side_effect=AssertionError("latest marker is inside the GraphQL window")):
+                result=load_issue_comments("token","owner","repo","owner/repo","1",[issue])
+            self.assertEqual(result[45],[marker])
+            self.assertEqual(METRICS["graphql_comment_marker_fallback_issues"],0)
+            self.assertEqual(METRICS["graphql_comment_fallback_issues"],0)
+        finally:
+            METRICS.update(previous)
+
+    def test_graphql_comment_batch_error_still_falls_back_to_rest(self):
+        from unittest.mock import patch
+        issue={"number":46,"labels":[{"name":"gateway-request"}]}
+        comment={"id":125,"body":"gateway-queue:v1\\n{}","user":{"login":"github-actions[bot]"}}
+        previous=dict(METRICS)
+        try:
+            for key in METRICS: METRICS[key]=0
+            with patch("scripts.process_gateway_queue.graphql_comment_batch",side_effect=ValueError("invalid GraphQL response")), \
+                 patch("scripts.process_gateway_queue.pages",return_value=[comment]) as rest:
+                result=load_issue_comments("token","owner","repo","owner/repo","1",[issue])
+            self.assertEqual(result[46],[comment])
+            self.assertIn("/issues/46/comments?per_page=100",rest.call_args.args[1])
             self.assertEqual(METRICS["graphql_comment_fallback_issues"],1)
         finally:
             METRICS.update(previous)
