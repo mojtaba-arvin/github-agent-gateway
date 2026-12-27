@@ -72,6 +72,7 @@ def create_batch_state(
             "operation": item.request.operation,
             "status": "pending",
             "attempt": 0,
+            "retry_safe": False,
             "retry_at": "",
             "lease_until": "",
             "worker_id": "",
@@ -158,6 +159,7 @@ def lease_target_group(
             worker_id=worker_id,
             lease_until=lease_until,
             dispatch_run_id=str(dispatch_run_id),
+            dispatch_run_attempt=dispatch_run_attempt,
         )
     updated["dispatch_run_id"] = str(dispatch_run_id)
     updated["dispatch_run_attempt"] = dispatch_run_attempt
@@ -177,6 +179,7 @@ def record_subrequest_result(
     result_digest: str,
     completed_at: str,
     retry_at: str = "",
+    dispatch_run_attempt: int = 1,
 ) -> dict[str, Any]:
     """Accept an immutable result only for the exact leased request/run/worker."""
     _validate_state(state)
@@ -184,6 +187,8 @@ def record_subrequest_result(
         raise BatchLifecycleError("result batch digest does not match admitted manifest")
     if str(dispatch_run_id) != state.get("dispatch_run_id"):
         raise BatchLifecycleError("result belongs to a different workflow run")
+    if dispatch_run_attempt != state.get("dispatch_run_attempt"):
+        raise BatchLifecycleError("result belongs to a different workflow run attempt")
     if status not in TERMINAL_STATUSES:
         raise BatchLifecycleError("result status is not a recognized terminal outcome")
     if not isinstance(result, dict) or not isinstance(result_digest, str):
@@ -193,6 +198,8 @@ def record_subrequest_result(
         raise BatchLifecycleError("result digest does not match canonical evidence")
     _utc(completed_at)
     if status == "deferred":
+        if result.get("retry_safe") is not True:
+            raise BatchLifecycleError("deferred result must prove retry_safe=true")
         if not retry_at:
             raise BatchLifecycleError("deferred result requires an explicit retry_at")
         _utc(retry_at)
@@ -211,8 +218,11 @@ def record_subrequest_result(
         raise BatchLifecycleError("result does not match the active subrequest lease")
     if item.get("dispatch_run_id") != str(dispatch_run_id):
         raise BatchLifecycleError("result does not match the subrequest dispatch run")
+    if item.get("dispatch_run_attempt") != dispatch_run_attempt:
+        raise BatchLifecycleError("result does not match the subrequest dispatch run attempt")
     item.update(
         status=status,
+        retry_safe=(status == "deferred" and result.get("retry_safe") is True),
         result_digest=result_digest,
         completed_at=completed_at,
         retry_at=retry_at,
@@ -230,6 +240,7 @@ def expire_subrequest_lease(
     request_id: str,
     expected_worker_id: str,
     expected_dispatch_run_id: int,
+    expected_dispatch_run_attempt: int,
     now: str,
 ) -> dict[str, Any]:
     """Expired leases become unresolved, never pending: expiry is not proof of no work."""
@@ -244,6 +255,8 @@ def expire_subrequest_lease(
         raise BatchLifecycleError("lease identity changed before expiry reconciliation")
     if item.get("dispatch_run_id") != str(expected_dispatch_run_id):
         raise BatchLifecycleError("lease belongs to a different workflow run")
+    if item.get("dispatch_run_attempt") != expected_dispatch_run_attempt:
+        raise BatchLifecycleError("lease belongs to a different workflow run attempt")
     if not item.get("lease_until") or _utc(item["lease_until"]) > now_dt:
         raise BatchLifecycleError("subrequest lease has not expired")
     item.update(status="unresolved", lease_until="", worker_id="", retry_at="")
@@ -332,15 +345,36 @@ def resume_deferred_batch(
     due = [
         item for item in updated["subrequests"]
         if item.get("status") == "deferred"
+        and item.get("retry_safe") is True
         and item.get("retry_at")
         and _utc(item["retry_at"]) <= now_dt
     ]
     if not due:
         raise BatchLifecycleError("no safely deferred subrequests are due for recovery")
     for item in due:
-        item.update(status="pending", retry_at="", lease_until="", worker_id="")
+        item.update(status="pending", retry_safe=False, retry_at="", lease_until="", worker_id="")
     updated["dispatch_run_id"] = str(new_run_id)
     updated["dispatch_run_attempt"] = int(updated.get("dispatch_run_attempt", 0)) + 1
     updated["status"] = "pending"
     updated["lease_until"] = ""
+    return updated
+
+
+def finalize_batch_state(state: dict[str, Any], *, finalized_at: str) -> dict[str, Any]:
+    """Freeze a complete outcome digest after all subrequests reach terminal states."""
+    _validate_state(state)
+    _utc(finalized_at)
+    if state.get("finalized_at"):
+        expected = batch_finalization_digest(state)
+        if state.get("final_result_digest") != expected:
+            raise BatchLifecycleError("existing finalization digest does not match batch outcomes")
+        return deepcopy(state)
+    digest = batch_finalization_digest(state)
+    updated = deepcopy(state)
+    updated.update(
+        status="completed",
+        finalized_at=finalized_at,
+        final_result_digest=digest,
+        lease_until="",
+    )
     return updated
