@@ -1,0 +1,129 @@
+from __future__ import annotations
+
+import unittest
+from unittest.mock import patch
+
+from gateway.batch_lifecycle import create_batch_state, render_batch_state
+from gateway.batch_request import build_batch_body
+from scripts.recover_gateway_batch_admissions import (
+    BATCH_MARKER,
+    find_unadmitted_issues,
+    has_trusted_state,
+)
+
+
+BATCH_ID = "gateway-batch-20261227-abcd1234"
+GATEWAY_SHA = "a" * 40
+
+
+def batch_body(batch_id: str = BATCH_ID) -> str:
+    return build_batch_body({
+        "schema_version": 1,
+        "batch_id": batch_id,
+        "created_at": "2026-12-27T06:00:00Z",
+        "subrequests": [{
+            "request": {
+                "schema_version": 1,
+                "request_id": batch_id + "-001",
+                "operation": "rest.repository.metadata.get",
+                "target": {"repository": "owner/public-repo"},
+                "params": {},
+            },
+            "idempotency_key": batch_id + ":001",
+        }],
+    })
+
+
+def issue(number: int = 17708, *, labeled: bool = True, body: str | None = None) -> dict:
+    return {
+        "number": number,
+        "body": batch_body() if body is None else body,
+        "labels": [{"name": "gateway-batch"}] if labeled else [],
+    }
+
+
+def state_comment(current_issue: dict | None = None, *, batch_id: str = BATCH_ID, author: str = "github-actions[bot]") -> dict:
+    current_issue = issue() if current_issue is None else current_issue
+    state = create_batch_state(
+        __import__("gateway.batch_request", fromlist=["parse_batch_body"]).parse_batch_body(batch_body(batch_id)),
+        issue_number=current_issue["number"],
+        gateway_sha=GATEWAY_SHA,
+        admitted_at="2026-12-27T07:00:00Z",
+    )
+    return {"user": {"login": author}, "body": render_batch_state(state)}
+
+
+class BatchAdmissionRecoveryTests(unittest.TestCase):
+    def test_labeled_issue_without_state_is_recovered(self):
+        candidate = issue(labeled=True)
+        with patch("scripts.recover_gateway_batch_admissions.list_comments", return_value=[]) as comments:
+            pending = find_unadmitted_issues("token", "owner/gateway", [candidate])
+        comments.assert_called_once_with("token", "owner/gateway", candidate["number"])
+        self.assertEqual(pending, [candidate])
+
+    def test_unlabeled_issue_without_state_is_also_recovered(self):
+        candidate = issue(labeled=False)
+        with patch("scripts.recover_gateway_batch_admissions.list_comments", return_value=[]):
+            pending = find_unadmitted_issues("token", "owner/gateway", [candidate])
+        self.assertEqual(pending, [candidate])
+
+    def test_matching_trusted_state_skips_recovery(self):
+        candidate = issue(labeled=True)
+        marker = state_comment(candidate)
+        self.assertTrue(has_trusted_state(candidate, [marker]))
+        with patch("scripts.recover_gateway_batch_admissions.list_comments", return_value=[marker]):
+            pending = find_unadmitted_issues("token", "owner/gateway", [candidate])
+        self.assertEqual(pending, [])
+
+    def test_untrusted_marker_does_not_count_as_durable_admission(self):
+        candidate = issue(labeled=True)
+        marker = state_comment(candidate, author="untrusted-user")
+        self.assertFalse(has_trusted_state(candidate, [marker]))
+        with patch("scripts.recover_gateway_batch_admissions.list_comments", return_value=[marker]):
+            pending = find_unadmitted_issues("token", "owner/gateway", [candidate])
+        self.assertEqual(pending, [candidate])
+
+    def test_multiple_matching_trusted_markers_are_valid_append_only_history(self):
+        candidate = issue()
+        comments = [
+            state_comment(candidate, author="github-actions[bot]"),
+            state_comment(candidate, author="mojtaba-repository-automation[bot]"),
+        ]
+        self.assertTrue(has_trusted_state(candidate, comments))
+
+    def test_mismatched_trusted_issue_identity_fails_closed(self):
+        candidate = issue(number=17708)
+        marker = state_comment(issue(number=999))
+        with self.assertRaisesRegex(RuntimeError, "identity does not match"):
+            has_trusted_state(candidate, [marker])
+
+    def test_mismatched_trusted_manifest_digest_fails_closed(self):
+        candidate = issue()
+        marker = state_comment(candidate, batch_id="gateway-batch-20261227-eeee9999")
+        with self.assertRaisesRegex(RuntimeError, "identity does not match"):
+            has_trusted_state(candidate, [marker])
+
+    def test_malformed_trusted_marker_fails_closed(self):
+        candidate = issue()
+        marker = {
+            "user": {"login": "github-actions[bot]"},
+            "body": "gateway-batch-state:v1\nnot-json",
+        }
+        with self.assertRaisesRegex(RuntimeError, "malformed"):
+            has_trusted_state(candidate, [marker])
+
+    def test_non_batch_issue_is_not_treated_as_recovery_candidate(self):
+        candidate = {"number": 123, "body": "ordinary issue body", "labels": [{"name": "gateway-batch"}]}
+        with patch("scripts.recover_gateway_batch_admissions.list_comments") as comments:
+            pending = find_unadmitted_issues("token", "owner/gateway", [candidate])
+        comments.assert_not_called()
+        self.assertEqual(pending, [])
+
+    def test_malformed_batch_envelope_fails_closed(self):
+        candidate = issue(body=BATCH_MARKER + "\n{}")
+        with self.assertRaises(Exception):
+            has_trusted_state(candidate, [])
+
+
+if __name__ == "__main__":
+    unittest.main()
