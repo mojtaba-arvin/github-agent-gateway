@@ -64,13 +64,13 @@ class BatchLifecycleTests(unittest.TestCase):
     def test_state_marker_round_trips_without_raw_result_payloads(self):
         state = initial_state()
         body = render_batch_state(state)
-        self.assertTrue(body.startswith("gateway-batch-state:v1\\n"))
+        self.assertTrue(body.startswith("gateway-batch-state:v1\n"))
         restored = parse_batch_state(body)
         self.assertEqual(restored, state)
         self.assertNotIn('"result":', body)
 
     def test_state_marker_rejects_duplicate_json_keys(self):
-        body = 'gateway-batch-state:v1\\n{"schema_version":1,"schema_version":1}'
+        body = 'gateway-batch-state:v1\n{"schema_version":1,"schema_version":1}'
         with self.assertRaisesRegex(BatchLifecycleError, "duplicate-key JSON"):
             parse_batch_state(body)
 
