@@ -770,6 +770,13 @@ class GatewayBatchFinalizationRecoveryWorkflowTests(unittest.TestCase):
             "run-name: Gateway Batch Apply ${{ inputs.batch_id }} ${{ inputs.dispatch_key }} ${{ inputs.gateway_request_id || 'manual' }}",
             workflow,
         )
+        run_name = next(line for line in workflow.splitlines() if line.startswith("run-name:"))
+        self.assertIn("${{ inputs.gateway_request_id || 'manual' }}", run_name)
+        self.assertIn(
+            "format(' finalize:{0}:{1}:{2}', inputs.source_run_id, inputs.source_run_attempt, inputs.recovery_nonce)",
+            run_name,
+        )
+        self.assertNotIn("inputs.gateway_request_id", run_name.split("format(", 1)[1] if "format(" in run_name else "")
         self.assertIn("inputs.recovery_nonce", workflow)
         self.assertIn("Gateway Batch Apply ${{ inputs.batch_id }} ${{ inputs.dispatch_key }}", workflow)
 
