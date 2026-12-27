@@ -1,5 +1,10 @@
 from __future__ import annotations
 
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -54,6 +59,25 @@ def state_comment(current_issue: dict | None = None, *, batch_id: str = BATCH_ID
 
 
 class BatchAdmissionRecoveryTests(unittest.TestCase):
+    def test_recovery_script_imports_gateway_from_an_unrelated_working_directory(self):
+        script = Path(__file__).resolve().parents[1] / "scripts" / "recover_gateway_batch_admissions.py"
+        with tempfile.TemporaryDirectory() as working_directory:
+            environment = dict(os.environ)
+            for name in ("PYTHONPATH", "GH_TOKEN", "GITHUB_REPOSITORY", "GATEWAY_APP_TOKEN"):
+                environment.pop(name, None)
+            completed = subprocess.run(
+                [sys.executable, str(script)],
+                cwd=working_directory,
+                env=environment,
+                capture_output=True,
+                text=True,
+                timeout=15,
+                check=False,
+            )
+        self.assertNotEqual(completed.returncode, 0)
+        self.assertIn("Gateway batch admission recovery context is incomplete", completed.stderr)
+        self.assertNotIn("ModuleNotFoundError", completed.stderr)
+
     def test_labeled_issue_without_state_is_recovered(self):
         candidate = issue(labeled=True)
         with patch("scripts.recover_gateway_batch_admissions.list_comments", return_value=[]) as comments:
