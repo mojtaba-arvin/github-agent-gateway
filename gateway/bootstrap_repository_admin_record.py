@@ -192,11 +192,42 @@ def _record_prs_path(repository: str, branch: str, default_branch: str) -> str:
     return f"/pulls?state=all&head={head}&base={base}&per_page=10"
 
 
-def _record_branch_name(repository: str, merge_sha: str, idempotency_key: str) -> str:
+def _record_branch_name(
+    repository: str, merge_sha: str, idempotency_key: str, tracking_issue_number: int | None = None
+) -> str:
+    if tracking_issue_number is not None:
+        if type(tracking_issue_number) is not int or tracking_issue_number <= 0:
+            raise TaskError("tracking_issue_number must be a positive integer")
+        return f"chore/issue-{tracking_issue_number}"
     key = hashlib.sha256(
         (repository.casefold() + "|" + merge_sha + "|" + idempotency_key).encode("utf-8")
     ).hexdigest()[:16]
     return "chore/issue-8245-repository-admin-evidence-" + key
+
+
+def _validate_tracking_issue(client: Any, repo_path: str, tracking_issue_number: int) -> None:
+    if type(tracking_issue_number) is not int or tracking_issue_number <= 0:
+        raise TaskError("tracking_issue_number must be a positive integer")
+    issue = client.get(repo_path + f"/issues/{tracking_issue_number}")
+    if not isinstance(issue, dict) or "pull_request" in issue or issue.get("state") != "open":
+        raise TaskError("tracking_issue_number must identify an open Issue in the exact target repository")
+    title = issue.get("title")
+    if not isinstance(title, str) or re.match(r"^chore(?:\([a-z0-9]+(?:-[a-z0-9]+)*\))?: ", title) is None:
+        raise TaskError("tracking Issue title must use the chore type for a chore/issue-N evidence branch")
+
+
+def _record_pr_body(marker: str, audit_issue_number: int, tracking_issue_number: int | None = None) -> str:
+    body = (
+        "## Summary\n"
+        "- Record terminal GH-021 administrative audit evidence in the Bootstrap manifest.\n"
+        "- Re-read target settings, rulesets, and default-branch protection independently.\n"
+        "- No repository settings or protections are changed.\n\n"
+        f"{marker}\n\n"
+        f"Audit issue: https://github.com/{GATEWAY_REPOSITORY}/issues/{audit_issue_number}\n"
+    )
+    if tracking_issue_number is not None:
+        body += f"Closes #{tracking_issue_number}\n"
+    return body
 
 
 def _record_marker(repository: str, merge_sha: str, idempotency_key: str) -> str:
@@ -252,7 +283,8 @@ def execute(request: Any, *, client: Any, gateway_token: str | None,
     default_branch = target_info.get("default_branch")
     if not isinstance(default_branch, str) or not default_branch:
         raise TaskError("target default branch is unavailable")
-    branch = _record_branch_name(repository, p["merge_sha"], p["idempotency_key"])
+    tracking_issue_number = p.get("tracking_issue_number")
+    branch = _record_branch_name(repository, p["merge_sha"], p["idempotency_key"], tracking_issue_number)
     marker = _record_marker(repository, p["merge_sha"], p["idempotency_key"])
     existing_prs = client.paginate(repo_path + _record_prs_path(repository, branch, default_branch))
     marker_matches = [
@@ -392,6 +424,8 @@ def execute(request: Any, *, client: Any, gateway_token: str | None,
         })
 
     canonical = _serialize_manifest(updated_manifest)
+    if tracking_issue_number is not None:
+        _validate_tracking_issue(client, repo_path, tracking_issue_number)
     refs_path = repo_path + "/git/ref/heads/" + quote(branch, safe="/")
     try:
         client.request("POST", repo_path + "/git/refs", {"ref": "refs/heads/" + branch, "sha": base_sha})
@@ -416,15 +450,7 @@ def execute(request: Any, *, client: Any, gateway_token: str | None,
     if branch_needs_commit:
         payload = _manifest_commit_payload(canonical, contents["sha"], branch)
         client.request("PUT", repo_path + "/contents/" + MANIFEST_PATH, payload)
-    pr_body = (
-        "## Summary\\n"
-        "- Record terminal GH-021 administrative audit evidence in the Bootstrap manifest.\\n"
-        "- Re-read target settings, rulesets, and default-branch protection independently.\\n"
-        "- No repository settings or protections are changed.\\n\\n"
-        f"{marker}\\n\\n"
-        f"Audit issue: https://github.com/{GATEWAY_REPOSITORY}/issues/{p['audit_issue_number']}\\n"
-        + (f"Related to #{p['tracking_issue_number']}\\n" if p.get("tracking_issue_number") else "")
-    )
+    pr_body = _record_pr_body(marker, p["audit_issue_number"], tracking_issue_number)
     pr_payload = {
         "title": "chore(repository-admin): record verified audit evidence",
         "head": branch,

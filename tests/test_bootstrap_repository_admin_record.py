@@ -10,7 +10,10 @@ from gateway.api_contract import (
     parse_request,
     required_permissions_for_request,
 )
-from gateway.bootstrap_repository_admin_record import _manifest_commit_payload, _record_branch_name, _record_prs_path
+from gateway.bootstrap_repository_admin_record import (
+    _manifest_commit_payload, _record_branch_name, _record_pr_body, _record_prs_path,
+    _validate_tracking_issue,
+)
 from gateway.task import TaskError
 
 
@@ -48,6 +51,17 @@ class RepositoryAdminRecordContractTests(unittest.TestCase):
             "administration": "read",
         })
 
+
+    def test_record_mode_adds_issues_read_only_when_tracking_issue_is_supplied(self):
+        params = self.valid_params()
+        params["tracking_issue_number"] = 432
+        request = parse_request(self.request_body(params))
+        self.assertEqual(required_permissions_for_request(request), {
+            "contents": "write",
+            "pull_requests": "write",
+            "administration": "read",
+            "issues": "read",
+        })
 
     def test_record_mode_accepts_prior_gh024_only_with_explicit_same_issue_authorization(self):
         params = self.valid_params()
@@ -111,6 +125,82 @@ class RepositoryAdminRecordContractTests(unittest.TestCase):
         second = _record_branch_name("mojtaba-arvin/resilient-delivery", "a" * 40, "repository-admin-record-v1:" + "2" * 64)
         self.assertNotEqual(first, second)
         self.assertTrue(first.startswith("chore/issue-8245-repository-admin-evidence-"))
+
+    def test_record_branch_uses_canonical_target_issue_when_tracking_issue_is_supplied(self):
+        branch = _record_branch_name(
+            "mojtaba-arvin/wardrobecommerceforge", "a" * 40,
+            "repository-admin-record-v1:" + "1" * 64, 432,
+        )
+        self.assertEqual(branch, "chore/issue-432")
+
+    def test_record_branch_rejects_invalid_tracking_issue_number(self):
+        for value in (0, -1, "432", True):
+            with self.subTest(value=value):
+                with self.assertRaises(TaskError):
+                    _record_branch_name("mojtaba-arvin/wardrobecommerceforge", "a" * 40, "key", value)
+
+    def test_record_pr_body_closes_the_target_tracking_issue(self):
+        body = _record_pr_body("Gateway-Repository-Admin-Record: example", 17944, 432)
+        self.assertIn("Closes #432", body)
+        self.assertNotIn("Related to #432", body)
+        self.assertIn("issues/17944", body)
+
+    def test_tracking_issue_uses_canonical_issue_linked_branch(self):
+        branch = _record_branch_name(
+            "mojtaba-arvin/resilient-delivery", "a" * 40,
+            "repository-admin-record-v1:" + "1" * 64, tracking_issue_number=37,
+        )
+        self.assertEqual(branch, "chore/issue-37")
+
+    def test_tracking_issue_validation_reads_exact_target_and_requires_open_chore_issue(self):
+        class FakeClient:
+            def __init__(self, issue):
+                self.issue = issue
+                self.paths = []
+
+            def get(self, path):
+                self.paths.append(path)
+                return self.issue
+
+        valid = FakeClient({"number": 37, "state": "open", "title": "chore(repository-admin): record audit evidence"})
+        _validate_tracking_issue(valid, "/repos/mojtaba-arvin/resilient-delivery", 37)
+        self.assertEqual(valid.paths, ["/repos/mojtaba-arvin/resilient-delivery/issues/37"])
+
+        invalid_issues = (
+            {"number": 37, "state": "closed", "title": "chore(repository-admin): record audit evidence"},
+            {"number": 37, "state": "open", "title": "feat: unrelated change"},
+            {"number": 37, "state": "open", "title": "chore(repository-admin): pull request", "pull_request": {"url": "https://api.github.com/pulls/37"}},
+        )
+        for issue in invalid_issues:
+            with self.subTest(issue=issue):
+                with self.assertRaises(TaskError):
+                    _validate_tracking_issue(FakeClient(issue), "/repos/mojtaba-arvin/resilient-delivery", 37)
+
+    def test_tracking_issue_validation_rejects_non_positive_and_boolean_numbers(self):
+        class FakeClient:
+            def get(self, path):
+                raise AssertionError("invalid issue number must fail before target API access")
+
+        for number in (0, -1, True, "37"):
+            with self.subTest(number=number):
+                with self.assertRaises(TaskError):
+                    _validate_tracking_issue(FakeClient(), "/repos/mojtaba-arvin/resilient-delivery", number)
+
+    def test_record_pr_body_closes_the_exact_tracking_issue(self):
+        body = _record_pr_body(
+            "Gateway-Repository-Admin-Record: mojtaba-arvin/resilient-delivery:" + "a" * 40 + ":" + "b" * 64,
+            8377,
+            tracking_issue_number=37,
+        )
+        self.assertIn("Audit issue: https://github.com/mojtaba-arvin/github-agent-gateway/issues/8377", body)
+        self.assertTrue(body.rstrip().endswith("Closes #37"))
+
+    def test_record_branch_keeps_legacy_deterministic_name_without_tracking_issue(self):
+        branch = _record_branch_name(
+            "mojtaba-arvin/resilient-delivery", "a" * 40,
+            "repository-admin-record-v1:" + "1" * 64,
+        )
+        self.assertTrue(branch.startswith("chore/issue-8245-repository-admin-evidence-"))
 
     def test_manifest_commit_uses_verified_maintainer_identity(self):
         payload = _manifest_commit_payload("{\\n  \"repository\": \"example\"\\n}\\n", "a" * 40, "chore/issue-8245-repository-admin-evidence-1234567890abcdef")

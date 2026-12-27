@@ -1335,9 +1335,12 @@ def parse_request(body: str) -> GatewayRequest:
                 frozenset({"contract_version", "operation", "merged_pr_number", "merge_sha"}),
             )
         elif mode == "repository_admin_record":
+            record_permissions = {"contents": "write", "pull_requests": "write", "administration": "read"}
+            if params.get("tracking_issue_number") is not None:
+                record_permissions["issues"] = "read"
             spec = Operation(
                 "GH-021",
-                {"contents": "write", "pull_requests": "write", "administration": "read"},
+                record_permissions,
                 frozenset({"contract_version", "operation", "source_commit", "merged_pr_number", "merge_sha",
                            "destination_base_sha", "audit_issue_number", "audit_request_id", "audit_idempotency_key",
                            "idempotency_key"}),
@@ -1820,7 +1823,10 @@ def required_permissions_for_request(request: GatewayRequest) -> dict[str, str]:
             # executor remains strictly read-only and never uses this scope to mutate.
             return {"contents": "write", "pull_requests": "read", "administration": "read"}
         if mode == "repository_admin_record":
-            return {"contents": "write", "pull_requests": "write", "administration": "read"}
+            permissions = {"contents": "write", "pull_requests": "write", "administration": "read"}
+            if request.params.get("tracking_issue_number") is not None:
+                permissions["issues"] = "read"
+            return permissions
         if mode == "template_update_apply":
             return dict(
                 BOOTSTRAP_EXISTING_PR_APPLY_PERMISSIONS
