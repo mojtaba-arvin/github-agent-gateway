@@ -5,8 +5,14 @@ import json
 import unittest
 import urllib.error
 
-from gateway.target_visibility import PrivateTargetRejected, check_target_visibility
+from gateway.target_visibility import (
+    BatchTargetNotInstalled,
+    PrivateTargetRejected,
+    check_batch_target_visibility,
+    check_target_visibility,
+)
 from gateway.task import TaskError
+from gateway.batch_request import build_batch_body
 
 
 BODY = """gateway-request:v1
@@ -18,6 +24,26 @@ BODY = """gateway-request:v1
   "params": {}
 }
 """
+
+
+
+
+BATCH_ID = "gateway-batch-20261227-abcd1234"
+BATCH_BODY = build_batch_body({
+    "schema_version": 1,
+    "batch_id": BATCH_ID,
+    "created_at": "2026-12-27T06:00:00Z",
+    "subrequests": [{
+        "request": {
+            "schema_version": 1,
+            "request_id": BATCH_ID + "-001",
+            "operation": "rest.repository.metadata.get",
+            "target": {"repository": "octo/public-repo"},
+            "params": {},
+        },
+        "idempotency_key": BATCH_ID + ":001",
+    }],
+})
 
 
 class Response:
@@ -219,6 +245,73 @@ class TargetVisibilityTests(unittest.TestCase):
             return target_missing()
         with self.assertRaises(PrivateTargetRejected):
             check_target_visibility(BODY, self.policy, 123, "octo/public-gateway", "token", opener=lookup)
+
+    def test_public_gateway_accepts_public_installed_batch(self):
+        result = check_batch_target_visibility(
+            BATCH_BODY, self.policy, 123, "octo/public-gateway", "token",
+            ["octo/public-repo"],
+            opener=self.sequence({"visibility": "public"}, {"visibility": "public", "private": False}),
+        )
+        self.assertEqual(result.batch_id, BATCH_ID)
+        self.assertEqual(len(result.subrequests), 1)
+
+    def test_private_batch_target_is_rejected_before_actor_authorization(self):
+        with self.assertRaises(PrivateTargetRejected):
+            check_batch_target_visibility(
+                BATCH_BODY, self.policy, 999, "octo/public-gateway", "token",
+                ["octo/public-repo"],
+                opener=self.sequence({"visibility": "public"}, {"visibility": "private", "private": True}),
+            )
+
+    def test_public_batch_target_must_be_in_verified_installation(self):
+        with self.assertRaises(BatchTargetNotInstalled):
+            check_batch_target_visibility(
+                BATCH_BODY, self.policy, 123, "octo/public-gateway", "token",
+                [],
+                opener=self.sequence({"visibility": "public"}, {"visibility": "public", "private": False}),
+            )
+
+    def test_batch_v1_rejects_any_visibility_policy(self):
+        policy = {**self.policy, "target_visibility_policy": "any"}
+        with self.assertRaises(TaskError):
+            check_batch_target_visibility(
+                BATCH_BODY, policy, 123, "octo/public-gateway", "token",
+                ["octo/public-repo"],
+                opener=self.sequence({"visibility": "public"}),
+            )
+
+    def test_batch_visibility_checks_repeated_target_once(self):
+        requests = []
+        def lookup(request, timeout):
+            requests.append(request)
+            return Response({"visibility": "public", "private": False})
+        repeated = build_batch_body({
+            "schema_version": 1,
+            "batch_id": BATCH_ID,
+            "created_at": "2026-12-27T06:00:00Z",
+            "subrequests": [
+                {"request": {
+                    "schema_version": 1,
+                    "request_id": BATCH_ID + "-001",
+                    "operation": "rest.repository.metadata.get",
+                    "target": {"repository": "octo/public-repo"},
+                    "params": {},
+                }, "idempotency_key": BATCH_ID + ":001"},
+                {"request": {
+                    "schema_version": 1,
+                    "request_id": BATCH_ID + "-002",
+                    "operation": "rest.repository.metadata.get",
+                    "target": {"repository": "octo/public-repo"},
+                    "params": {},
+                }, "idempotency_key": BATCH_ID + ":002"},
+            ],
+        })
+        result = check_batch_target_visibility(
+            repeated, self.policy, 123, "octo/public-gateway", "token",
+            ["octo/public-repo"], opener=lookup,
+        )
+        self.assertEqual(len(result.subrequests), 2)
+        self.assertEqual(len(requests), 2)  # Gateway visibility + one unique target lookup.
 
     def test_untrusted_actor_is_rejected_after_private_target_screening(self):
         with self.assertRaises(TaskError):

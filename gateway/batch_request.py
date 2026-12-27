@@ -186,6 +186,10 @@ def parse_batch_body(
             raise BatchRequestError(f"subrequests[{index}] operation is not allowed in a read-only batch")
         if request.params:
             raise BatchRequestError(f"subrequests[{index}] metadata read does not accept parameters")
+        if not request.request_id.startswith(batch_id + "-"):
+            raise BatchRequestError(f"subrequests[{index}].request_id must be scoped to batch_id")
+        if not idempotency_key.startswith(batch_id + ":"):
+            raise BatchRequestError(f"subrequests[{index}].idempotency_key must be scoped to batch_id")
         if request.request_id in request_ids:
             raise BatchRequestError("duplicate request_id")
         request_ids.add(request.request_id)

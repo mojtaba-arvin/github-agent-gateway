@@ -9,6 +9,7 @@ from pathlib import Path
 import sys
 
 from .api_contract import MARKER, PERMISSION_INPUTS, parse_request, permission_outputs, request_digest, workflow_dispatch_idempotency_key
+from .batch_request import BatchRequestError, parse_batch_body
 from .api_executor import GitHubAPIError, GitHubClient, execute
 from .api_usage import ApiUsageCollector, capture_api_usage, operation_variant_for_request
 from .mutation_lifecycle import mutation_evidence_scope
@@ -293,6 +294,49 @@ def validate(args: argparse.Namespace) -> int:
         "permissions":request.permissions,"explicit_intent_required":request.spec.high_risk},sort_keys=True))
     return 0
 
+def validate_batch(args: argparse.Namespace) -> int:
+    """Validate a batch envelope and trusted actor without dispatching or mutating targets."""
+    body = Path(args.body_file).read_text(encoding="utf-8")
+    public_repositories = None
+    if args.public_repositories_file:
+        try:
+            public_repositories = json.loads(Path(args.public_repositories_file).read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError, TypeError, ValueError) as exc:
+            raise TaskError("verified public repository inventory is invalid") from exc
+        if not isinstance(public_repositories, list) or any(not isinstance(item, str) for item in public_repositories):
+            raise TaskError("verified public repository inventory is invalid")
+    try:
+        batch = parse_batch_body(
+            body,
+            public_repositories=public_repositories,
+            require_public_targets=bool(args.public_repositories_file),
+        )
+    except (BatchRequestError, TypeError, ValueError) as exc:
+        raise TaskError("Gateway batch envelope is invalid") from exc
+    policy = json.loads(Path(args.policy_file).read_text(encoding="utf-8"))
+    trusted = policy.get("trusted_actor_ids")
+    if not isinstance(trusted, list) or not trusted or any(type(x) is not int or x <= 0 for x in trusted):
+        raise TaskError("Gateway API trusted_actor_ids policy is invalid")
+    if type(args.actor_id) is not int or args.actor_id not in trusted:
+        raise TaskError("authenticated GitHub actor is not trusted by Gateway policy")
+    if args.expected_digest and batch.manifest_digest != args.expected_digest:
+        raise TaskError("batch manifest changed after the admission event")
+    values = {
+        "batch_id": batch.batch_id,
+        "manifest_digest": batch.manifest_digest,
+        "subrequest_count": str(len(batch.subrequests)),
+        "target_group_count": str(len(batch.target_groups())),
+    }
+    _write_outputs(values)
+    print(json.dumps({
+        "status": "VALIDATED",
+        "batch_id": batch.batch_id,
+        "subrequest_count": len(batch.subrequests),
+        "target_group_count": len(batch.target_groups()),
+    }, sort_keys=True))
+    return 0
+
+
 def write_usage_artifact(usage: ApiUsageCollector, path: str | Path | None = None) -> bool:
     """Persist only the collector's sanitized aggregate for workflow artifact upload."""
     target = Path(path or os.environ.get("GATEWAY_API_USAGE_FILE", "gateway-api-usage.json"))
@@ -398,6 +442,13 @@ def main() -> int:
     v.add_argument("--actor-login")
     v.add_argument("--expected-digest")
     v.set_defaults(func=validate)
+    b=sub.add_parser("validate-batch")
+    b.add_argument("--body-file",required=True)
+    b.add_argument("--policy-file",default=".github/control-plane-policy.json")
+    b.add_argument("--actor-id",required=True,type=int)
+    b.add_argument("--expected-digest")
+    b.add_argument("--public-repositories-file")
+    b.set_defaults(func=validate_batch)
     e=sub.add_parser("execute")
     e.add_argument("--body-file",required=True)
     e.add_argument("--output-file",default="gateway-result.json")
@@ -410,7 +461,7 @@ def main() -> int:
         context = " ".join(part for part in (getattr(exc, "operation", ""), getattr(exc, "capability_id", "")) if part)
         if context:
             message = "Operation/capability " + context + ": " + message
-        stage = getattr(exc, "stage", None) or ("request_validation" if args.command in {"validate", "validate-contract"} else "execution")
+        stage = getattr(exc, "stage", None) or ("request_validation" if args.command in {"validate", "validate-contract", "validate-batch"} else "execution")
         field = getattr(exc, "field", "") or ""
         code = getattr(exc, "code", "") or ""
         if stage == "request_validation":

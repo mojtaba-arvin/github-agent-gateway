@@ -8,6 +8,7 @@ import urllib.request
 from typing import Callable, Any
 
 from .task import TaskError
+from .batch_request import GatewayBatch, parse_batch_body
 
 
 REQUEST_MARKER = "gateway-request:v1"
@@ -79,6 +80,76 @@ def _repository_visibility(repository: str, token: str | None, opener: Callable[
     if visibility not in {"public", "private"}:
         raise PrivateTargetRejected("repository visibility could not be verified")
     return visibility
+
+
+class BatchTargetNotInstalled(TaskError):
+    """A target is public but is not part of the verified Gateway App installation."""
+
+
+def check_batch_target_visibility(
+    body: str,
+    policy: dict[str, Any],
+    actor_id: int,
+    gateway_repository: str,
+    token: str,
+    installed_public_repositories: list[str] | set[str] | tuple[str, ...],
+    *,
+    opener: Callable[..., Any] = urllib.request.urlopen,
+) -> GatewayBatch:
+    """Validate a public Gateway Batch v1 against public visibility and App installation.
+
+    Visibility is screened before actor authorization so private/unverifiable target
+    locators can be redacted by the caller. Public but uninstalled targets are
+    rejected without classifying them as private.
+    """
+    if not isinstance(gateway_repository, str) or not REPOSITORY_RE.fullmatch(gateway_repository):
+        raise PrivateTargetRejected("Gateway installation visibility could not be verified")
+    if not isinstance(installed_public_repositories, (list, set, tuple)) or any(
+        not isinstance(name, str) or not REPOSITORY_RE.fullmatch(name)
+        for name in installed_public_repositories
+    ):
+        raise TaskError("verified public installation inventory is invalid")
+    installed = {name.casefold() for name in installed_public_repositories}
+    token_value = token if isinstance(token, str) and token and "\n" not in token and "\r" not in token else None
+    try:
+        gateway_visibility = _repository_visibility(gateway_repository, token_value, opener)
+    except PrivateTargetRejected:
+        if token_value is None:
+            raise
+        gateway_visibility = _repository_visibility(gateway_repository, None, opener)
+    if gateway_visibility != "public":
+        raise TaskError("Gateway Batch v1 requires a public Gateway repository")
+    mode = policy.get("target_visibility_policy", "auto")
+    if mode not in {"auto", "public-only"}:
+        raise TaskError("Gateway Batch v1 requires public-only target visibility policy")
+
+    try:
+        batch = parse_batch_body(body)
+    except (TypeError, ValueError) as exc:
+        raise TaskError("Gateway batch envelope is invalid") from exc
+
+    for group in batch.target_groups():
+        repository = group.repository
+        try:
+            visibility = _repository_visibility(repository, token_value, opener)
+        except PrivateTargetRejected:
+            if token_value is None:
+                raise
+            visibility = _repository_visibility(repository, None, opener)
+        if visibility != "public":
+            raise PrivateTargetRejected("batch target visibility is not permitted")
+        if repository.casefold() not in installed:
+            raise BatchTargetNotInstalled("batch target is public but not in the Gateway App installation")
+
+    _trusted_actor(policy, actor_id)
+    try:
+        return parse_batch_body(
+            body,
+            public_repositories=installed_public_repositories,
+            require_public_targets=True,
+        )
+    except (TypeError, ValueError) as exc:
+        raise TaskError("Gateway batch envelope is invalid") from exc
 
 
 def check_target_visibility(

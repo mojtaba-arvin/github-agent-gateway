@@ -1,6 +1,6 @@
 ---
 name: Gateway batch request
-about: Submit a bounded batch of public read-only metadata requests; generate the body with scripts/build_gateway_batch.py
+about: Draft only — batch admission is not enabled yet. Do not submit until the Gateway batch queue rollout is complete.
 title: "[Gateway Batch] "
 ---
 
@@ -14,14 +14,14 @@ gateway-batch:v1
     {
       "request": {
         "schema_version": 1,
-        "request_id": "gateway-20261227-0001",
+        "request_id": "gateway-batch-20261227-abcd1234-001",
         "operation": "rest.repository.metadata.get",
         "target": {
           "repository": "owner/public-repository"
         },
         "params": {}
       },
-      "idempotency_key": "idempotency-key-0001"
+      "idempotency_key": "gateway-batch-20261227-abcd1234:001"
     }
   ]
 }

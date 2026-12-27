@@ -10,10 +10,11 @@ from pathlib import Path
 from contextlib import redirect_stdout
 from unittest.mock import patch
 
-from gateway.api_cli import _safe_execution_error, _safe_task_error, run_execute, validate
+from gateway.api_cli import _safe_execution_error, _safe_task_error, run_execute, validate, validate_batch
 from gateway.api_contract import release_bundle_idempotency_key, release_workflow_idempotency_key, workflow_dispatch_idempotency_key
 from gateway.api_executor import GitHubAPIError
 from gateway.task import TaskError
+from gateway.batch_request import build_batch_body, parse_batch_body
 
 
 class ReleaseBundleCliOutputTests(unittest.TestCase):
@@ -358,3 +359,84 @@ class ValidationSuccessContractTests(unittest.TestCase):
         self.assertEqual(validation["status"], "VALIDATED")
         self.assertEqual(validation["operation"], "rest.refs.delete")
         self.assertEqual(validation["request_id"], "branch-delete-cli-test-01")
+
+
+class GatewayBatchCliValidationTests(unittest.TestCase):
+    def _files(self, directory: str, *, public_repositories=None, actor_id=6056661):
+        root = Path(directory)
+        batch_id = "gateway-batch-20261227-abcd1234"
+        body = root / "batch.txt"
+        policy = root / "policy.json"
+        public = root / "public-repositories.json"
+        output = root / "github-output"
+        payload = {
+            "schema_version": 1,
+            "batch_id": batch_id,
+            "created_at": "2026-12-27T06:00:00Z",
+            "subrequests": [{
+                "request": {
+                    "schema_version": 1,
+                    "request_id": batch_id + "-001",
+                    "operation": "rest.repository.metadata.get",
+                    "target": {"repository": "owner/public-repo"},
+                    "params": {},
+                },
+                "idempotency_key": batch_id + ":001",
+            }],
+        }
+        body.write_text(build_batch_body(payload), encoding="utf-8")
+        policy.write_text(json.dumps({"trusted_actor_ids": [6056661]}), encoding="utf-8")
+        public.write_text(json.dumps(
+            ["owner/public-repo"] if public_repositories is None else public_repositories
+        ), encoding="utf-8")
+        return body, policy, public, output, batch_id
+
+    def test_validate_batch_exports_digest_counts_and_actor_authorization(self):
+        with tempfile.TemporaryDirectory() as directory:
+            body, policy, public, output, batch_id = self._files(directory)
+            batch = parse_batch_body(body.read_text(encoding="utf-8"))
+            args = argparse.Namespace(
+                body_file=str(body), policy_file=str(policy), actor_id=6056661,
+                expected_digest=batch.manifest_digest, public_repositories_file=str(public),
+            )
+            with patch.dict(os.environ, {"GITHUB_OUTPUT": str(output)}, clear=True):
+                result = validate_batch(args)
+            values = output.read_text(encoding="utf-8")
+        self.assertEqual(result, 0)
+        self.assertIn("batch_id=" + batch_id, values)
+        self.assertIn("manifest_digest=" + batch.manifest_digest, values)
+        self.assertIn("subrequest_count=1", values)
+        self.assertIn("target_group_count=1", values)
+
+    def test_validate_batch_rejects_untrusted_actor(self):
+        with tempfile.TemporaryDirectory() as directory:
+            body, policy, public, output, _ = self._files(directory, actor_id=999)
+            args = argparse.Namespace(
+                body_file=str(body), policy_file=str(policy), actor_id=999,
+                expected_digest=None, public_repositories_file=str(public),
+            )
+            with patch.dict(os.environ, {"GITHUB_OUTPUT": str(output)}, clear=True):
+                with self.assertRaisesRegex(TaskError, "not trusted"):
+                    validate_batch(args)
+
+    def test_validate_batch_requires_every_target_in_verified_public_inventory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            body, policy, public, output, _ = self._files(directory, public_repositories=[])
+            args = argparse.Namespace(
+                body_file=str(body), policy_file=str(policy), actor_id=6056661,
+                expected_digest=None, public_repositories_file=str(public),
+            )
+            with patch.dict(os.environ, {"GITHUB_OUTPUT": str(output)}, clear=True):
+                with self.assertRaisesRegex(TaskError, "batch envelope is invalid"):
+                    validate_batch(args)
+
+    def test_validate_batch_rejects_changed_manifest_digest(self):
+        with tempfile.TemporaryDirectory() as directory:
+            body, policy, public, output, _ = self._files(directory)
+            args = argparse.Namespace(
+                body_file=str(body), policy_file=str(policy), actor_id=6056661,
+                expected_digest="sha256:" + "0" * 64, public_repositories_file=str(public),
+            )
+            with patch.dict(os.environ, {"GITHUB_OUTPUT": str(output)}, clear=True):
+                with self.assertRaisesRegex(TaskError, "changed after"):
+                    validate_batch(args)
