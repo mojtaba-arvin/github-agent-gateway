@@ -29,6 +29,7 @@ permissions:
 # Recovery and admission share the same single-writer queue lock.
 concurrency:
   group: gateway-inbox-state-reconciliation
+  queue: max
   cancel-in-progress: false
 
 jobs:
