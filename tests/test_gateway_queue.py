@@ -297,6 +297,19 @@ class QueueWakeupObservabilityTests(unittest.TestCase):
         self.assertEqual(repository_state["inventory_limit"],10)
         self.assertEqual(repository_state["source_lookup_limit"],3)
 
+    def test_active_queue_skips_report_only_workflow_inventory_reads(self):
+        with patch("scripts.process_gateway_queue.api") as request:
+            state=queue_workflow_state(
+                "token","mojtaba-arvin","github-agent-gateway",now=2_000_000_000,
+                include_inventory=False,
+            )
+        request.assert_not_called()
+        for key in ("queue","recovery","repository_queued_runs"):
+            self.assertFalse(state[key]["available"])
+            self.assertTrue(state[key]["not_requested"])
+        report=repository_queued_run_report(state["repository_queued_runs"])
+        self.assertIn("Not sampled on the active-queue hot path", " ".join(report))
+
     def test_repository_queued_run_inventory_paginates_before_reporting_oldest(self):
         now=epoch("2026-12-18T18:00:00Z")
         first={"total_count":3,"workflow_runs":[
