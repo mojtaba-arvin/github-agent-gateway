@@ -1641,7 +1641,7 @@ class P0WorkflowExecutionTests(unittest.TestCase):
         }
 
         class UnsafeRun(FakeClient):
-            def __init__(self, *, run_status="queued", head_sha=SHA, branch_exists=False, jobs=None, pr=None):
+            def __init__(self, *, run_status="queued", head_sha=SHA, branch_exists=False, jobs=None, pr=None, change_on_second_read=False):
                 super().__init__()
                 self.run_status = run_status
                 self.head_sha = head_sha
@@ -1649,13 +1649,17 @@ class P0WorkflowExecutionTests(unittest.TestCase):
                 self.jobs = jobs or []
                 self.pr = pr or dict(base_pr)
                 self.delete_attempted = False
+                self.change_on_second_read = change_on_second_read
+                self.run_reads = 0
 
             def get(self, path):
                 self.get_calls.append(path)
                 if path.endswith("/actions/runs/123"):
+                    self.run_reads += 1
+                    status = "completed" if self.change_on_second_read and self.run_reads >= 2 else self.run_status
                     return {
                         "id": 123, "repository": {"full_name": REPO}, "event": "pull_request",
-                        "status": self.run_status, "conclusion": None, "head_branch": branch,
+                        "status": status, "conclusion": None, "head_branch": branch,
                         "head_sha": self.head_sha, "path": ".github/workflows/policy.yml",
                     }
                 if path.endswith("/pulls/174"):
@@ -1691,6 +1695,7 @@ class P0WorkflowExecutionTests(unittest.TestCase):
             UnsafeRun(pr={**base_pr, "state": "open"}),
             UnsafeRun(pr={**base_pr, "merged": True, "merged_at": "2026-12-01T00:00:00Z"}),
             UnsafeRun(pr={**base_pr, "head": {**base_pr["head"], "sha": "c" * 40}}),
+            UnsafeRun(change_on_second_read=True),
         ]
         for client in unsafe_clients:
             with self.subTest(client=client), patch("gateway.api_executor.GitHubClient", return_value=client):
