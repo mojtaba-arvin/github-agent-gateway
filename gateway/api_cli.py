@@ -303,6 +303,8 @@ def validate_batch(args: argparse.Namespace) -> int:
             public_repositories = json.loads(Path(args.public_repositories_file).read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError, TypeError, ValueError) as exc:
             raise TaskError("verified public repository inventory is invalid") from exc
+        if not isinstance(public_repositories, list) or any(not isinstance(item, str) for item in public_repositories):
+            raise TaskError("verified public repository inventory is invalid")
     try:
         batch = parse_batch_body(
             body,
