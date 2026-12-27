@@ -14,6 +14,7 @@ from gateway.batch_lifecycle import (
     parse_batch_state,
     record_subrequest_result,
     render_batch_state,
+    resume_deferred_batch,
 )
 
 
@@ -180,16 +181,59 @@ class BatchLifecycleTests(unittest.TestCase):
         request_id = state["subrequests"][0]["request_id"]
         with self.assertRaisesRegex(BatchLifecycleError, "has not expired"):
             expire_subrequest_lease(
-                state, request_id=request_id, expected_worker_id="alpha",
+                state, request_id=request_id, expected_worker_id="alpha", expected_dispatch_run_id=9001,
                 now="2026-12-27T06:19:59Z",
             )
         state = expire_subrequest_lease(
-            state, request_id=request_id, expected_worker_id="alpha",
+            state, request_id=request_id, expected_worker_id="alpha", expected_dispatch_run_id=9001,
             now="2026-12-27T06:20:01Z",
         )
         item = next(item for item in state["subrequests"] if item["request_id"] == request_id)
         self.assertEqual(item["status"], "unresolved")
         self.assertNotEqual(item["status"], "pending")
+
+    def test_only_due_deferred_items_resume_after_exact_terminal_run(self):
+        state = initial_state()
+        state = lease_target_group(
+            state, batch_digest=state["manifest_digest"], dispatch_run_id=9001,
+            worker_id="alpha", repository="owner/alpha",
+            lease_until="2026-12-27T06:20:00Z", now="2026-12-27T06:02:00Z",
+        )
+        item = state["subrequests"][0]
+        evidence = {"status": "deferred", "retry_safe": True}
+        state = record_subrequest_result(
+            state, batch_digest=state["manifest_digest"], dispatch_run_id=9001,
+            request_id=item["request_id"], worker_id="alpha", status="deferred",
+            result=evidence, result_digest=evidence_digest(evidence),
+            completed_at="2026-12-27T06:03:00Z", retry_at="2026-12-27T06:05:00Z",
+        )
+        with self.assertRaisesRegex(BatchLifecycleError, "not conclusively terminal"):
+            resume_deferred_batch(
+                state, expected_manifest_digest=state["manifest_digest"],
+                previous_run_id=9001, previous_run_conclusion="in_progress",
+                new_run_id=9002, now="2026-12-27T06:06:00Z",
+            )
+        with self.assertRaisesRegex(BatchLifecycleError, "no safely deferred"):
+            resume_deferred_batch(
+                state, expected_manifest_digest=state["manifest_digest"],
+                previous_run_id=9001, previous_run_conclusion="failure",
+                new_run_id=9002, now="2026-12-27T06:04:59Z",
+            )
+        resumed = resume_deferred_batch(
+            state, expected_manifest_digest=state["manifest_digest"],
+            previous_run_id=9001, previous_run_conclusion="failure",
+            new_run_id=9002, now="2026-12-27T06:06:00Z",
+        )
+        self.assertEqual(resumed["dispatch_run_id"], "9002")
+        self.assertEqual(resumed["dispatch_run_attempt"], 1)
+        self.assertEqual(
+            next(entry for entry in resumed["subrequests"] if entry["request_id"] == item["request_id"])["status"],
+            "pending",
+        )
+        self.assertEqual(
+            next(entry for entry in resumed["subrequests"] if entry["request_id"] == state["subrequests"][1]["request_id"])["status"],
+            "leased",
+        )
 
     def test_finalization_requires_every_subrequest_terminal(self):
         state = initial_state()
