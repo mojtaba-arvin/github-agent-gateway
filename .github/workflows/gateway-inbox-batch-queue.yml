@@ -37,6 +37,28 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Mint read-only App installation inventory token
+        id: inventory-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.GATEWAY_APP_ID }}
+          private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          permission-metadata: read
+          permission-contents: read
+
+      # Run recovery inside the same serialized writer as batch dispatch. A
+      # separate scheduled recovery workflow can be coalesced by this lock.
+      - name: Recover unadmitted batch Issues from the durable inbox
+        id: recover
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GATEWAY_APP_TOKEN: ${{ steps.inventory-token.outputs.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_SHA: ${{ github.sha }}
+        run: python scripts/recover_gateway_batch_admissions.py
+
       - name: Dispatch the oldest pending batch without overlapping active batches
         env:
           GH_TOKEN: ${{ github.token }}
