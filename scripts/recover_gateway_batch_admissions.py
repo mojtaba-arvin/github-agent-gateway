@@ -105,7 +105,7 @@ def has_trusted_state(issue: dict, comments: list[dict]) -> bool:
     """
     number = issue.get("number")
     body = issue.get("body")
-    if type(number) is not int or not isinstance(body, str) or not body.startswith(BATCH_MARKER + "\\n"):
+    if type(number) is not int or not isinstance(body, str) or not body.startswith(BATCH_MARKER + "\n"):
         raise RuntimeError("batch admission recovery Issue identity is incomplete")
     batch = parse_batch_body(body)
     found = False
@@ -129,6 +129,19 @@ def has_trusted_state(issue: dict, comments: list[dict]) -> bool:
         found = True
     return found
 
+
+def find_unadmitted_issues(token: str, repository: str, issues: list[dict]) -> list[dict]:
+    pending = []
+    for issue in issues:
+        if not isinstance(issue, dict) or type(issue.get("number")) is not int or not isinstance(issue.get("body"), str):
+            raise RuntimeError("batch admission recovery returned an invalid Issue")
+        if not issue["body"].startswith(BATCH_MARKER + "\\n"):
+            continue
+        comments = list_comments(token, repository, issue["number"])
+        if not has_trusted_state(issue, comments):
+            pending.append(issue)
+    return pending
+
 def main() -> int:
     token = os.environ.get("GH_TOKEN", "")
     repository = os.environ.get("GITHUB_REPOSITORY", "")
@@ -136,15 +149,7 @@ def main() -> int:
         raise SystemExit("Gateway batch admission recovery context is incomplete")
     try:
         issues = graphql(token, repository)
-        pending = []
-        for issue in issues:
-            if not isinstance(issue, dict) or type(issue.get("number")) is not int or not isinstance(issue.get("body"), str):
-                raise RuntimeError("batch admission recovery returned an invalid Issue")
-            if not issue["body"].startswith(BATCH_MARKER + "\n"):
-                continue
-            comments = list_comments(token, repository, issue["number"])
-            if not has_trusted_state(issue, comments):
-                pending.append(issue)
+        pending = find_unadmitted_issues(token, repository, issues)
 
         admitted = 0
         rejected = 0
