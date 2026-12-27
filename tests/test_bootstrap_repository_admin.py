@@ -121,9 +121,9 @@ class BootstrapRepositoryAdminTests(unittest.TestCase):
                 result = super().get(path)
                 if "/contents/.github/workflows/branch-name-enforcement.yml?" in path or "/contents/scripts/enforce_branch_name.py?" in path:
                     encoded = result["content"]
-                    result["content"] = "\\r\\n".join(
+                    result["content"] = "\r\n".join(
                         encoded[index:index + 64] for index in range(0, len(encoded), 64)
-                    ) + "\\r\\n"
+                    ) + "\r\n"
                 return result
 
         result = execute(request(), client=WrappedContentsAuditClient(),
