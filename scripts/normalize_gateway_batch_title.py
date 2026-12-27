@@ -24,9 +24,9 @@ def normalize_gateway_batch_title(title: str, body: str) -> str | None:
         batch = parse_batch_body(body)
     except Exception:
         return None
-    if isinstance(title, str) and title.startswith(PREFIX):
-        return None
     normalized = f"{PREFIX}{batch.batch_id} — {len(batch.subrequests)} read-only requests"
+    if title == normalized:
+        return None
     if len(normalized) > 200:
         raise ValueError("canonical Gateway Batch title exceeds 200 characters")
     return normalized
