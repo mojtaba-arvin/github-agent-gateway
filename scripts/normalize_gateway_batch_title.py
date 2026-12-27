@@ -22,8 +22,8 @@ def normalize_gateway_batch_title(title: str, body: str) -> str | None:
         return None
     try:
         batch = parse_batch_body(body)
-    except Exception:
-        return None
+    except Exception as exc:
+        raise ValueError("invalid gateway-batch:v1 manifest; use scripts/build_gateway_batch.py") from exc
     normalized = f"{PREFIX}{batch.batch_id} — {len(batch.subrequests)} read-only requests"
     if title == normalized:
         return None
