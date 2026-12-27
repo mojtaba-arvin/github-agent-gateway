@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from gateway.api_contract import BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_SOURCE_REPOSITORY, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, MARKER, parse_request
-from gateway.api_executor import GitHubAPIError, GitHubClient, GitHubResponseTooLarge, _actions_policy_preflight, _actions_policy_preserves_existing, _decode_github_blob_content, _is_ordered_line_subset, _pagination_path_is_allowed, _run_name_contains_request_input, execute
+from gateway.api_executor import GitHubAPIError, GitHubClient, GitHubResponseTooLarge, _actions_policy_preflight, _actions_policy_preserves_existing, _decode_github_blob_content, _is_ordered_line_subset, _pagination_path_is_allowed, _run_name_contains_request_input, _workflow_declares_dispatch_input, execute
 from gateway.task import TaskError
 
 REPO = "example-org/example-repo"
@@ -1141,6 +1141,16 @@ class P0WorkflowExecutionTests(unittest.TestCase):
         self.assertTrue(_run_name_contains_request_input(workflow, "gateway_request_id"))
         self.assertTrue(_run_name_contains_request_input(workflow, "gateway_recovery_request_id"))
         self.assertFalse(_run_name_contains_request_input(workflow, "other_request_id"))
+
+    def test_batch_admission_recovery_workflow_supports_exact_gateway_run_correlation(self):
+        workflow_path = Path(__file__).resolve().parents[1] / ".github" / "workflows" / "gateway-inbox-batch-admission-recovery.yml"
+        workflow = workflow_path.read_text(encoding="utf-8")
+        self.assertTrue(_run_name_contains_request_input(workflow, "gateway_request_id"))
+        for input_name in ("gateway_request_id", "source_issue_number", "actor_id", "actor_login"):
+            self.assertTrue(_workflow_declares_dispatch_input(workflow, input_name), input_name)
+        self.assertIn("schedule:", workflow)
+        self.assertIn('cron: "*/5 * * * *"', workflow)
+        self.assertIn("group: gateway-inbox-state-reconciliation", workflow)
     def test_workflow_dispatch_uses_returned_run_details_without_post_dispatch_polling(self):
         client = FakeClient()
         with patch("gateway.api_executor.GitHubClient", return_value=client), patch("gateway.api_executor.time.sleep"):
