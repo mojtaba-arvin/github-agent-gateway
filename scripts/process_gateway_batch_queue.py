@@ -192,6 +192,11 @@ def reconcile_authorized_dispatch(token: str, repository: str, issue: dict, stat
     return state
 
 
+def is_active_batch_state(state: dict[str, Any]) -> bool:
+    """Only nonterminal lifecycle states reserve the single active batch slot."""
+    return state.get("status") in {"dispatching", "running", "manual_review"}
+
+
 def main() -> int:
     token = os.environ.get("GH_TOKEN", "")
     repository = os.environ.get("GITHUB_REPOSITORY", "")
@@ -213,8 +218,7 @@ def main() -> int:
 
         active = [
             (issue, state) for issue, state in states
-            if state.get("status") in {"dispatching", "running", "manual_review"}
-            or state.get("dispatch_outcome") in {"authorized", "dispatched", "ambiguous"}
+            if is_active_batch_state(state)
         ]
         if active:
             issue, state = active[0]

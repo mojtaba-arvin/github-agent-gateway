@@ -11,6 +11,7 @@ from gateway.batch_lifecycle import (
 from gateway.batch_request import build_batch_body, parse_batch_body
 from scripts.process_gateway_batch_queue import (
     QueueError,
+    is_active_batch_state,
     latest_state,
     reconcile_authorized_dispatch,
 )
@@ -52,6 +53,26 @@ def comment(state, author="github-actions[bot]"):
 
 
 class BatchQueueTests(unittest.TestCase):
+    def test_completed_dispatched_batch_does_not_block_next_batch(self):
+        self.assertFalse(is_active_batch_state({
+            "status": "completed",
+            "dispatch_outcome": "dispatched",
+        }))
+
+    def test_nonterminal_batch_states_keep_the_single_active_slot(self):
+        for status in ("dispatching", "running", "manual_review"):
+            with self.subTest(status=status):
+                self.assertTrue(is_active_batch_state({
+                    "status": status,
+                    "dispatch_outcome": "dispatched",
+                }))
+
+    def test_pending_batch_does_not_reserve_active_slot(self):
+        self.assertFalse(is_active_batch_state({
+            "status": "pending",
+            "dispatch_outcome": "not_started",
+        }))
+
     def test_latest_state_uses_last_trusted_append_only_marker(self):
         state = initial_state()
         authorized = authorize_batch_dispatch(
