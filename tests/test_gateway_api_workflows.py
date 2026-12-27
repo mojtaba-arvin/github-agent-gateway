@@ -727,6 +727,16 @@ class ReleaseAppProfileWorkflowTests(unittest.TestCase):
         self.assertIn("steps.validate-request.outputs.operation == 'rest.releases.publish'", workflow)
 
 
+class GatewayStateReconciliationConcurrencyTests(unittest.TestCase):
+    def test_queue_and_batch_recovery_preserve_pending_single_writer_runs(self):
+        queue = (ROOT / ".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
+        recovery = (ROOT / ".github/workflows/gateway-inbox-batch-admission-recovery.yml").read_text(encoding="utf-8")
+        for workflow in (queue, recovery):
+            self.assertIn("gateway-inbox-state-reconciliation", workflow)
+            self.assertIn("queue: max", workflow)
+            self.assertIn("cancel-in-progress: false", workflow)
+        self.assertIn("Issue markers and the recovery scanner remain authoritative", (ROOT / "docs/operations/queue-throughput-tuning.md").read_text(encoding="utf-8"))
+
 class GatewayManualReviewConcurrencyTests(unittest.TestCase):
     def test_targeted_migration_runs_are_not_cancelled_by_result_comment_events(self):
         workflow=(ROOT/".github/workflows/gateway-inbox-manual-review.yml").read_text(encoding="utf-8")
