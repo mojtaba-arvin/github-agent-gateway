@@ -4,6 +4,7 @@ import unittest
 
 from gateway.batch_admission import BatchAdmissionError
 from gateway.batch_duplicate import BatchDuplicateCheckError
+from gateway.batch_request import BatchRequestError
 from gateway.installation_inventory import InstallationInventoryError
 from gateway.target_visibility import PrivateTargetRejected
 from scripts.admit_gateway_batch_issue import (
@@ -25,6 +26,19 @@ class BatchAdmissionFailureCategoryTests(unittest.TestCase):
         )
         for error, expected in cases:
             with self.subTest(error=type(error).__name__):
+                category = safe_admission_failure_category(error)
+                self.assertEqual(category, expected)
+                self.assertNotIn(str(error), category)
+
+    def test_batch_manifest_errors_expose_only_bounded_validation_category(self):
+        cases = (
+            (BatchRequestError("batch manifest digest does not match canonical content"), "batch_manifest_digest"),
+            (BatchRequestError("subrequests[15].request is invalid"), "batch_subrequest_validation_index_15"),
+            (BatchRequestError("subrequests[3] target is not in the verified public repository set"), "batch_subrequest_validation_index_3"),
+            (BatchRequestError("invalid batch_id"), "batch_id_validation"),
+        )
+        for error, expected in cases:
+            with self.subTest(message=str(error)):
                 category = safe_admission_failure_category(error)
                 self.assertEqual(category, expected)
                 self.assertNotIn(str(error), category)
