@@ -12,6 +12,7 @@ permissions:
 # pending Actions event is coalesced by GitHub concurrency.
 concurrency:
   group: gateway-inbox-state-reconciliation
+  queue: max
   cancel-in-progress: false
 
 jobs:
