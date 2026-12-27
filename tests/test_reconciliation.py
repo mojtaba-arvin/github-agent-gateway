@@ -1131,6 +1131,14 @@ class ReleaseWorkflowSafeRetryDiagnosisTests(unittest.TestCase):
         self.assertEqual(diagnosis["status"], "unresolved")
         self.assertIs(diagnosis["retry_authorized"], False)
 
+        self._workflow_dispatch_publication_fixture()
+        self.record["mutation_evidence"][2]["path"] = (
+            f"/repos/{self.repository}/actions/workflows/455985560/dispatches"
+        )
+        diagnosis = self.diagnose()
+        self.assertEqual(diagnosis["status"], "unresolved")
+        self.assertIs(diagnosis["retry_authorized"], False)
+
         for field, value in (
             ("event", "push"),
             ("path", ".github/workflows/other.yml"),
@@ -1144,6 +1152,14 @@ class ReleaseWorkflowSafeRetryDiagnosisTests(unittest.TestCase):
                 result = self.diagnose(bad)
                 self.assertEqual(result["status"], "unresolved")
                 self.assertIs(result["retry_authorized"], False)
+
+    def test_workflow_dispatch_requires_request_id_correlation_in_run_title(self):
+        overrides = self._workflow_dispatch_publication_fixture()
+        run_path = f"/repos/{self.repository}/actions/runs/51736176345"
+        overrides[run_path] = {**overrides[run_path], "name": "Gateway Product Release / unrelated"}
+        diagnosis = self.diagnose(overrides)
+        self.assertEqual(diagnosis["status"], "unresolved")
+        self.assertIs(diagnosis["retry_authorized"], False)
 
     def test_accepted_workflow_dispatch_without_verified_release_is_never_retryable(self):
         overrides = self._workflow_dispatch_publication_fixture(release=False)
