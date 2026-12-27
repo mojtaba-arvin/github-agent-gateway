@@ -104,3 +104,14 @@ No global concurrency increase, cancel-in-progress change, target-serialization 
 ## Additional censored observation — 2026-12-23 13:11:40Z
 
 PR #13646 introduced a three-job repository-policy run (#51340264264). At 13:11:40Z, all three independent jobs (Policy tests, Branch name, Commit messages) remained `queued`, with no `started_at`, completion timestamp, or runner assignment exposed by the job API. Each job had been created at 13:09:59Z, so each had a right-censored runner-acquisition age of **101 seconds** at the observation time. Do not treat 101 seconds as a completed wait or include it in p50/p95 until the jobs start (or are cancelled). The observation is separate from queue-worker and target-CI classes; it demonstrates that even lightweight repository-policy checks can be held in the Actions queue during a burst. Exact run: [#51340264264](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/51340264264).
+
+
+## Durable batch #17846 — separate API time from end-to-end throughput (2026-12-27)
+
+Batch [#17846](https://github.com/mojtaba-arvin/github-agent-gateway/issues/17846) completed all 100 read-only metadata requests: 100 succeeded, 0 failed, 0 unresolved, 100 REST Core GETs, and no secondary-rate-limit signal. The finalization-only recovery reused the exact original four shard artifacts; it did not replay target operations.
+
+The original finalization artifact reported 38,485 ms of aggregate per-request HTTP time. That value is a sum of request durations, **not** wall-clock throughput. Durable admission was recorded at 12:07:19Z and the trusted terminal state write/read-back occurred at approximately 15:56:28Z: about 13,749 seconds end to end, or approximately **0.44 logical requests/minute**. Therefore this batch is exact success/reconciliation evidence, but it does not qualify the 100/minute end-to-end acceptance in ADR-0010.
+
+The old report's `capacity_qualified: true` represented telemetry completeness plus successful outcomes, not the admission-to-terminal-readback rate. The semantics defect and the finalization-only artifact-verification condition are tracked in [#18058](https://github.com/mojtaba-arvin/github-agent-gateway/issues/18058). The corrected report schema separates aggregate API elapsed time, terminal-state read-back time, end-to-end elapsed time, observed logical requests/minute, and actual capacity qualification.
+
+Do not use the 38,485 ms API aggregate or the 100/100 terminal count alone as a 100/minute claim. Keep the 100/minute acceptance open until a fresh controlled read-only cohort meets the full admission-to-readback window with exact terminal reconciliation, no hidden backlog growth, and runner/API limits measured separately.
