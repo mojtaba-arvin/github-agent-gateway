@@ -6,6 +6,11 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-27
+
+### Fixed
+- Require both Contents:write and Pull requests:write for GH-029's fixed GitHub GraphQL Auto-merge mutation, matching the permissions required by App installation tokens.
+
 ## [0.8.0] - 2026-12-27
 
 ### Added

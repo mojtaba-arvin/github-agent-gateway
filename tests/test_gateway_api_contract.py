@@ -247,7 +247,7 @@ class GatewayRequestContractTests(unittest.TestCase):
             "merge_method": "squash",
         }
         parsed = parse_request(body("rest.pull_requests.auto_merge.enable", params))
-        self.assertEqual(parsed.permissions, {"pull_requests": "write"})
+        self.assertEqual(parsed.permissions, {"contents": "write", "pull_requests": "write"})
         self.assertEqual(parsed.spec.capability_id, "GH-029")
         self.assertEqual(parsed.spec.required, frozenset(params))
         self.assertEqual(CAPABILITY_TRANSPORTS["GH-029"], ("rest.pull_requests.auto_merge.enable",))
