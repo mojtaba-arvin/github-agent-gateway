@@ -13,7 +13,9 @@ concurrency:
 
 jobs:
   enforce:
-    if: >-\n      contains(github.event.issue.labels.*.name, 'gateway-request') ||\n      contains(github.event.issue.labels.*.name, 'gateway-batch')
+    if: >-
+      contains(github.event.issue.labels.*.name, 'gateway-request') ||
+      contains(github.event.issue.labels.*.name, 'gateway-batch')
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions:
