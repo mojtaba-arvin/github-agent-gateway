@@ -14,6 +14,11 @@ if str(ROOT) not in sys.path:
 
 from gateway.batch_lifecycle import _validate_state
 from gateway.batch_request import parse_batch_body
+from gateway.batch_observability import (
+    aggregate_api_usage,
+    canonical_digest as usage_digest,
+    normalize_api_usage_snapshot,
+)
 
 
 def main() -> int:
@@ -51,6 +56,7 @@ def main() -> int:
 
     request_ids = []
     target_groups = set()
+    usage_snapshots = []
     state_by_id = {item["request_id"]: item for item in state["subrequests"]}
     for path in root.glob("target-results-*.json"):
         artifact = json.loads(path.read_text(encoding="utf-8"))
@@ -78,13 +84,25 @@ def main() -> int:
                 raise SystemExit("CI rehearsal worker result identity mismatch")
             evidence = {
                 key: result.get(key)
-                for key in ("request_id", "request_digest", "operation", "status", "raw_result_digest", "error_code")
+                for key in (
+                    "request_id", "request_digest", "operation", "status",
+                    "raw_result_digest", "error_code", "api_usage_status", "api_usage_digest",
+                )
             }
             expected_digest = "sha256:" + hashlib.sha256(
                 json.dumps(evidence, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
             ).hexdigest()
             if result.get("result_digest") != expected_digest:
                 raise SystemExit("CI rehearsal worker result digest mismatch")
+            if evidence["api_usage_status"] != "present":
+                raise SystemExit("CI rehearsal API usage evidence is missing")
+            usage = normalize_api_usage_snapshot(
+                result.get("api_usage"),
+                expected_operation=result.get("operation"),
+            )
+            if usage_digest(usage) != evidence["api_usage_digest"]:
+                raise SystemExit("CI rehearsal API usage digest mismatch")
+            usage_snapshots.append(usage)
             request_ids.append(request_id)
     expected_ids = [item.request.request_id for item in batch.subrequests]
     if sorted(request_ids) != sorted(expected_ids) or len(request_ids) != len(set(request_ids)):
@@ -97,6 +115,13 @@ def main() -> int:
         or report.get("unresolved_count") != 0
     ):
         raise SystemExit("CI rehearsal terminal outcomes do not reconcile")
+    expected_usage = aggregate_api_usage(
+        usage_snapshots,
+        logical_request_count=len(expected_ids),
+        missing_usage_count=0,
+    )
+    if report.get("api_usage") != expected_usage or report.get("capacity_qualified") is not True:
+        raise SystemExit("CI rehearsal API usage summary does not reconcile")
     print(json.dumps({
         "status": "ARTIFACT_UPLOAD_AND_READBACK_VERIFIED",
         "batch_id": batch.batch_id,
