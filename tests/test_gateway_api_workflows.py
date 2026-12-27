@@ -751,3 +751,21 @@ class GatewayManualReviewConcurrencyTests(unittest.TestCase):
         self.assertIn("gateway-inbox-manual-review-${{ github.event_name }}-",workflow)
         self.assertIn("${{ inputs.gateway_reconcile_issue_numbers || github.event.issue.number || 'scheduled' }}",workflow)
         self.assertIn("cancel-in-progress: false",workflow)
+
+
+class GatewayBatchFinalizationRecoveryWorkflowTests(unittest.TestCase):
+    def test_finalization_only_reuses_exact_source_artifacts_without_replaying_targets(self):
+        workflow = (ROOT / ".github/workflows/gateway-inbox-batch-apply.yml").read_text(encoding="utf-8")
+        self.assertIn("finalization_only:", workflow)
+        self.assertIn("source_run_id:", workflow)
+        self.assertIn("source_run_attempt:", workflow)
+        self.assertIn("if: inputs.finalization_only != true", workflow)
+        self.assertIn("if: inputs.finalization_only != true && needs.prepare.result == 'success'", workflow)
+        self.assertIn("run-id: ${{ inputs.finalization_only && inputs.source_run_id || github.run_id }}", workflow)
+        self.assertIn("repository: ${{ github.repository }}", workflow)
+        self.assertIn("--source-run-id", workflow)
+        self.assertIn("--source-run-attempt", workflow)
+        self.assertIn("inputs.gateway_request_id", workflow)
+        self.assertIn("inputs.recovery_nonce", workflow)
+        self.assertIn("Gateway Batch Apply ${{ inputs.batch_id }} ${{ inputs.dispatch_key }}", workflow)
+
