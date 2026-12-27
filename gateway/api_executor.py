@@ -5243,13 +5243,6 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
                 "errors": [{"code": code, "message": message}],
             })
 
-        if target_info.get("allow_auto_merge") is not True:
-            return fail("REPOSITORY_AUTO_MERGE_DISABLED",
-                        "Repository-level Auto-merge must already be enabled; Gateway will not change repository settings.")
-        if target_info.get(repository_setting) is not True:
-            return fail("MERGE_METHOD_DISABLED",
-                        "The requested merge method is not enabled in the target repository settings.")
-
         pull_path = repo + f"/pulls/{pull_number}"
         pull = client.get(pull_path)
         if not isinstance(pull, dict) or pull.get("number") != pull_number:
@@ -5273,6 +5266,49 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
         pull_node_id = pull.get("node_id")
         if not isinstance(pull_node_id, str) or not pull_node_id:
             return fail("PULL_REQUEST_NODE_ID_MISSING", "GitHub did not return a node ID for the exact target pull request.")
+
+        repository_node_id = target_info.get("node_id")
+        if not isinstance(repository_node_id, str) or not repository_node_id:
+            return fail("REPOSITORY_NODE_ID_MISSING", "GitHub did not return a node ID for the exact target repository.")
+        repository_settings_query = """query GatewayRepositoryAutoMergeSettings($repositoryId: ID!) {
+          node(id: $repositoryId) {
+            ... on Repository {
+              id
+              nameWithOwner
+              autoMergeAllowed
+              mergeCommitAllowed
+              squashMergeAllowed
+              rebaseMergeAllowed
+            }
+          }
+        }"""
+        try:
+            settings_response, _ = client.request("POST", "/graphql", {
+                "query": repository_settings_query,
+                "variables": {"repositoryId": repository_node_id},
+            })
+        except GitHubAPIError as exc:
+            code = "FORBIDDEN" if exc.status in {401, 403} else "REPOSITORY_SETTINGS_READ_FAILED"
+            return fail(code, "GitHub denied or could not complete the exact target repository settings read.")
+        if not isinstance(settings_response, dict):
+            return fail("REPOSITORY_SETTINGS_READ_INVALID", "GitHub returned an invalid target repository settings response.")
+        settings_errors = _sanitize_graphql_errors(settings_response.get("errors"))
+        settings_node = (settings_response.get("data") or {}).get("node") if isinstance(settings_response.get("data"), dict) else None
+        if (settings_errors or not isinstance(settings_node, dict)
+                or settings_node.get("id") != repository_node_id
+                or str(settings_node.get("nameWithOwner", "")).casefold() != request.repository.casefold()):
+            return fail("REPOSITORY_SETTINGS_READ_INVALID", "The exact target repository settings could not be independently verified.")
+        if settings_node.get("autoMergeAllowed") is not True:
+            return fail("REPOSITORY_AUTO_MERGE_DISABLED",
+                        "Repository-level Auto-merge must already be enabled; Gateway will not change repository settings.")
+        merge_setting_field = {
+            "merge": "mergeCommitAllowed",
+            "squash": "squashMergeAllowed",
+            "rebase": "rebaseMergeAllowed",
+        }[merge_method]
+        if settings_node.get(merge_setting_field) is not True:
+            return fail("MERGE_METHOD_DISABLED",
+                        "The requested merge method is not enabled in the target repository settings.")
 
         read_query = """query GatewayPullRequestAutoMergeState($pullRequestId: ID!) {
           node(id: $pullRequestId) {
