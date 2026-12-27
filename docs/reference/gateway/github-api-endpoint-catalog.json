@@ -54,7 +54,7 @@
       "scope": "repository",
       "status": "registered_not_live_verified",
       "official_docs": "https://docs.github.com/en/rest/actions/workflow-runs#delete-a-workflow-run",
-      "notes": "Last-resort cleanup only after exact stale queued run identity, terminal source PR state, absent head branch, and zero assigned jobs are revalidated; successful deletion must be verified by exact-run GET returning 404."
+      "notes": "Last-resort cleanup only through the dedicated high-risk workflow.run.delete_orphaned operation. It requires exact stale queued run identity, closed unmerged source PR, absent head branch, and zero assigned jobs to be revalidated twice; successful deletion must be verified by exact-run GET returning 404. Generic rest.request remains denied. Live verification is pending."
     },
     {
       "capability_id": "GH-003",
