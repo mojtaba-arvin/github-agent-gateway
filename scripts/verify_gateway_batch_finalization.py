@@ -8,6 +8,11 @@ import json
 import os
 from pathlib import Path
 import re
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
 from gateway.batch_observability import BatchUsageError, end_to_end_capacity_qualification
 
