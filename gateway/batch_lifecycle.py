@@ -316,13 +316,13 @@ def lease_all_target_groups(
         raise BatchLifecycleError("lease_until must be in the future")
     if any(item.get("status") == "leased" for item in state["subrequests"]):
         raise BatchLifecycleError("batch already has active target leases")
-    pending = [item for item in state["subrequests"] if item.get("status") == "pending"]
+    updated = deepcopy(state)
+    pending = [item for item in updated["subrequests"] if item.get("status") == "pending"]
     if not pending:
         raise BatchLifecycleError("batch has no pending subrequests to lease")
     groups: dict[str, list[dict[str, Any]]] = {}
     for item in pending:
         groups.setdefault(item["repository"].casefold(), []).append(item)
-    updated = deepcopy(state)
     for repository, items in groups.items():
         worker_id = f"{worker_prefix}:{repository}"
         if len(worker_id) > 128:
