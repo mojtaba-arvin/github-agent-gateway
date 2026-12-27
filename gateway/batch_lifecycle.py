@@ -400,6 +400,7 @@ def record_subrequest_result(
         completed_at=completed_at,
         retry_at=retry_at,
         lease_until="",
+        result_worker_id=worker_id,
         worker_id="",
     )
     if any(entry.get("status") == "unresolved" for entry in updated["subrequests"]):
