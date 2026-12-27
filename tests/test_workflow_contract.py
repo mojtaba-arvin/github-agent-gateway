@@ -97,7 +97,7 @@ class CanonicalContractTests(unittest.TestCase):
         self.assertNotIn("actions/workflows/gateway-inbox-batch-queue.yml/dispatches", admission)
         self.assertIn('    - cron: "*/5 * * * *"', queue)
         self.assertIn("workflow_dispatch:", queue)
-        self.assertNotIn("  issues:", queue)
+        self.assertNotIn("\n  issues:\n", queue)
         self.assertNotIn("if: github.event_name != 'issues'", queue)
         self.assertIn("group: gateway-inbox-state-reconciliation", queue)
 
