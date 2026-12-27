@@ -207,6 +207,14 @@ class BatchLifecycleTests(unittest.TestCase):
             result=evidence, result_digest=evidence_digest(evidence),
             completed_at="2026-12-27T06:03:00Z", retry_at="2026-12-27T06:05:00Z",
         )
+        second = state["subrequests"][1]
+        second_evidence = {"status": "succeeded", "request_id": second["request_id"]}
+        state = record_subrequest_result(
+            state, batch_digest=state["manifest_digest"], dispatch_run_id=9001,
+            request_id=second["request_id"], worker_id="alpha", status="succeeded",
+            result=second_evidence, result_digest=evidence_digest(second_evidence),
+            completed_at="2026-12-27T06:03:30Z",
+        )
         with self.assertRaisesRegex(BatchLifecycleError, "not conclusively terminal"):
             resume_deferred_batch(
                 state, expected_manifest_digest=state["manifest_digest"],
@@ -225,14 +233,14 @@ class BatchLifecycleTests(unittest.TestCase):
             new_run_id=9002, now="2026-12-27T06:06:00Z",
         )
         self.assertEqual(resumed["dispatch_run_id"], "9002")
-        self.assertEqual(resumed["dispatch_run_attempt"], 1)
+        self.assertEqual(resumed["dispatch_run_attempt"], 2)
         self.assertEqual(
             next(entry for entry in resumed["subrequests"] if entry["request_id"] == item["request_id"])["status"],
             "pending",
         )
         self.assertEqual(
             next(entry for entry in resumed["subrequests"] if entry["request_id"] == state["subrequests"][1]["request_id"])["status"],
-            "leased",
+            "succeeded",
         )
 
     def test_finalization_requires_every_subrequest_terminal(self):
