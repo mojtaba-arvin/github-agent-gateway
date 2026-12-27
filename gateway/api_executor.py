@@ -1739,6 +1739,24 @@ def _version_marker_at_commit(client: GitHubClient, repo: str, commit_sha: str, 
     return version
 
 
+def _get_with_transient_404_retry(
+    client: GitHubClient, path: str, *, attempts: int = 5, delay_seconds: int = 1
+) -> dict[str, Any]:
+    """Poll a just-created GitHub resource for bounded read-after-write visibility."""
+    for attempt in range(attempts):
+        try:
+            value = client.get(path)
+        except GitHubAPIError as exc:
+            if exc.status != 404 or attempt == attempts - 1:
+                raise
+            time.sleep(delay_seconds)
+            continue
+        if not isinstance(value, dict):
+            raise TaskError("GitHub read-back returned an invalid object")
+        return value
+    raise TaskError("GitHub resource did not become visible after bounded read-after-write polling")
+
+
 def _resolve_tag_commit(client: GitHubClient, repo: str, tag_name: str) -> str:
     ref_path = _git_reference_path(repo, "tags", tag_name)
     tag_ref = client.get(ref_path)
@@ -2582,11 +2600,11 @@ def _publish_release_from_workflow(client: GitHubClient, request: GatewayRequest
                 raise
             if _resolve_tag_commit(client, repo, p['tag_name']) != p['target_sha']:
                 raise TaskError('release tag ref creation conflicted with a different tag target') from create_error
-        created_ref = client.get(tag_ref)
+        created_ref = _get_with_transient_404_retry(client, tag_ref)
         created_object = created_ref.get("object") if isinstance(created_ref.get("object"), dict) else {}
-        if created_object.get("type") != "tag" or created_object.get("sha") != object_sha:
+        if created_ref.get("ref") != "refs/tags/" + p["tag_name"] or created_object.get("type") != "tag" or created_object.get("sha") != object_sha:
             raise TaskError("created annotated tag ref did not read back exactly")
-        annotated_tag = client.get(f"{repo}/git/tags/{object_sha}")
+        annotated_tag = _get_with_transient_404_retry(client, f"{repo}/git/tags/{object_sha}")
         created_target = annotated_tag.get("object") if isinstance(annotated_tag, dict) and isinstance(annotated_tag.get("object"), dict) else {}
         if (
             annotated_tag.get("tag") != p["tag_name"]
