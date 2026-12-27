@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import json
 import unittest
 from unittest.mock import patch
@@ -34,7 +35,117 @@ class BootstrapConsumerRolloutTests(unittest.TestCase):
         runner = (rollout.ROOT / "scripts/run_bootstrap_consumer_rollout.py").read_text(encoding="utf-8")
         self.assertIn("if _is_self_adoption_target(repository):", runner)
         self.assertIn("SELF_ADOPTION_REQUIRES_GH021", runner)
+        self.assertIn("_self_adoption_provenance_is_current", runner)
         self.assertIn("self_adoption_deferred", runner)
+
+    def test_merged_self_adoption_provenance_is_verified_read_only(self):
+        source_commit = "a" * 40
+        candidate_commit = "b" * 40
+        manifest = {
+            "default_branch": "main",
+            "template_provenance": {
+                "used": True,
+                "status": "SELF_ADOPTED",
+                "source_repository": rollout.BOOTSTRAP_SOURCE_REPOSITORY,
+                "source_commit": source_commit,
+                "source_release_tag": "v1.1.5",
+                "candidate_commit": candidate_commit,
+                "destination_base_sha": candidate_commit,
+            },
+        }
+        encoded = base64.b64encode(json.dumps(manifest).encode("utf-8")).decode("ascii")
+        responses = [
+            {"default_branch": "main"},
+            {"encoding": "base64", "content": encoded},
+            {"status": "ahead", "ahead_by": 1, "behind_by": 0},
+            {"status": "ahead", "ahead_by": 2, "behind_by": 0},
+        ]
+        with patch.object(rollout, "_api_request", side_effect=responses) as api:
+            verified = rollout._self_adoption_provenance_is_current(
+                rollout.BOOTSTRAP_SOURCE_REPOSITORY, "read-token", source_commit, "v1.1.5"
+            )
+        self.assertTrue(verified)
+        self.assertEqual(api.call_count, 4)
+        self.assertTrue(all(call.args[1] == "GET" for call in api.call_args_list))
+
+    def test_self_adoption_provenance_fails_closed_for_missing_or_mismatched_evidence(self):
+        source_commit = "a" * 40
+        candidate_commit = "b" * 40
+
+        def response_for(provenance):
+            manifest = {"default_branch": "main"}
+            if provenance is not None:
+                manifest["template_provenance"] = provenance
+            encoded = base64.b64encode(json.dumps(manifest).encode("utf-8")).decode("ascii")
+            return [
+                {"default_branch": "main"},
+                {"encoding": "base64", "content": encoded},
+                {"status": "ahead", "ahead_by": 1, "behind_by": 0},
+                {"status": "ahead", "ahead_by": 1, "behind_by": 0},
+            ]
+
+        valid = {
+            "used": True,
+            "status": "SELF_ADOPTED",
+            "source_repository": rollout.BOOTSTRAP_SOURCE_REPOSITORY,
+            "source_commit": source_commit,
+            "source_release_tag": "v1.1.5",
+            "candidate_commit": candidate_commit,
+            "destination_base_sha": candidate_commit,
+        }
+        cases = [
+            None,
+            {**valid, "source_commit": "c" * 40},
+            {**valid, "source_release_tag": "v1.1.4"},
+            {**valid, "status": "PREVIEW_READY"},
+            {**valid, "destination_base_sha": "d" * 40},
+        ]
+        for provenance in cases:
+            with self.subTest(provenance=provenance), patch.object(
+                rollout, "_api_request", side_effect=response_for(provenance)
+            ):
+                self.assertFalse(
+                    rollout._self_adoption_provenance_is_current(
+                        rollout.BOOTSTRAP_SOURCE_REPOSITORY, "read-token", source_commit, "v1.1.5"
+                    )
+                )
+
+    def test_self_adoption_provenance_requires_candidate_in_default_branch_history(self):
+        source_commit = "a" * 40
+        candidate_commit = "b" * 40
+        manifest = {
+            "default_branch": "main",
+            "template_provenance": {
+                "used": True,
+                "status": "SELF_ADOPTED",
+                "source_repository": rollout.BOOTSTRAP_SOURCE_REPOSITORY,
+                "source_commit": source_commit,
+                "source_release_tag": "v1.1.5",
+                "candidate_commit": candidate_commit,
+                "destination_base_sha": candidate_commit,
+            },
+        }
+        encoded = base64.b64encode(json.dumps(manifest).encode("utf-8")).decode("ascii")
+        responses = [
+            {"default_branch": "main"},
+            {"encoding": "base64", "content": encoded},
+            {"status": "ahead", "ahead_by": 1, "behind_by": 0},
+            {"status": "diverged", "ahead_by": 2, "behind_by": 1},
+        ]
+        with patch.object(rollout, "_api_request", side_effect=responses):
+            self.assertFalse(
+                rollout._self_adoption_provenance_is_current(
+                    rollout.BOOTSTRAP_SOURCE_REPOSITORY, "read-token", source_commit, "v1.1.5"
+                )
+            )
+
+    def test_self_adoption_provenance_api_failure_is_a_defer(self):
+        with patch.object(rollout, "_api_request", side_effect=rollout.RolloutError("HTTP 403")):
+            self.assertFalse(
+                rollout._self_adoption_provenance_is_current(
+                    rollout.BOOTSTRAP_SOURCE_REPOSITORY, "read-token", "a" * 40, "v1.1.5"
+                )
+            )
 
     def test_initial_rollout_counts_initialize_every_outcome_bucket(self):
         counts = rollout._initial_rollout_counts(3, 2)
