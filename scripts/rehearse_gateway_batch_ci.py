@@ -22,6 +22,11 @@ from gateway.batch_lifecycle import (
     record_subrequest_result,
 )
 from gateway.batch_request import build_batch_body, parse_batch_body
+from gateway.batch_observability import (
+    aggregate_api_usage,
+    canonical_digest as usage_digest,
+    normalize_api_usage_snapshot,
+)
 
 
 BATCH_ID = "gateway-batch-20261227-deadbeef"
@@ -103,6 +108,7 @@ def main() -> int:
     )
 
     grouped = {}
+    usage_snapshots = []
     for item in state["subrequests"]:
         grouped.setdefault(item["repository"].casefold(), []).append(item)
     for target_index, (repository_key, items) in enumerate(sorted(grouped.items()), start=1):
@@ -110,6 +116,39 @@ def main() -> int:
         worker_id = items[0]["worker_id"]
         results = []
         for item in items:
+            api_usage = normalize_api_usage_snapshot({
+                "schema_version": 4,
+                "operation": item["operation"],
+                "operation_variant": "default",
+                "capability_id": "GH-012",
+                "request_count": 1,
+                "elapsed_ms": 12,
+                "groups": [{
+                    "credential_kind": "installation",
+                    "api_family": "rest",
+                    "method": "GET",
+                    "route_family": "repos/{owner}/{repo}",
+                    "status_class": "2xx",
+                    "rate_limit_resource": "core",
+                    "resource_class": "rest_core",
+                    "secondary_rate_limit": False,
+                    "count": 1,
+                    "elapsed_ms": 12,
+                    "observed_cost_units": 1,
+                    "cost_units_known_count": 1,
+                }],
+                "rate_limits": [{
+                    "credential_kind": "installation",
+                    "resource_class": "rest_core",
+                    "resource": "core",
+                    "observed_at_epoch": 1798360000,
+                    "remaining_units": 12000,
+                    "reset_at_epoch": 1798363600,
+                    "secondary_rate_limit": False,
+                }],
+            }, expected_operation=item["operation"])
+            usage_snapshots.append(api_usage)
+            api_usage_hash = usage_digest(api_usage)
             evidence = {
                 "request_id": item["request_id"],
                 "request_digest": item["request_digest"],
@@ -117,6 +156,8 @@ def main() -> int:
                 "status": "succeeded",
                 "raw_result_digest": sha(("fixture-result:" + item["request_id"]).encode("utf-8")),
                 "error_code": "",
+                "api_usage_status": "present",
+                "api_usage_digest": api_usage_hash,
             }
             result_digest = sha(canonical(evidence))
             state = record_subrequest_result(
@@ -133,6 +174,7 @@ def main() -> int:
             )
             results.append({
                 **evidence,
+                "api_usage": api_usage,
                 "result_digest": result_digest,
                 "completed_at": "2026-12-27T06:03:00Z",
                 "worker_id": worker_id,
@@ -155,6 +197,11 @@ def main() -> int:
         )
 
     state = finalize_batch_state(state, finalized_at="2026-12-27T06:04:00Z")
+    usage_summary = aggregate_api_usage(
+        usage_snapshots,
+        logical_request_count=len(state["subrequests"]),
+        missing_usage_count=0,
+    )
     report = {
         "status": state["status"].upper(),
         "batch_id": batch.batch_id,
@@ -166,6 +213,8 @@ def main() -> int:
         "failed_count": sum(1 for item in state["subrequests"] if item["status"] == "failed"),
         "unresolved_count": sum(1 for item in state["subrequests"] if item["status"] == "unresolved"),
         "final_result_digest": state["final_result_digest"],
+        "api_usage": usage_summary,
+        "capacity_qualified": usage_summary["capacity_qualified"],
     }
     (output_dir / "gateway-batch-finalization-report.json").write_text(
         json.dumps(report, sort_keys=True, separators=(",", ":")) + "\n",

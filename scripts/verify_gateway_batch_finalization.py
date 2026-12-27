@@ -43,6 +43,33 @@ def main() -> int:
         raise SystemExit("Finalization report counts are invalid")
     if sum(counts[1:]) != counts[0]:
         raise SystemExit("Finalization report outcome counts do not reconcile")
+    usage = report.get("api_usage")
+    if not isinstance(usage, dict) or usage.get("schema_version") != 1:
+        raise SystemExit("Finalization report API usage summary is missing")
+    usage_counts = (
+        usage.get("logical_request_count"),
+        usage.get("usage_snapshot_count"),
+        usage.get("missing_usage_count"),
+        usage.get("zero_request_snapshot_count"),
+        usage.get("request_count"),
+        usage.get("elapsed_ms"),
+    )
+    if any(type(value) is not int or value < 0 for value in usage_counts):
+        raise SystemExit("Finalization report API usage counts are invalid")
+    if usage_counts[0] != report["subrequest_count"] or usage_counts[1] + usage_counts[2] != usage_counts[0]:
+        raise SystemExit("Finalization report API usage does not reconcile to logical requests")
+    if not isinstance(usage.get("groups"), list) or not isinstance(usage.get("rate_limits"), list):
+        raise SystemExit("Finalization report API usage aggregates are malformed")
+    if type(usage.get("capacity_qualified")) is not bool or report.get("capacity_qualified") != usage["capacity_qualified"]:
+        raise SystemExit("Finalization report capacity qualification is inconsistent")
+    expected_capacity = (
+        usage["capacity_qualified"]
+        and report["succeeded_count"] == report["subrequest_count"]
+        and report["failed_count"] == 0
+        and report["unresolved_count"] == 0
+    )
+    if report["capacity_qualified"] != expected_capacity:
+        raise SystemExit("Finalization report capacity qualification does not match usage and terminal outcomes")
     print(json.dumps({
         "status": "ARTIFACT_READBACK_VERIFIED",
         "batch_id": report["batch_id"],
