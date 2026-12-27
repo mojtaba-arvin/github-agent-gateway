@@ -161,6 +161,7 @@ jobs:
         if: steps.request.outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           ISSUE_NUMBER: ${{ steps.extract-request.outputs.issue_number }}
           REQUEST_ID: ${{ steps.request.outputs.request_id }}
           IDEMPOTENCY_KEY: ${{ steps.request.outputs.idempotency_key }}
