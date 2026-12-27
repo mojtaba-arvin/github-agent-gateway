@@ -1,0 +1,245 @@
+name: Gateway Batch Apply
+run-name: Gateway Batch Apply ${{ inputs.batch_id }} ${{ inputs.dispatch_key }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      issue_number:
+        description: Durable Gateway batch Issue number
+        required: true
+        type: number
+      batch_id:
+        description: Exact gateway-batch:v1 identity
+        required: true
+        type: string
+      manifest_digest:
+        description: Immutable SHA-256 manifest digest
+        required: true
+        type: string
+      dispatch_key:
+        description: Previously persisted exact dispatch intent
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gateway-batch-apply-${{ inputs.issue_number }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Correlate exact run and lease target matrix
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    outputs:
+      matrix: ${{ steps.prepare.outputs.matrix }}
+      target_count: ${{ steps.prepare.outputs.target_count }}
+      leased_subrequest_count: ${{ steps.prepare.outputs.leased_subrequest_count }}
+    steps:
+      - name: Check out protected Gateway source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.12"
+
+      - name: Mint read-only App installation inventory token
+        id: inventory-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.GATEWAY_APP_ID }}
+          private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          permission-metadata: read
+          permission-contents: read
+
+      - name: Correlate this workflow run and atomically lease pending targets
+        id: prepare
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GATEWAY_APP_TOKEN: ${{ steps.inventory-token.outputs.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_SHA: ${{ github.sha }}
+        run: |
+          python scripts/prepare_gateway_batch_apply.py \
+            --issue-number "${{ inputs.issue_number }}" \
+            --batch-id "${{ inputs.batch_id }}" \
+            --manifest-digest "${{ inputs.manifest_digest }}" \
+            --dispatch-key "${{ inputs.dispatch_key }}"
+
+  target:
+    name: Read target ${{ matrix.repository }}
+    needs: prepare
+    if: needs.prepare.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        include: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    permissions:
+      contents: read
+      issues: read
+    steps:
+      - name: Check out protected Gateway source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.12"
+
+      - name: Mint least-privilege target read token
+        id: target-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.GATEWAY_APP_ID }}
+          private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
+          owner: ${{ matrix.owner }}
+          repositories: ${{ matrix.repository_name }}
+          permission-metadata: read
+
+      - name: Execute this target's requests sequentially
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_APP_TOKEN: ${{ steps.target-token.outputs.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          GITHUB_RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          python scripts/run_gateway_batch_target.py \
+            --issue-number "${{ inputs.issue_number }}" \
+            --batch-id "${{ inputs.batch_id }}" \
+            --manifest-digest "${{ inputs.manifest_digest }}" \
+            --repository "${{ matrix.repository }}" \
+            --worker-id "${{ matrix.worker_id }}" \
+            --target-index "${{ matrix.target_index }}" \
+            --output-file "target-results-${{ matrix.target_index }}.json"
+
+      - name: Upload immutable sanitized target evidence
+        if: always() && hashFiles('target-results-*.json') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: gateway-batch-${{ inputs.issue_number }}-target-${{ matrix.target_index }}
+          path: target-results-${{ matrix.target_index }}.json
+          if-no-files-found: error
+          retention-days: 7
+
+  finalize:
+    name: Reconcile artifacts and freeze batch outcome
+    needs: [prepare, target]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+      actions: write
+    outputs:
+      report_sha: ${{ steps.finalize.outputs.report_sha }}
+      final_status: ${{ steps.finalize.outputs.final_status }}
+    steps:
+      - name: Check out protected Gateway source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.12"
+
+      - name: Download every target evidence artifact
+        if: always()
+        continue-on-error: true
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: gateway-batch-${{ inputs.issue_number }}-target-*
+          path: gateway-batch-artifacts
+          merge-multiple: true
+
+      - name: Reconcile every leased request and persist final state
+        id: finalize
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          GITHUB_RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          python scripts/finalize_gateway_batch.py \
+            --issue-number "${{ inputs.issue_number }}" \
+            --batch-id "${{ inputs.batch_id }}" \
+            --manifest-digest "${{ inputs.manifest_digest }}" \
+            --artifact-dir gateway-batch-artifacts
+          python - <<'PY'
+          import hashlib, json, os
+          path = "gateway-batch-finalization-report.json"
+          report = json.load(open(path, encoding="utf-8"))
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write("report_sha=" + hashlib.sha256(open(path, "rb").read()).hexdigest() + "\n")
+              output.write("final_status=" + report["status"] + "\n")
+          PY
+
+      - name: Upload finalization report
+        if: always() && hashFiles('gateway-batch-finalization-report.json') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: gateway-batch-${{ inputs.issue_number }}-finalization
+          path: gateway-batch-finalization-report.json
+          if-no-files-found: error
+          retention-days: 7
+
+  verify:
+    name: Read back finalization artifact
+    needs: finalize
+    if: needs.finalize.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - name: Check out protected Gateway source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.12"
+
+      - name: Download persisted finalization report
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: gateway-batch-${{ inputs.issue_number }}-finalization
+          path: finalization-readback
+
+      - name: Verify uploaded report bytes and final digest
+        env:
+          EXPECTED_REPORT_SHA: ${{ needs.finalize.outputs.report_sha }}
+        run: python scripts/verify_gateway_batch_finalization.py --report-file finalization-readback/gateway-batch-finalization-report.json
+
+      - name: Wake the durable batch queue after verified completion
+        if: needs.finalize.outputs.final_status == 'COMPLETED'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --method POST \
+            "repos/${{ github.repository }}/actions/workflows/gateway-inbox-batch-queue.yml/dispatches" \
+            -f ref=main

@@ -1,27 +1,20 @@
 ---
 name: Gateway batch request
-about: Draft only — batch admission is not enabled yet. Do not submit until the Gateway batch queue rollout is complete.
+about: Submit up to 100 public read-only repository metadata requests; generate the canonical manifest with scripts/build_gateway_batch.py.
 title: "[Gateway Batch] "
 ---
 
-gateway-batch:v1
-{
-  "schema_version": 1,
-  "batch_id": "gateway-batch-20261227-abcd1234",
-  "created_at": "2026-12-27T00:00:00Z",
-  "manifest_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
-  "subrequests": [
-    {
-      "request": {
-        "schema_version": 1,
-        "request_id": "gateway-batch-20261227-abcd1234-001",
-        "operation": "rest.repository.metadata.get",
-        "target": {
-          "repository": "owner/public-repository"
-        },
-        "params": {}
-      },
-      "idempotency_key": "gateway-batch-20261227-abcd1234:001"
-    }
-  ]
-}
+This template is an intake guide. **Before submitting, replace this entire body with the output of the canonical batch builder.**
+
+1. Prepare a JSON array containing 1–100 public repository full names, for example `["owner/repo-one", "owner/repo-two"]`.
+2. From a checkout of `github-agent-gateway`, choose a new unique batch ID (the value below is only an example) and run:
+
+   ```sh
+   python scripts/build_gateway_batch.py \
+     --batch-id gateway-batch-20261227-abcd1234 \
+     --input public-repositories.json
+   ```
+
+3. Copy the generated `gateway-batch:v1` body into this Issue and submit.
+
+Admission verifies the exact manifest digest, trusted actor, unique batch identity, complete GitHub App installation inventory, and public visibility of every target. Only `rest.repository.metadata.get` is permitted. Private repositories and all target mutations are rejected. Repeated repositories are processed sequentially within their target group.

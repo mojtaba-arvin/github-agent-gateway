@@ -7,13 +7,19 @@ import unittest
 from gateway.batch_request import build_batch_body, parse_batch_body
 from gateway.batch_lifecycle import (
     BatchLifecycleError,
+    authorize_batch_dispatch,
     batch_finalization_digest,
+    correlate_batch_dispatch,
     create_batch_state,
     expire_subrequest_lease,
     finalize_batch_state,
     lease_target_group,
+    lease_all_target_groups,
     parse_batch_state,
     record_subrequest_result,
+    mark_batch_dispatch_ambiguous,
+    mark_subrequest_unresolved,
+    mark_unleased_subrequest_unresolved,
     render_batch_state,
     resume_deferred_batch,
 )
@@ -57,6 +63,20 @@ def initial_state():
     )
 
 
+
+def running_state():
+    state = initial_state()
+    key = BATCH_ID + ":dispatch:1"
+    state = authorize_batch_dispatch(
+        state, batch_digest=state["manifest_digest"], dispatch_key=key,
+        now="2026-12-27T06:01:30Z",
+    )
+    return correlate_batch_dispatch(
+        state, batch_digest=state["manifest_digest"], dispatch_key=key,
+        run_id=9001, run_attempt=1,
+    )
+
+
 def evidence_digest(evidence):
     encoded = json.dumps(evidence, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     return "sha256:" + hashlib.sha256(encoded).hexdigest()
@@ -84,7 +104,7 @@ class BatchLifecycleTests(unittest.TestCase):
         self.assertTrue(all(item["request_digest"].startswith("sha256:") for item in state["subrequests"]))
 
     def test_same_target_group_is_leased_as_one_worker_and_other_target_is_independent(self):
-        state = initial_state()
+        state = running_state()
         state = lease_target_group(
             state,
             batch_digest=state["manifest_digest"],
@@ -110,8 +130,132 @@ class BatchLifecycleTests(unittest.TestCase):
         )
         self.assertEqual({item["status"] for item in state["subrequests"]}, {"leased"})
 
-    def test_changed_manifest_or_different_dispatch_run_cannot_lease(self):
+    def test_all_target_groups_are_leased_atomically_before_matrix_execution(self):
+        state = running_state()
+        state = lease_all_target_groups(
+            state,
+            batch_digest=state["manifest_digest"],
+            dispatch_run_id=9001,
+            dispatch_run_attempt=1,
+            worker_prefix="batch-17706",
+            lease_until="2026-12-27T06:20:00Z",
+            now="2026-12-27T06:02:00Z",
+        )
+        self.assertEqual({item["status"] for item in state["subrequests"]}, {"leased"})
+        alpha = [item for item in state["subrequests"] if item["repository"] == "owner/alpha"]
+        beta = [item for item in state["subrequests"] if item["repository"] == "owner/beta"]
+        self.assertEqual(len({item["worker_id"] for item in alpha}), 1)
+        self.assertNotEqual(alpha[0]["worker_id"], beta[0]["worker_id"])
+        with self.assertRaisesRegex(BatchLifecycleError, "active target leases"):
+            lease_all_target_groups(
+                state,
+                batch_digest=state["manifest_digest"],
+                dispatch_run_id=9001,
+                dispatch_run_attempt=1,
+                worker_prefix="batch-17706",
+                lease_until="2026-12-27T06:20:00Z",
+                now="2026-12-27T06:02:01Z",
+            )
+
+    def test_missing_worker_artifact_marks_exact_leased_request_unresolved(self):
+        state = running_state()
+        state = lease_all_target_groups(
+            state,
+            batch_digest=state["manifest_digest"],
+            dispatch_run_id=9001,
+            dispatch_run_attempt=1,
+            worker_prefix="batch-17706",
+            lease_until="2026-12-27T06:20:00Z",
+            now="2026-12-27T06:02:00Z",
+        )
+        item = state["subrequests"][0]
+        state = mark_subrequest_unresolved(
+            state,
+            batch_digest=state["manifest_digest"],
+            dispatch_run_id=9001,
+            dispatch_run_attempt=1,
+            request_id=item["request_id"],
+            expected_worker_id=item["worker_id"],
+            reason_code="MISSING_OR_DUPLICATE_RESULT",
+        )
+        updated = next(entry for entry in state["subrequests"] if entry["request_id"] == item["request_id"])
+        self.assertEqual(updated["status"], "unresolved")
+        self.assertEqual(updated["error_code"], "MISSING_OR_DUPLICATE_RESULT")
+        self.assertTrue(updated["result_digest"].startswith("sha256:"))
+        self.assertEqual(state["status"], "manual_review")
+
+    def test_pending_subrequest_after_prepare_failure_is_unresolved(self):
+        state = running_state()
+        request_id = state["subrequests"][0]["request_id"]
+        state = mark_unleased_subrequest_unresolved(
+            state,
+            batch_digest=state["manifest_digest"],
+            dispatch_run_id=9001,
+            dispatch_run_attempt=1,
+            request_id=request_id,
+            reason_code="PREPARE_FAILED_BEFORE_LEASE",
+            completed_at="2026-12-27T06:03:00Z",
+        )
+        item = next(item for item in state["subrequests"] if item["request_id"] == request_id)
+        self.assertEqual(item["status"], "unresolved")
+        self.assertEqual(item["error_code"], "PREPARE_FAILED_BEFORE_LEASE")
+        self.assertEqual(state["status"], "manual_review")
+
+    def test_dispatch_intent_is_persisted_before_exact_run_correlation(self):
         state = initial_state()
+        key = BATCH_ID + ":dispatch:1"
+        authorized = authorize_batch_dispatch(
+            state, batch_digest=state["manifest_digest"], dispatch_key=key,
+            now="2026-12-27T06:02:00Z",
+        )
+        self.assertEqual(authorized["status"], "dispatching")
+        self.assertEqual(authorized["dispatch_outcome"], "authorized")
+        self.assertEqual(authorized["dispatch_attempt"], 1)
+        with self.assertRaisesRegex(BatchLifecycleError, "not in a dispatchable state"):
+            authorize_batch_dispatch(
+                authorized, batch_digest=authorized["manifest_digest"], dispatch_key=key,
+                now="2026-12-27T06:02:01Z",
+            )
+        with self.assertRaisesRegex(BatchLifecycleError, "does not match"):
+            correlate_batch_dispatch(
+                authorized, batch_digest="sha256:" + "0" * 64, dispatch_key=key,
+                run_id=9001, run_attempt=1,
+            )
+        running = correlate_batch_dispatch(
+            authorized, batch_digest=authorized["manifest_digest"], dispatch_key=key,
+            run_id=9001, run_attempt=1,
+        )
+        self.assertEqual(running["status"], "running")
+        self.assertEqual(running["dispatch_outcome"], "dispatched")
+        self.assertEqual(
+            correlate_batch_dispatch(
+                running, batch_digest=running["manifest_digest"], dispatch_key=key,
+                run_id=9001, run_attempt=1,
+            ),
+            running,
+        )
+
+    def test_ambiguous_dispatch_is_quarantined_but_exact_run_readback_can_reconcile(self):
+        state = initial_state()
+        key = BATCH_ID + ":dispatch:1"
+        authorized = authorize_batch_dispatch(
+            state, batch_digest=state["manifest_digest"], dispatch_key=key,
+            now="2026-12-27T06:02:00Z",
+        )
+        ambiguous = mark_batch_dispatch_ambiguous(
+            authorized, batch_digest=state["manifest_digest"], dispatch_key=key,
+        )
+        self.assertEqual(ambiguous["status"], "manual_review")
+        self.assertEqual(ambiguous["dispatch_outcome"], "ambiguous")
+        running = correlate_batch_dispatch(
+            ambiguous, batch_digest=state["manifest_digest"], dispatch_key=key,
+            run_id=9001, run_attempt=1,
+        )
+        self.assertEqual(running["status"], "running")
+        self.assertEqual(running["dispatch_outcome"], "dispatched")
+
+    def test_changed_manifest_or_different_dispatch_run_cannot_lease(self):
+        state = running_state()
         with self.assertRaisesRegex(BatchLifecycleError, "digest changed"):
             lease_target_group(
                 state, batch_digest="sha256:" + "0" * 64, dispatch_run_id=9001,
@@ -131,7 +275,7 @@ class BatchLifecycleTests(unittest.TestCase):
             )
 
     def test_result_is_bound_to_run_worker_and_canonical_digest(self):
-        state = initial_state()
+        state = running_state()
         state = lease_target_group(
             state, batch_digest=state["manifest_digest"], dispatch_run_id=9001,
             worker_id="alpha", repository="owner/alpha",
@@ -173,7 +317,7 @@ class BatchLifecycleTests(unittest.TestCase):
             )
 
     def test_deferred_outcome_requires_explicit_safe_retry_evidence(self):
-        state = initial_state()
+        state = running_state()
         state = lease_target_group(
             state, batch_digest=state["manifest_digest"], dispatch_run_id=9001,
             worker_id="alpha", repository="owner/alpha",
@@ -190,7 +334,7 @@ class BatchLifecycleTests(unittest.TestCase):
             )
 
     def test_expired_lease_becomes_unresolved_not_pending(self):
-        state = initial_state()
+        state = running_state()
         state = lease_target_group(
             state, batch_digest=state["manifest_digest"], dispatch_run_id=9001,
             worker_id="alpha", repository="owner/alpha",
@@ -211,7 +355,7 @@ class BatchLifecycleTests(unittest.TestCase):
         self.assertNotEqual(item["status"], "pending")
 
     def test_only_due_deferred_items_resume_after_exact_terminal_run(self):
-        state = initial_state()
+        state = running_state()
         state = lease_target_group(
             state, batch_digest=state["manifest_digest"], dispatch_run_id=9001,
             worker_id="alpha", repository="owner/alpha",
@@ -237,21 +381,32 @@ class BatchLifecycleTests(unittest.TestCase):
             resume_deferred_batch(
                 state, expected_manifest_digest=state["manifest_digest"],
                 previous_run_id=9001, previous_run_conclusion="in_progress",
-                new_run_id=9002, now="2026-12-27T06:06:00Z",
+                now="2026-12-27T06:06:00Z",
             )
         with self.assertRaisesRegex(BatchLifecycleError, "no safely deferred"):
             resume_deferred_batch(
                 state, expected_manifest_digest=state["manifest_digest"],
                 previous_run_id=9001, previous_run_conclusion="failure",
-                new_run_id=9002, now="2026-12-27T06:04:59Z",
+                now="2026-12-27T06:04:59Z",
             )
         resumed = resume_deferred_batch(
             state, expected_manifest_digest=state["manifest_digest"],
             previous_run_id=9001, previous_run_conclusion="failure",
-            new_run_id=9002, now="2026-12-27T06:06:00Z",
+            now="2026-12-27T06:06:00Z",
+        )
+        self.assertEqual(resumed["dispatch_run_id"], "")
+        self.assertEqual(resumed["dispatch_run_attempt"], 0)
+        self.assertEqual(resumed["dispatch_outcome"], "not_started")
+        resumed = authorize_batch_dispatch(
+            resumed, batch_digest=resumed["manifest_digest"],
+            dispatch_key=BATCH_ID + ":dispatch:2", now="2026-12-27T06:06:01Z",
+        )
+        resumed = correlate_batch_dispatch(
+            resumed, batch_digest=resumed["manifest_digest"],
+            dispatch_key=BATCH_ID + ":dispatch:2", run_id=9002, run_attempt=1,
         )
         self.assertEqual(resumed["dispatch_run_id"], "9002")
-        self.assertEqual(resumed["dispatch_run_attempt"], 2)
+        self.assertEqual(resumed["dispatch_run_attempt"], 1)
         self.assertEqual(
             next(entry for entry in resumed["subrequests"] if entry["request_id"] == item["request_id"])["status"],
             "pending",
@@ -262,19 +417,31 @@ class BatchLifecycleTests(unittest.TestCase):
         )
 
     def test_unresolved_outcome_finalizes_to_manual_review_not_success(self):
-        state = initial_state()
-        state = lease_target_group(
-            state, batch_digest=state["manifest_digest"], dispatch_run_id=9001,
-            worker_id="alpha", repository="owner/alpha",
-            lease_until="2026-12-27T06:20:00Z", now="2026-12-27T06:02:00Z",
+        state = running_state()
+        state = lease_all_target_groups(
+            state,
+            batch_digest=state["manifest_digest"],
+            dispatch_run_id=9001,
+            dispatch_run_attempt=1,
+            worker_prefix="batch-worker",
+            lease_until="2026-12-27T06:20:00Z",
+            now="2026-12-27T06:02:00Z",
         )
         request_id = state["subrequests"][0]["request_id"]
+        with self.assertRaisesRegex(BatchLifecycleError, "has not expired"):
+            expire_subrequest_lease(
+                state, request_id=request_id,
+                expected_worker_id="batch-worker:owner/alpha",
+                expected_dispatch_run_id=9001, expected_dispatch_run_attempt=1,
+                now="2026-12-27T06:19:59Z",
+            )
         state = expire_subrequest_lease(
-            state, request_id=request_id, expected_worker_id="alpha",
+            state, request_id=request_id,
+            expected_worker_id="batch-worker:owner/alpha",
             expected_dispatch_run_id=9001, expected_dispatch_run_attempt=1,
             now="2026-12-27T06:20:01Z",
         )
-        # Resolve the other active alpha lease and beta work independently.
+        self.assertEqual(state["status"], "manual_review")
         for item in list(state["subrequests"]):
             if item["status"] != "leased":
                 continue
@@ -285,26 +452,14 @@ class BatchLifecycleTests(unittest.TestCase):
                 status="succeeded", result=evidence, result_digest=evidence_digest(evidence),
                 completed_at="2026-12-27T06:21:00Z",
             )
-        state = lease_target_group(
-            state, batch_digest=state["manifest_digest"], dispatch_run_id=9001,
-            worker_id="beta", repository="owner/beta",
-            lease_until="2026-12-27T06:40:00Z", now="2026-12-27T06:21:00Z",
-        )
-        beta = next(item for item in state["subrequests"] if item["repository"] == "owner/beta")
-        evidence = {"request_id": beta["request_id"], "status": "succeeded"}
-        state = record_subrequest_result(
-            state, batch_digest=state["manifest_digest"], dispatch_run_id=9001,
-            request_id=beta["request_id"], worker_id="beta", status="succeeded",
-            result=evidence, result_digest=evidence_digest(evidence),
-            completed_at="2026-12-27T06:22:00Z",
-        )
         self.assertEqual(state["status"], "manual_review")
         finalized = finalize_batch_state(state, finalized_at="2026-12-27T06:23:00Z")
         self.assertEqual(finalized["status"], "manual_review")
         self.assertTrue(finalized["final_result_digest"].startswith("sha256:"))
 
+
     def test_finalization_requires_every_subrequest_terminal(self):
-        state = initial_state()
+        state = running_state()
         with self.assertRaisesRegex(BatchLifecycleError, "remain pending or leased"):
             batch_finalization_digest(state)
         state = lease_target_group(

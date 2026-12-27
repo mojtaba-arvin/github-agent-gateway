@@ -1,0 +1,111 @@
+#!/usr/bin/env python3
+"""Verify uploaded CI rehearsal artifacts, state schema, and exact request reconciliation."""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from gateway.batch_lifecycle import _validate_state
+from gateway.batch_request import parse_batch_body
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--artifact-dir", default="batch-ci-rehearsal-readback")
+    args = parser.parse_args()
+    root = Path(args.artifact_dir)
+    manifest_path = root / "rehearsal-manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    files = manifest.get("files") if isinstance(manifest, dict) else None
+    if not isinstance(manifest, dict) or manifest.get("schema_version") != 1 or not isinstance(files, dict) or not files:
+        raise SystemExit("CI rehearsal artifact manifest is invalid")
+    for name, expected in files.items():
+        path = root / name
+        if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != expected:
+            raise SystemExit("CI rehearsal artifact read-back digest mismatch")
+
+    body = (root / "gateway-batch-manifest.txt").read_text(encoding="utf-8")
+    batch = parse_batch_body(body)
+    state = json.loads((root / "gateway-batch-state.json").read_text(encoding="utf-8"))
+    _validate_state(state)
+    import jsonschema
+    jsonschema.validate(state, json.loads((ROOT / "schemas/gateway-batch-state-v1.schema.json").read_text(encoding="utf-8")))
+    report = json.loads((root / "gateway-batch-finalization-report.json").read_text(encoding="utf-8"))
+    if (
+        state.get("batch_id") != batch.batch_id
+        or state.get("manifest_digest") != batch.manifest_digest
+        or report.get("batch_id") != batch.batch_id
+        or report.get("manifest_digest") != batch.manifest_digest
+        or report.get("final_result_digest") != state.get("final_result_digest")
+        or report.get("status") != "COMPLETED"
+        or state.get("status") != "completed"
+    ):
+        raise SystemExit("CI rehearsal state and report identities do not reconcile")
+
+    request_ids = []
+    target_groups = set()
+    state_by_id = {item["request_id"]: item for item in state["subrequests"]}
+    for path in root.glob("target-results-*.json"):
+        artifact = json.loads(path.read_text(encoding="utf-8"))
+        if (
+            artifact.get("batch_id") != batch.batch_id
+            or artifact.get("manifest_digest") != batch.manifest_digest
+            or artifact.get("dispatch_run_id") != report.get("run_id")
+            or artifact.get("dispatch_run_attempt") != report.get("run_attempt")
+            or not isinstance(artifact.get("results"), list)
+        ):
+            raise SystemExit("CI rehearsal worker artifact identity mismatch")
+        target_groups.add(artifact.get("repository"))
+        for result in artifact["results"]:
+            if not isinstance(result, dict):
+                raise SystemExit("CI rehearsal worker result is malformed")
+            request_id = result.get("request_id")
+            state_item = state_by_id.get(request_id)
+            if (
+                state_item is None
+                or state_item.get("repository") != artifact.get("repository")
+                or state_item.get("result_worker_id") != artifact.get("worker_id")
+                or state_item.get("request_digest") != result.get("request_digest")
+                or result.get("worker_id") != artifact.get("worker_id")
+            ):
+                raise SystemExit("CI rehearsal worker result identity mismatch")
+            evidence = {
+                key: result.get(key)
+                for key in ("request_id", "request_digest", "operation", "status", "raw_result_digest", "error_code")
+            }
+            expected_digest = "sha256:" + hashlib.sha256(
+                json.dumps(evidence, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+            ).hexdigest()
+            if result.get("result_digest") != expected_digest:
+                raise SystemExit("CI rehearsal worker result digest mismatch")
+            request_ids.append(request_id)
+    expected_ids = [item.request.request_id for item in batch.subrequests]
+    if sorted(request_ids) != sorted(expected_ids) or len(request_ids) != len(set(request_ids)):
+        raise SystemExit("CI rehearsal lost or duplicated subrequest evidence")
+    if len(target_groups) != 2 or report.get("subrequest_count") != len(expected_ids):
+        raise SystemExit("CI rehearsal target grouping or request count mismatch")
+    if (
+        report.get("succeeded_count") != len(expected_ids)
+        or report.get("failed_count") != 0
+        or report.get("unresolved_count") != 0
+    ):
+        raise SystemExit("CI rehearsal terminal outcomes do not reconcile")
+    print(json.dumps({
+        "status": "ARTIFACT_UPLOAD_AND_READBACK_VERIFIED",
+        "batch_id": batch.batch_id,
+        "target_group_count": len(target_groups),
+        "subrequest_count": len(expected_ids),
+        "final_result_digest": state["final_result_digest"],
+    }, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
