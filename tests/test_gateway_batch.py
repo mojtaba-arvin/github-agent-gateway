@@ -1,0 +1,167 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import unittest
+
+from gateway.batch_request import (
+    BATCH_MARKER,
+    BatchRequestError,
+    build_batch_body,
+    parse_batch_body,
+)
+
+
+def request(request_id: str, repository: str, *, operation: str = "rest.repository.metadata.get", params=None):
+    return {
+        "schema_version": 1,
+        "request_id": request_id,
+        "operation": operation,
+        "target": {"repository": repository},
+        "params": {} if params is None else params,
+    }
+
+
+def batch_body(subrequests, *, batch_id="gateway-batch-20261227-abcd1234", created_at="2026-12-27T06:00:00Z"):
+    return build_batch_body({
+        "schema_version": 1,
+        "batch_id": batch_id,
+        "created_at": created_at,
+        "subrequests": subrequests,
+    })
+
+
+def item(request_data, key):
+    return {"request": request_data, "idempotency_key": key}
+
+
+class GatewayBatchRequestTests(unittest.TestCase):
+    def test_valid_public_batch_parses_and_groups_distinct_targets(self):
+        body = batch_body([
+            item(request("gateway-20261227-0001", "mojtaba-arvin/repo-one"), "idempotency-key-0001"),
+            item(request("gateway-20261227-0002", "mojtaba-arvin/repo-two"), "idempotency-key-0002"),
+        ])
+        batch = parse_batch_body(
+            body,
+            public_repositories={"mojtaba-arvin/repo-one", "mojtaba-arvin/repo-two"},
+            require_public_targets=True,
+        )
+        self.assertEqual(batch.batch_id, "gateway-batch-20261227-abcd1234")
+        self.assertEqual(len(batch.subrequests), 2)
+        self.assertEqual([group.repository for group in batch.target_groups()], [
+            "mojtaba-arvin/repo-one", "mojtaba-arvin/repo-two"
+        ])
+
+    def test_repeated_targets_are_grouped_for_sequential_execution(self):
+        body = batch_body([
+            item(request("gateway-20261227-0001", "mojtaba-arvin/repo-one"), "idempotency-key-0001"),
+            item(request("gateway-20261227-0002", "mojtaba-arvin/repo-one"), "idempotency-key-0002"),
+        ])
+        batch = parse_batch_body(body, public_repositories={"mojtaba-arvin/repo-one"}, require_public_targets=True)
+        groups = batch.target_groups()
+        self.assertEqual(len(groups), 1)
+        self.assertEqual(len(groups[0].subrequests), 2)
+        self.assertEqual(
+            [sub.request.request_id for sub in groups[0].subrequests],
+            ["gateway-20261227-0001", "gateway-20261227-0002"],
+        )
+
+    def test_target_grouping_is_case_insensitive(self):
+        body = batch_body([
+            item(request("gateway-20261227-0001", "Mojtaba-Arvin/Repo-One"), "idempotency-key-0001"),
+            item(request("gateway-20261227-0002", "mojtaba-arvin/repo-one"), "idempotency-key-0002"),
+        ])
+        batch = parse_batch_body(body, public_repositories={"mojtaba-arvin/repo-one"}, require_public_targets=True)
+        self.assertEqual(len(batch.target_groups()), 1)
+
+    def test_admission_requires_verified_public_repository_inventory(self):
+        body = batch_body([item(request("gateway-20261227-0001", "mojtaba-arvin/repo-one"), "idempotency-key-0001")])
+        with self.assertRaises(BatchRequestError):
+            parse_batch_body(body, require_public_targets=True)
+
+    def test_non_public_or_uninstalled_target_fails_closed(self):
+        body = batch_body([item(request("gateway-20261227-0001", "mojtaba-arvin/private-repo"), "idempotency-key-0001")])
+        with self.assertRaises(BatchRequestError):
+            parse_batch_body(body, public_repositories={"mojtaba-arvin/repo-one"}, require_public_targets=True)
+
+    def test_only_read_only_metadata_operation_is_allowed(self):
+        body = batch_body([
+            item(request("gateway-20261227-0001", "mojtaba-arvin/repo-one", operation="rest.repository.metadata.update"), "idempotency-key-0001")
+        ])
+        with self.assertRaises(BatchRequestError):
+            parse_batch_body(body)
+
+    def test_metadata_operation_rejects_parameters(self):
+        body = batch_body([
+            item(request("gateway-20261227-0001", "mojtaba-arvin/repo-one", params={"include_private": True}), "idempotency-key-0001")
+        ])
+        with self.assertRaises(BatchRequestError):
+            parse_batch_body(body)
+
+    def test_duplicate_request_ids_are_rejected(self):
+        body = batch_body([
+            item(request("gateway-20261227-0001", "mojtaba-arvin/repo-one"), "idempotency-key-0001"),
+            item(request("gateway-20261227-0001", "mojtaba-arvin/repo-two"), "idempotency-key-0002"),
+        ])
+        with self.assertRaises(BatchRequestError):
+            parse_batch_body(body)
+
+    def test_duplicate_idempotency_keys_are_rejected(self):
+        body = batch_body([
+            item(request("gateway-20261227-0001", "mojtaba-arvin/repo-one"), "idempotency-key-0001"),
+            item(request("gateway-20261227-0002", "mojtaba-arvin/repo-two"), "idempotency-key-0001"),
+        ])
+        with self.assertRaises(BatchRequestError):
+            parse_batch_body(body)
+
+    def test_digest_mismatch_is_rejected(self):
+        body = batch_body([item(request("gateway-20261227-0001", "mojtaba-arvin/repo-one"), "idempotency-key-0001")])
+        data = json.loads(body.split("\n", 1)[1])
+        data["subrequests"][0]["request"]["target"]["repository"] = "mojtaba-arvin/repo-two"
+        tampered = BATCH_MARKER + "\n" + json.dumps(data)
+        with self.assertRaises(BatchRequestError):
+            parse_batch_body(tampered)
+
+    def test_duplicate_json_keys_are_rejected(self):
+        body = BATCH_MARKER + '\n{"schema_version":1,"schema_version":1}'
+        with self.assertRaises(BatchRequestError):
+            parse_batch_body(body)
+
+    def test_exact_marker_line_is_required(self):
+        body = batch_body([item(request("gateway-20261227-0001", "mojtaba-arvin/repo-one"), "idempotency-key-0001")])
+        with self.assertRaises(BatchRequestError):
+            parse_batch_body(" " + body)
+
+    def test_body_size_is_bounded(self):
+        with self.assertRaises(BatchRequestError):
+            parse_batch_body(BATCH_MARKER + "\n" + ("x" * 60_001))
+
+    def test_empty_and_oversized_batches_are_rejected(self):
+        with self.assertRaises(BatchRequestError):
+            parse_batch_body(batch_body([]))
+        too_many = [
+            item(request(f"gateway-20261227-{index:04d}", f"mojtaba-arvin/repo-{index}"), f"idempotency-key-{index:04d}")
+            for index in range(1, 102)
+        ]
+        with self.assertRaises(BatchRequestError):
+            parse_batch_body(batch_body(too_many))
+
+    def test_batch_id_and_timestamp_are_validated(self):
+        entry = item(request("gateway-20261227-0001", "mojtaba-arvin/repo-one"), "idempotency-key-0001")
+        with self.assertRaises(BatchRequestError):
+            parse_batch_body(batch_body([entry], batch_id="not-a-batch-id"))
+        with self.assertRaises(BatchRequestError):
+            parse_batch_body(batch_body([entry], created_at="2026-12-27T06:00:00"))
+
+    def test_schema_documents_the_same_read_only_bounds(self):
+        schema_path = Path(__file__).resolve().parents[1] / "schemas" / "gateway-batch-v1.schema.json"
+        schema = json.loads(schema_path.read_text(encoding="utf-8"))
+        self.assertEqual(schema["properties"]["subrequests"]["maxItems"], 100)
+        self.assertEqual(
+            schema["properties"]["subrequests"]["items"]["properties"]["request"]["properties"]["operation"]["const"],
+            "rest.repository.metadata.get",
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()
