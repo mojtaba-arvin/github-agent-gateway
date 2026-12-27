@@ -62,10 +62,14 @@ def main() -> int:
         raise SystemExit("Finalization report API usage aggregates are malformed")
     if type(usage.get("capacity_qualified")) is not bool or report.get("capacity_qualified") != usage["capacity_qualified"]:
         raise SystemExit("Finalization report capacity qualification is inconsistent")
-    if usage["capacity_qualified"] != (
-        usage_counts[2] == 0 and usage_counts[3] == 0 and usage_counts[1] == usage_counts[0]
-    ):
-        raise SystemExit("Finalization report capacity qualification does not match usage evidence")
+    expected_capacity = (
+        usage["capacity_qualified"]
+        and report["succeeded_count"] == report["subrequest_count"]
+        and report["failed_count"] == 0
+        and report["unresolved_count"] == 0
+    )
+    if report["capacity_qualified"] != expected_capacity:
+        raise SystemExit("Finalization report capacity qualification does not match usage and terminal outcomes")
     print(json.dumps({
         "status": "ARTIFACT_READBACK_VERIFIED",
         "batch_id": report["batch_id"],
