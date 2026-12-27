@@ -229,6 +229,7 @@ def expire_subrequest_lease(
     *,
     request_id: str,
     expected_worker_id: str,
+    expected_dispatch_run_id: int,
     now: str,
 ) -> dict[str, Any]:
     """Expired leases become unresolved, never pending: expiry is not proof of no work."""
@@ -241,6 +242,8 @@ def expire_subrequest_lease(
     item = matches[0]
     if item.get("status") != "leased" or item.get("worker_id") != expected_worker_id:
         raise BatchLifecycleError("lease identity changed before expiry reconciliation")
+    if item.get("dispatch_run_id") != str(expected_dispatch_run_id):
+        raise BatchLifecycleError("lease belongs to a different workflow run")
     if not item.get("lease_until") or _utc(item["lease_until"]) > now_dt:
         raise BatchLifecycleError("subrequest lease has not expired")
     item.update(status="unresolved", lease_until="", worker_id="", retry_at="")
@@ -295,3 +298,49 @@ def parse_batch_state(body: str) -> dict[str, Any]:
         raise BatchLifecycleError("batch state marker contains invalid or duplicate-key JSON") from exc
     _validate_state(state)
     return state
+
+
+def resume_deferred_batch(
+    state: dict[str, Any],
+    *,
+    expected_manifest_digest: str,
+    previous_run_id: int,
+    previous_run_conclusion: str,
+    new_run_id: int,
+    now: str,
+) -> dict[str, Any]:
+    """Start a new exact run only for due deferred subrequests after prior-run reconciliation.
+
+    The caller must obtain the conclusion from the exact correlated workflow run. Failed,
+    cancelled, unresolved, or expired-lease outcomes are never implicitly replayed.
+    """
+    _validate_state(state)
+    if expected_manifest_digest != state["manifest_digest"]:
+        raise BatchLifecycleError("batch manifest digest changed before recovery")
+    if str(previous_run_id) != state.get("dispatch_run_id"):
+        raise BatchLifecycleError("previous run identity does not match batch state")
+    if previous_run_conclusion not in {"success", "failure", "cancelled", "timed_out"}:
+        raise BatchLifecycleError("previous workflow run is not conclusively terminal")
+    if type(new_run_id) is not int or new_run_id <= 0 or new_run_id == previous_run_id:
+        raise BatchLifecycleError("recovery requires a new positive workflow run ID")
+    now_dt = _utc(now)
+    updated = deepcopy(state)
+    if any(item.get("status") == "leased" for item in updated["subrequests"]):
+        raise BatchLifecycleError("active subrequest leases must be reconciled before recovery")
+    if any(item.get("status") == "unresolved" for item in updated["subrequests"]):
+        raise BatchLifecycleError("unresolved subrequests require exact manual reconciliation")
+    due = [
+        item for item in updated["subrequests"]
+        if item.get("status") == "deferred"
+        and item.get("retry_at")
+        and _utc(item["retry_at"]) <= now_dt
+    ]
+    if not due:
+        raise BatchLifecycleError("no safely deferred subrequests are due for recovery")
+    for item in due:
+        item.update(status="pending", retry_at="", lease_until="", worker_id="")
+    updated["dispatch_run_id"] = str(new_run_id)
+    updated["dispatch_run_attempt"] = int(updated.get("dispatch_run_attempt", 0)) + 1
+    updated["status"] = "pending"
+    updated["lease_until"] = ""
+    return updated
