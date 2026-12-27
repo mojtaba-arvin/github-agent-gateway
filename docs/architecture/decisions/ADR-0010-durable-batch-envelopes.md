@@ -38,7 +38,7 @@ A v1 manifest contains:
 
 Validation rules:
 
-- Enforce a strict serialized-size ceiling below GitHub's Issue body limit (proposed maximum 60 KiB).
+- Enforce a strict serialized-size ceiling below GitHub's Issue body limit (proposed maximum 60,000 bytes).
 - Reject duplicate request IDs, duplicate idempotency keys, malformed operations, unknown parameters, and digest mismatches.
 - V1 is restricted to public target repositories and registered read-only operations such as repository metadata reads. Private target names must not be placed in a public batch Issue.
 - Allow repeated targets in a batch, but group all subrequests for the same repository into one matrix worker and execute them sequentially within that worker. Across batches, retain one active mutation reservation per target. This makes repeated-target cohorts measurable without permitting overlap; the 100/minute performance target applies to the distinct-target read-only cohort, while repeated-target acceptance proves serialization and bounded backlog rather than requiring 100/minute.
