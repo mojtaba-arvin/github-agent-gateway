@@ -36,6 +36,10 @@ class GatewayPreviewWorkflowTests(unittest.TestCase):
             "      - name:", 1
         )[0]
         self.assertIn("GH_REPO: ${{ github.repository }}", preview_duplicate_step)
+        apply_duplicate_step = apply.split("      - name: Reject duplicate request IDs and completed replays", 1)[1].split(
+            "      - name:", 1
+        )[0]
+        self.assertIn("GH_REPO: ${{ github.repository }}", apply_duplicate_step)
         duplicate_step = apply.split("      - name: Reject duplicate request IDs and completed replays", 1)[1].split(
             "      - name:", 1
         )[0]
