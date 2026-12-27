@@ -178,10 +178,10 @@ def main() -> int:
     if not output:
         raise SystemExit("GITHUB_OUTPUT is unavailable")
     with open(output, "a", encoding="utf-8") as handle:
-        handle.write("matrix=" + json.dumps(shards, sort_keys=True, separators=(",", ":")) + "\\n")
-        handle.write("target_count=" + str(len(target_groups)) + "\\n")
-        handle.write("shard_count=" + str(len(shards)) + "\\n")
-        handle.write("leased_subrequest_count=" + str(sum(len(group["request_ids"]) for group in target_groups)) + "\\n")
+        handle.write("matrix=" + json.dumps(shards, sort_keys=True, separators=(",", ":")) + "\n")
+        handle.write("target_count=" + str(len(target_groups)) + "\n")
+        handle.write("shard_count=" + str(len(shards)) + "\n")
+        handle.write("leased_subrequest_count=" + str(sum(len(group["request_ids"]) for group in target_groups)) + "\n")
     print(json.dumps({
         "status": "BATCH_RUN_CORRELATED_AND_LEASED",
         "batch_id": args.batch_id,
