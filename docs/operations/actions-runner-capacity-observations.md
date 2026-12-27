@@ -115,3 +115,40 @@ The original finalization artifact reported 38,485 ms of aggregate per-request H
 The old report's `capacity_qualified: true` represented telemetry completeness plus successful outcomes, not the admission-to-terminal-readback rate. The semantics defect and the finalization-only artifact-verification condition are tracked in [#18058](https://github.com/mojtaba-arvin/github-agent-gateway/issues/18058). The corrected report schema separates aggregate API elapsed time, terminal-state read-back time, end-to-end elapsed time, observed logical requests/minute, and actual capacity qualification.
 
 Do not use the 38,485 ms API aggregate or the 100/100 terminal count alone as a 100/minute claim. Keep the 100/minute acceptance open until a fresh controlled read-only cohort meets the full admission-to-readback window with exact terminal reconciliation, no hidden backlog growth, and runner/API limits measured separately.
+
+
+## Batch Apply runner-wait observations — 2026-12-27
+
+These two runs provide exact per-job runner acquisition evidence for the 100-subrequest capacity cohorts. Admission-to-worker-start includes durable queue/target-reservation time and must not be mislabeled as hosted-runner wait.
+
+### 100 distinct targets — batch #18110, run #52145873555, attempt 1
+
+| Job | Created → started wait | Execution | Runner ID | Conclusion |
+|---|---:|---:|---:|---|
+| Correlate exact run and lease target matrix | 8 s | 10 s | 1000458545 | success |
+| Read target shard 2 | 9 s | 20 s | 1000458556 | success |
+| Read target shard 3 | 15 s | 24 s | 1000458561 | success |
+| Read target shard 1 | 29 s | 22 s | 1000458565 | success |
+| Read target shard 4 | 41 s | 27 s | 1000458564 | success |
+| Reconcile artifacts and freeze batch outcome | 20 s | 12 s | 1000458603 | success |
+| Read back finalization artifact | 17 s | 7 s | 1000458621 | failure (verifier import-path defect; later read-back succeeded on attempt 2 without target replay) |
+
+The four shard jobs did not start together; their staggered starts stretched the target execution window. The admission-to-first-worker-start delay was 910 seconds, primarily associated with overlapping target reservations, not the runner wait of the first job.
+
+### Repeated targets — batch #18156, run #52152670705, attempt 1
+
+| Job | Created → started wait | Execution | Runner ID | Conclusion |
+|---|---:|---:|---:|---|
+| Correlate exact run and lease target matrix | 8 s | 9 s | 1000459699 | success |
+| Read target shard 2 | 7 s | 25 s | 1000459705 | success |
+| Read target shard 4 | 6 s | 16 s | 1000459706 | success |
+| Read target shard 3 | 6 s | 18 s | 1000459707 | success |
+| Read target shard 1 | 8 s | 27 s | 1000459708 | success |
+| Reconcile artifacts and freeze batch outcome | 7 s | 12 s | 1000459716 | success |
+| Read back finalization artifact | 8 s | 6 s | 1000459721 | success |
+
+All four target shards started within 2 seconds, and all jobs had 6–8 seconds of runner wait. The finalization artifact records terminal state read-back at 18:31:01.672Z; the later artifact read-back job independently verified the persisted report.
+
+### Interpretation
+
+The same four-worker matrix can start promptly and reach a 100/minute worker-start-to-terminal-readback rate when runners are available (the repeated-target sample). Under the distinct-target sample, shard starts were staggered by up to 41 seconds and the worker path took 106.709 seconds. The 509–910 second admission-to-worker-start delays are a separate queue/target-reservation dimension. Do not combine these values into a single runner-wait percentile, and do not increase the shard cap until a clean non-overlapping distinct-target cohort establishes the runner and queue behavior.
