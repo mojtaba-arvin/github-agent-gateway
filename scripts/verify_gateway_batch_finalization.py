@@ -1,0 +1,56 @@
+#!/usr/bin/env python3
+"""Verify the exact finalization report bytes after artifact upload/read-back."""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--report-file", required=True)
+    args = parser.parse_args()
+    expected = os.environ.get("EXPECTED_REPORT_SHA", "")
+    if not re.fullmatch(r"[0-9a-f]{64}", expected):
+        raise SystemExit("Expected finalization report digest is unavailable")
+    path = Path(args.report_file)
+    raw = path.read_bytes()
+    actual = hashlib.sha256(raw).hexdigest()
+    if actual != expected:
+        raise SystemExit("Finalization report artifact read-back digest mismatch")
+    report = json.loads(raw.decode("utf-8"))
+    required = {
+        "status", "batch_id", "manifest_digest", "run_id", "run_attempt",
+        "subrequest_count", "succeeded_count", "failed_count", "unresolved_count",
+        "final_result_digest",
+    }
+    if not isinstance(report, dict) or not required.issubset(report):
+        raise SystemExit("Finalization report artifact is incomplete")
+    if report["status"] not in {"COMPLETED", "MANUAL_REVIEW"}:
+        raise SystemExit("Finalization report status is invalid")
+    if not re.fullmatch(r"gateway-batch-[0-9]{8}-[a-z0-9]{8,24}", str(report["batch_id"])):
+        raise SystemExit("Finalization report batch identity is invalid")
+    if not re.fullmatch(r"sha256:[0-9a-f]{64}", str(report["manifest_digest"])):
+        raise SystemExit("Finalization report manifest digest is invalid")
+    if not re.fullmatch(r"sha256:[0-9a-f]{64}", str(report["final_result_digest"])):
+        raise SystemExit("Finalization report final digest is invalid")
+    counts = [report[name] for name in ("subrequest_count", "succeeded_count", "failed_count", "unresolved_count")]
+    if any(type(value) is not int or value < 0 for value in counts):
+        raise SystemExit("Finalization report counts are invalid")
+    if sum(counts[1:]) != counts[0]:
+        raise SystemExit("Finalization report outcome counts do not reconcile")
+    print(json.dumps({
+        "status": "ARTIFACT_READBACK_VERIFIED",
+        "batch_id": report["batch_id"],
+        "report_sha256": actual,
+        "final_status": report["status"],
+    }, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

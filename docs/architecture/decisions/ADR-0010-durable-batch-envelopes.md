@@ -115,3 +115,19 @@ Until these conditions pass, the existing production defaults and admission/shad
 ### Public installation inventory efficiency
 
 Batch admission obtains the full repository inventory from the authenticated GitHub App installation endpoint, validates pagination against `total_count`, rejects duplicate or conflicting repository identities, and derives the public-only target set from the repository object's `private` and `visibility` fields. A truncated, changing, or inaccessible inventory fails closed. Because this complete inventory is already the authoritative installation and visibility proof, admission does not issue one additional `GET /repos/{owner}/{repo}` per target; that would add up to 100 redundant REST reads to a 100-target batch.
+
+
+### Durable admission and dispatch intent
+
+The admission decision is idempotent: it validates an open Issue and its actor, verifies the complete public App inventory, reuses exactly one matching trusted state marker, and rejects malformed, mismatched, or duplicate markers. Repository-wide batch-ID uniqueness is checked through a bounded exact GraphQL search; incomplete search results fail closed.
+
+Before a batch worker workflow is dispatched, the queue writer persists a unique `dispatch_key` and `dispatch_outcome=authorized` in the state marker. The workflow run must then be read back and correlated to that exact key, manifest digest, run ID, and run attempt before any target lease can be created. A dispatch with an uncertain outcome becomes `manual_review`; the queue must not issue a second dispatch merely because the first response was ambiguous.
+
+
+### Initial execution topology and capacity boundary
+
+The first worker topology dispatches one batch at a time from the serialized durable queue. Before matrix jobs start, one prepare job correlates the exact workflow run and atomically leases all pending distinct-target groups. Each target worker processes that repository's subrequests sequentially with a metadata-read-only installation token. Matrix parallelism is initially capped at 20; this is a conservative safety setting, not a 100/minute capacity claim.
+
+Each worker uploads only sanitized per-request evidence and a digest of its raw API result. The finalizer downloads the artifacts, verifies batch/request/target/worker/run identities and canonical digests, records every terminal result, and writes one append-only final state marker. A separate verification job downloads the finalization artifact again and checks its SHA-256 read-back. Missing artifacts, expired leases, uncertain dispatches, or identity mismatches become unresolved/manual-review outcomes and are never replayed automatically.
+
+The first release remains a read-only metadata workload. 100 logical requests/minute is not claimed until controlled live acceptance demonstrates sustained queue drain, exact terminal reconciliation, provider API budgets, runner wait, and no lost/duplicated requests. The single-active-batch rule is intentionally conservative and may need a later measured reservation model before parallel batches are enabled.

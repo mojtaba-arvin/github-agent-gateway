@@ -88,6 +88,10 @@ def create_batch_state(
         "gateway_sha": gateway_sha,
         "admitted_at": admitted_at,
         "status": "pending",
+        "dispatch_key": "",
+        "dispatch_authorized_at": "",
+        "dispatch_attempt": 0,
+        "dispatch_outcome": "not_started",
         "dispatch_run_id": "",
         "dispatch_run_attempt": 0,
         "lease_until": "",
@@ -110,10 +114,14 @@ def _validate_state(state: dict[str, Any]) -> None:
         raise BatchLifecycleError("batch state Issue number is invalid")
     if not isinstance(state.get("gateway_sha"), str) or not re.fullmatch(r"[0-9a-f]{40}", state["gateway_sha"]):
         raise BatchLifecycleError("batch state Gateway SHA is invalid")
-    if state.get("status") not in {"pending", "running", "completed", "manual_review"}:
+    if state.get("status") not in {"pending", "dispatching", "running", "completed", "manual_review"}:
         raise BatchLifecycleError("batch state status is invalid")
     if not isinstance(state.get("dispatch_run_id"), str) or type(state.get("dispatch_run_attempt")) is not int:
         raise BatchLifecycleError("batch dispatch identity is invalid")
+    if not isinstance(state.get("dispatch_key"), str) or type(state.get("dispatch_attempt")) is not int:
+        raise BatchLifecycleError("batch dispatch authorization identity is invalid")
+    if state.get("dispatch_outcome") not in {"not_started", "authorized", "dispatched", "ambiguous"}:
+        raise BatchLifecycleError("batch dispatch outcome is invalid")
     items = state.get("subrequests")
     if not isinstance(items, list) or not 1 <= len(items) <= 100:
         raise BatchLifecycleError("batch state must contain between 1 and 100 subrequests")
@@ -145,10 +153,86 @@ def _validate_state(state: dict[str, Any]) -> None:
             _utc(item["lease_until"])
         elif item.get("worker_id") or item.get("lease_until"):
             raise BatchLifecycleError("non-leased subrequest retains an active lease")
+        if item["status"] in TERMINAL_STATUSES:
+            if not isinstance(item.get("result_digest"), str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", item["result_digest"]):
+                raise BatchLifecycleError("terminal subrequest lacks a canonical result digest")
         if item["status"] == "deferred":
             if item.get("retry_safe") is not True or not item.get("retry_at"):
                 raise BatchLifecycleError("deferred subrequest lacks safe retry evidence")
             _utc(item["retry_at"])
+
+
+
+def authorize_batch_dispatch(
+    state: dict[str, Any],
+    *,
+    batch_digest: str,
+    dispatch_key: str,
+    now: str,
+) -> dict[str, Any]:
+    """Persist the exact dispatch intent before calling workflow_dispatch."""
+    _validate_state(state)
+    if batch_digest != state["manifest_digest"]:
+        raise BatchLifecycleError("batch manifest digest changed before dispatch authorization")
+    if state.get("status") != "pending" or state.get("dispatch_outcome") != "not_started":
+        raise BatchLifecycleError("batch is not in a dispatchable state")
+    if not isinstance(dispatch_key, str) or not dispatch_key.startswith(state["batch_id"] + ":") or len(dispatch_key) > 128:
+        raise BatchLifecycleError("batch dispatch key is invalid")
+    _utc(now)
+    updated = deepcopy(state)
+    updated.update(
+        status="dispatching",
+        dispatch_key=dispatch_key,
+        dispatch_authorized_at=now,
+        dispatch_attempt=int(state.get("dispatch_attempt", 0)) + 1,
+        dispatch_outcome="authorized",
+    )
+    return updated
+
+
+def correlate_batch_dispatch(
+    state: dict[str, Any],
+    *,
+    batch_digest: str,
+    dispatch_key: str,
+    run_id: int,
+    run_attempt: int,
+) -> dict[str, Any]:
+    """Correlate one exact workflow run to the previously persisted dispatch intent."""
+    _validate_state(state)
+    if batch_digest != state["manifest_digest"] or dispatch_key != state.get("dispatch_key"):
+        raise BatchLifecycleError("workflow run does not match the authorized batch dispatch")
+    if state.get("dispatch_outcome") not in {"authorized", "ambiguous"}:
+        if state.get("dispatch_run_id") == str(run_id) and state.get("dispatch_run_attempt") == run_attempt:
+            return deepcopy(state)
+        raise BatchLifecycleError("batch dispatch is already correlated to another run")
+    if type(run_id) is not int or run_id <= 0 or type(run_attempt) is not int or run_attempt <= 0:
+        raise BatchLifecycleError("workflow run identity is invalid")
+    updated = deepcopy(state)
+    updated.update(
+        status="running",
+        dispatch_run_id=str(run_id),
+        dispatch_run_attempt=run_attempt,
+        dispatch_outcome="dispatched",
+    )
+    return updated
+
+
+def mark_batch_dispatch_ambiguous(
+    state: dict[str, Any],
+    *,
+    batch_digest: str,
+    dispatch_key: str,
+) -> dict[str, Any]:
+    """Quarantine an uncertain dispatch; never authorize a blind second dispatch."""
+    _validate_state(state)
+    if batch_digest != state["manifest_digest"] or dispatch_key != state.get("dispatch_key"):
+        raise BatchLifecycleError("ambiguous dispatch evidence does not match batch identity")
+    if state.get("dispatch_outcome") not in {"authorized", "ambiguous"}:
+        raise BatchLifecycleError("only an authorized dispatch can become ambiguous")
+    updated = deepcopy(state)
+    updated.update(status="manual_review", dispatch_outcome="ambiguous")
+    return updated
 
 
 def lease_target_group(
@@ -175,6 +259,8 @@ def lease_target_group(
     now_dt, lease_dt = _utc(now), _utc(lease_until)
     if lease_dt <= now_dt:
         raise BatchLifecycleError("lease_until must be in the future")
+    if state.get("dispatch_outcome") != "dispatched" or state.get("status") != "running":
+        raise BatchLifecycleError("batch workflow run has not been exactly correlated")
     if state.get("dispatch_run_id") not in {"", str(dispatch_run_id)}:
         raise BatchLifecycleError("batch is already correlated to a different workflow run")
     if state.get("dispatch_run_attempt") not in {0, dispatch_run_attempt}:
@@ -202,6 +288,55 @@ def lease_target_group(
     updated["dispatch_run_id"] = str(dispatch_run_id)
     updated["dispatch_run_attempt"] = dispatch_run_attempt
     updated["status"] = "running"
+    return updated
+
+
+def lease_all_target_groups(
+    state: dict[str, Any],
+    *,
+    batch_digest: str,
+    dispatch_run_id: int,
+    dispatch_run_attempt: int,
+    worker_prefix: str,
+    lease_until: str,
+    now: str,
+) -> dict[str, Any]:
+    """Atomically lease every distinct target group before starting the matrix."""
+    _validate_state(state)
+    if state.get("status") != "running" or state.get("dispatch_outcome") != "dispatched":
+        raise BatchLifecycleError("batch workflow run has not been exactly correlated")
+    if batch_digest != state["manifest_digest"]:
+        raise BatchLifecycleError("batch manifest digest changed before target leasing")
+    if str(dispatch_run_id) != state.get("dispatch_run_id") or dispatch_run_attempt != state.get("dispatch_run_attempt"):
+        raise BatchLifecycleError("target leases do not match the exact workflow run attempt")
+    if not isinstance(worker_prefix, str) or not worker_prefix or len(worker_prefix) > 24:
+        raise BatchLifecycleError("target worker prefix is invalid")
+    now_dt, lease_dt = _utc(now), _utc(lease_until)
+    if lease_dt <= now_dt:
+        raise BatchLifecycleError("lease_until must be in the future")
+    if any(item.get("status") == "leased" for item in state["subrequests"]):
+        raise BatchLifecycleError("batch already has active target leases")
+    pending = [item for item in state["subrequests"] if item.get("status") == "pending"]
+    if not pending:
+        raise BatchLifecycleError("batch has no pending subrequests to lease")
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for item in pending:
+        groups.setdefault(item["repository"].casefold(), []).append(item)
+    updated = deepcopy(state)
+    for repository, items in groups.items():
+        worker_id = f"{worker_prefix}:{repository}"
+        if len(worker_id) > 128:
+            raise BatchLifecycleError("derived target worker identity exceeds the size limit")
+        for item in items:
+            item.update(
+                status="leased",
+                attempt=int(item.get("attempt", 0)) + 1,
+                worker_id=worker_id,
+                lease_until=lease_until,
+                dispatch_run_id=str(dispatch_run_id),
+                dispatch_run_attempt=dispatch_run_attempt,
+            )
+    updated["lease_until"] = lease_until
     return updated
 
 
@@ -267,8 +402,105 @@ def record_subrequest_result(
         lease_until="",
         worker_id="",
     )
-    if all(entry.get("status") in TERMINAL_STATUSES for entry in updated["subrequests"]):
-        updated["status"] = "manual_review" if any(entry.get("status") == "unresolved" for entry in updated["subrequests"]) else "completed"
+    if any(entry.get("status") == "unresolved" for entry in updated["subrequests"]):
+        updated["status"] = "manual_review"
+    elif all(entry.get("status") in TERMINAL_STATUSES for entry in updated["subrequests"]):
+        updated["status"] = "completed"
+    return updated
+
+
+def mark_unleased_subrequest_unresolved(
+    state: dict[str, Any],
+    *,
+    batch_digest: str,
+    dispatch_run_id: int,
+    dispatch_run_attempt: int,
+    request_id: str,
+    reason_code: str,
+    completed_at: str,
+) -> dict[str, Any]:
+    """Quarantine a pending request when its exact Apply run failed before leasing it."""
+    _validate_state(state)
+    if batch_digest != state["manifest_digest"]:
+        raise BatchLifecycleError("unleased unresolved evidence does not match batch manifest")
+    if (
+        state.get("status") not in {"running", "manual_review"}
+        or state.get("dispatch_outcome") != "dispatched"
+        or state.get("dispatch_run_id") != str(dispatch_run_id)
+        or state.get("dispatch_run_attempt") != dispatch_run_attempt
+    ):
+        raise BatchLifecycleError("unleased unresolved evidence belongs to a different workflow run")
+    if not isinstance(reason_code, str) or not reason_code or len(reason_code) > 64:
+        raise BatchLifecycleError("unleased unresolved reason code is invalid")
+    _utc(completed_at)
+    updated = deepcopy(state)
+    matches = [item for item in updated["subrequests"] if item.get("request_id") == request_id]
+    if len(matches) != 1:
+        raise BatchLifecycleError("unleased unresolved request identity is not present exactly once")
+    item = matches[0]
+    if item.get("status") != "pending":
+        raise BatchLifecycleError("only a pending subrequest can be marked unleased unresolved")
+    evidence = {
+        "request_id": request_id,
+        "request_digest": item["request_digest"],
+        "status": "unresolved",
+        "error_code": reason_code,
+    }
+    item.update(
+        status="unresolved",
+        retry_safe=False,
+        retry_at="",
+        lease_until="",
+        worker_id="",
+        result_digest="sha256:" + hashlib.sha256(_canonical(evidence)).hexdigest(),
+        completed_at=completed_at,
+        error_code=reason_code,
+    )
+    updated["status"] = "manual_review"
+    return updated
+
+
+def mark_subrequest_unresolved(
+    state: dict[str, Any],
+    *,
+    batch_digest: str,
+    dispatch_run_id: int,
+    dispatch_run_attempt: int,
+    request_id: str,
+    expected_worker_id: str,
+    reason_code: str,
+) -> dict[str, Any]:
+    """Quarantine a leased request when a terminal workflow has no verifiable artifact."""
+    _validate_state(state)
+    if batch_digest != state["manifest_digest"]:
+        raise BatchLifecycleError("unresolved evidence does not match batch manifest")
+    if str(dispatch_run_id) != state.get("dispatch_run_id") or dispatch_run_attempt != state.get("dispatch_run_attempt"):
+        raise BatchLifecycleError("unresolved evidence belongs to a different workflow run attempt")
+    if not isinstance(reason_code, str) or not reason_code or len(reason_code) > 64:
+        raise BatchLifecycleError("unresolved reason code is invalid")
+    updated = deepcopy(state)
+    matches = [item for item in updated["subrequests"] if item.get("request_id") == request_id]
+    if len(matches) != 1:
+        raise BatchLifecycleError("unresolved request identity is not present exactly once")
+    item = matches[0]
+    if item.get("status") in TERMINAL_STATUSES:
+        if item.get("status") == "unresolved":
+            return updated
+        raise BatchLifecycleError("cannot replace an existing terminal subrequest result")
+    if item.get("status") != "leased" or item.get("worker_id") != expected_worker_id:
+        raise BatchLifecycleError("unresolved evidence does not match the active target lease")
+    if item.get("dispatch_run_id") != str(dispatch_run_id) or item.get("dispatch_run_attempt") != dispatch_run_attempt:
+        raise BatchLifecycleError("unresolved evidence does not match the target lease run")
+    item.update(
+        status="unresolved",
+        retry_safe=False,
+        retry_at="",
+        lease_until="",
+        worker_id="",
+        result_digest="",
+        error_code=reason_code,
+    )
+    updated["status"] = "manual_review"
     return updated
 
 
@@ -314,6 +546,8 @@ def batch_finalization_digest(state: dict[str, Any]) -> str:
             "request_digest": item["request_digest"],
             "status": item["status"],
             "result_digest": item.get("result_digest", ""),
+            "error_code": item.get("error_code", ""),
+            "retry_safe": item.get("retry_safe", False),
         }
         for item in sorted(state["subrequests"], key=lambda entry: entry["request_id"])
     ]
@@ -321,6 +555,7 @@ def batch_finalization_digest(state: dict[str, Any]) -> str:
         "batch_id": state["batch_id"],
         "manifest_digest": state["manifest_digest"],
         "dispatch_run_id": state.get("dispatch_run_id", ""),
+        "dispatch_run_attempt": state.get("dispatch_run_attempt", 0),
         "outcomes": outcomes,
     })).hexdigest()
 
@@ -357,7 +592,6 @@ def resume_deferred_batch(
     expected_manifest_digest: str,
     previous_run_id: int,
     previous_run_conclusion: str,
-    new_run_id: int,
     now: str,
 ) -> dict[str, Any]:
     """Start a new exact run only for due deferred subrequests after prior-run reconciliation.
@@ -368,12 +602,10 @@ def resume_deferred_batch(
     _validate_state(state)
     if expected_manifest_digest != state["manifest_digest"]:
         raise BatchLifecycleError("batch manifest digest changed before recovery")
-    if str(previous_run_id) != state.get("dispatch_run_id"):
+    if str(previous_run_id) != state.get("dispatch_run_id") or state.get("dispatch_outcome") != "dispatched":
         raise BatchLifecycleError("previous run identity does not match batch state")
     if previous_run_conclusion not in {"success", "failure", "cancelled", "timed_out"}:
         raise BatchLifecycleError("previous workflow run is not conclusively terminal")
-    if type(new_run_id) is not int or new_run_id <= 0 or new_run_id == previous_run_id:
-        raise BatchLifecycleError("recovery requires a new positive workflow run ID")
     now_dt = _utc(now)
     updated = deepcopy(state)
     if any(item.get("status") == "leased" for item in updated["subrequests"]):
@@ -392,8 +624,11 @@ def resume_deferred_batch(
     for item in due:
         item.update(status="pending", retry_safe=False, retry_at="", lease_until="", worker_id="", result_digest="")
         item.pop("completed_at", None)
-    updated["dispatch_run_id"] = str(new_run_id)
-    updated["dispatch_run_attempt"] = int(updated.get("dispatch_run_attempt", 0)) + 1
+    updated["dispatch_key"] = ""
+    updated["dispatch_authorized_at"] = ""
+    updated["dispatch_outcome"] = "not_started"
+    updated["dispatch_run_id"] = ""
+    updated["dispatch_run_attempt"] = 0
     updated["status"] = "pending"
     updated["lease_until"] = ""
     return updated

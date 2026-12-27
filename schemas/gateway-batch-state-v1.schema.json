@@ -12,6 +12,10 @@
     "gateway_sha",
     "admitted_at",
     "status",
+    "dispatch_key",
+    "dispatch_authorized_at",
+    "dispatch_attempt",
+    "dispatch_outcome",
     "dispatch_run_id",
     "dispatch_run_attempt",
     "lease_until",
@@ -26,7 +30,11 @@
     "issue_number": { "type": "integer", "minimum": 1 },
     "gateway_sha": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
     "admitted_at": { "type": "string", "format": "date-time" },
-    "status": { "enum": ["pending", "running", "completed", "manual_review"] },
+    "status": { "enum": ["pending", "dispatching", "running", "completed", "manual_review"] },
+    "dispatch_key": { "type": "string", "maxLength": 128 },
+    "dispatch_authorized_at": { "type": "string", "maxLength": 32 },
+    "dispatch_attempt": { "type": "integer", "minimum": 0 },
+    "dispatch_outcome": { "enum": ["not_started", "authorized", "dispatched", "ambiguous"] },
     "dispatch_run_id": { "type": "string", "maxLength": 20 },
     "dispatch_run_attempt": { "type": "integer", "minimum": 0 },
     "lease_until": { "type": "string", "maxLength": 32 },
@@ -65,7 +73,9 @@
           "worker_id": { "type": "string", "maxLength": 128 },
           "result_digest": { "type": "string", "pattern": "^$|^sha256:[0-9a-f]{64}$" },
           "completed_at": { "type": "string", "maxLength": 32 },
-          "dispatch_run_id": { "type": "string", "maxLength": 20 }
+          "dispatch_run_id": { "type": "string", "maxLength": 20 },
+          "dispatch_run_attempt": { "type": "integer", "minimum": 1 },
+          "error_code": { "type": "string", "maxLength": 64 }
         }
       }
     },
