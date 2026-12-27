@@ -195,7 +195,7 @@ def main() -> int:
             "unresolved_count": sum(1 for item in state["subrequests"] if item["status"] == "unresolved"),
             "final_result_digest": state["final_result_digest"],
             "api_usage": usage_summary,
-            "capacity_qualified": usage_summary["capacity_qualified"],
+            "capacity_qualified": usage_summary["capacity_qualified"] and state["status"] == "completed" and sum(1 for item in state["subrequests"] if item["status"] == "succeeded") == len(state["subrequests"]),
         }
     elif (
         state.get("status") == "running"
@@ -360,7 +360,7 @@ def main() -> int:
             "unresolved_count": sum(1 for item in state["subrequests"] if item["status"] == "unresolved"),
             "final_result_digest": state["final_result_digest"],
             "api_usage": usage_summary,
-            "capacity_qualified": usage_summary["capacity_qualified"],
+            "capacity_qualified": usage_summary["capacity_qualified"] and state["status"] == "completed" and sum(1 for item in state["subrequests"] if item["status"] == "succeeded") == len(state["subrequests"]),
         }
     else:
         raise SystemExit("Gateway batch finalizer run does not match the durable dispatch state")
