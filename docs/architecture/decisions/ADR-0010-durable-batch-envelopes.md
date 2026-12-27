@@ -102,3 +102,11 @@ Validation rules:
 6. Separate write-heavy acceptance bounded by GitHub's content-generation limits.
 
 Until these conditions pass, the existing production defaults and admission/shadow settings remain unchanged.
+
+
+## Implementation progress (2026-12-27)
+
+- PR #17704 merged the v1 envelope parser/schema, canonical manifest digest, strict read-only operation allowlist, bounded manifest size/count, public-target admission hook, and same-target grouping. It does not enable queue admission.
+- PR #17705 merged the validation-only CLI boundary: trusted numeric actor policy, expected manifest digest, and verified public-target inventory. It does not dispatch workers or change production behavior.
+- PR #17706 adds the pure batch lifecycle state machine and state-marker serialization. It binds every worker result to the batch digest, exact workflow run, request ID, and worker lease; stores result digests rather than raw target responses; and converts expired leases to `unresolved`, never back to `pending`. Deferred work can be resumed only after the prior exact workflow run is terminal and the retry time has arrived.
+- The batch intake workflow, installation inventory acquisition, serialized queue integration, matrix workers, artifact upload/read-back, finalizer, and live capacity qualification are not yet implemented. The `gateway-batch` label is not created and the issue template remains draft-only. No batch request is admitted in production.
