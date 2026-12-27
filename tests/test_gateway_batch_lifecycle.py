@@ -261,6 +261,48 @@ class BatchLifecycleTests(unittest.TestCase):
             "succeeded",
         )
 
+    def test_unresolved_outcome_finalizes_to_manual_review_not_success(self):
+        state = initial_state()
+        state = lease_target_group(
+            state, batch_digest=state["manifest_digest"], dispatch_run_id=9001,
+            worker_id="alpha", repository="owner/alpha",
+            lease_until="2026-12-27T06:20:00Z", now="2026-12-27T06:02:00Z",
+        )
+        request_id = state["subrequests"][0]["request_id"]
+        state = expire_subrequest_lease(
+            state, request_id=request_id, expected_worker_id="alpha",
+            expected_dispatch_run_id=9001, expected_dispatch_run_attempt=1,
+            now="2026-12-27T06:20:01Z",
+        )
+        # Resolve the other active alpha lease and beta work independently.
+        for item in list(state["subrequests"]):
+            if item["status"] != "leased":
+                continue
+            evidence = {"request_id": item["request_id"], "status": "succeeded"}
+            state = record_subrequest_result(
+                state, batch_digest=state["manifest_digest"], dispatch_run_id=9001,
+                request_id=item["request_id"], worker_id=item["worker_id"],
+                status="succeeded", result=evidence, result_digest=evidence_digest(evidence),
+                completed_at="2026-12-27T06:21:00Z",
+            )
+        state = lease_target_group(
+            state, batch_digest=state["manifest_digest"], dispatch_run_id=9001,
+            worker_id="beta", repository="owner/beta",
+            lease_until="2026-12-27T06:40:00Z", now="2026-12-27T06:21:00Z",
+        )
+        beta = next(item for item in state["subrequests"] if item["repository"] == "owner/beta")
+        evidence = {"request_id": beta["request_id"], "status": "succeeded"}
+        state = record_subrequest_result(
+            state, batch_digest=state["manifest_digest"], dispatch_run_id=9001,
+            request_id=beta["request_id"], worker_id="beta", status="succeeded",
+            result=evidence, result_digest=evidence_digest(evidence),
+            completed_at="2026-12-27T06:22:00Z",
+        )
+        self.assertEqual(state["status"], "manual_review")
+        finalized = finalize_batch_state(state, finalized_at="2026-12-27T06:23:00Z")
+        self.assertEqual(finalized["status"], "manual_review")
+        self.assertTrue(finalized["final_result_digest"].startswith("sha256:"))
+
     def test_finalization_requires_every_subrequest_terminal(self):
         state = initial_state()
         with self.assertRaisesRegex(BatchLifecycleError, "remain pending or leased"):
