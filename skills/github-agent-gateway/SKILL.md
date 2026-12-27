@@ -524,7 +524,7 @@ gateway-request:v1
 
 The Gateway performs a fixed sequence:
 
-1. Read the exact target repository and require repository-level `allow_auto_merge=true`. The requested method must already be enabled by the repository's merge settings. GH-029 never changes repository settings.
+1. Read the exact target repository, bind its node ID from that target-scoped REST response, then use a fixed GraphQL query to verify `autoMergeAllowed=true` and the selected repository merge-method field (`mergeCommitAllowed`, `squashMergeAllowed`, or `rebaseMergeAllowed`) is already true. GH-029 never changes repository settings.
 2. Read the exact PR from the target repository. Require matching PR number, target repository for both head and base, open/unmerged state, non-draft state, exact current head SHA, and `mergeable=true` with `mergeable_state=clean`. Unknown, dirty, blocked, behind, unstable, stale, and fork-head cases fail closed.
 3. Read the PR's GraphQL state using the node ID from that exact REST response. If Auto-merge is already enabled with the same method, return verified idempotent success. If a different method is already selected, reject without changing it.
 4. Invoke only the fixed `enablePullRequestAutoMerge` mutation with the exact PR node ID, requested merge method, `expectedHeadOid`, and the Gateway request ID as `clientMutationId`.
