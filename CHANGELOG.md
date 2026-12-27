@@ -6,6 +6,9 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ## [Unreleased]
 
+### Fixed
+- Align GH-029 with GitHub's Auto-merge eligibility: accept conflict-free PRs waiting on required reviews or checks, and reject already-clean PRs that can merge immediately.
+
 ## [0.8.1] - 2026-12-27
 
 ### Fixed
