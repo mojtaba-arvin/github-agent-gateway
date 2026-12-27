@@ -1,6 +1,6 @@
 ---
 name: Gateway batch request
-about: Submit a bounded batch of public read-only metadata requests; generate the body with scripts/build_gateway_batch.py
+about: Draft only — batch admission is not enabled yet. Do not submit until the Gateway batch queue rollout is complete.
 title: "[Gateway Batch] "
 ---
 
