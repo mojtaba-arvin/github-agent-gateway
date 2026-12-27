@@ -183,11 +183,6 @@ def main() -> int:
             logical_request_count=len(state["subrequests"]),
             missing_usage_count=len(state["subrequests"]),
         )
-        usage_summary = aggregate_api_usage(
-            usage_by_request.values(),
-            logical_request_count=len(state["subrequests"]),
-            missing_usage_count=len(state["subrequests"]) - len(usage_by_request),
-        )
         report = {
             "status": state["status"].upper(),
             "batch_id": args.batch_id,
@@ -348,6 +343,11 @@ def main() -> int:
                 )
         state = finalize_batch_state(state, finalized_at=completed_at)
         append_state(token, repository, args.issue_number, state)
+        usage_summary = aggregate_api_usage(
+            usage_by_request.values(),
+            logical_request_count=len(state["subrequests"]),
+            missing_usage_count=len(state["subrequests"]) - len(usage_by_request),
+        )
         report = {
             "status": state["status"].upper(),
             "batch_id": args.batch_id,
