@@ -31,6 +31,11 @@ from gateway.batch_lifecycle import (
     render_batch_state,
 )
 from gateway.batch_request import parse_batch_body
+from gateway.batch_observability import (
+    aggregate_api_usage,
+    canonical_digest as usage_digest,
+    normalize_api_usage_snapshot,
+)
 
 
 API = "https://api.github.com"
@@ -173,6 +178,16 @@ def main() -> int:
                 )
         state = finalize_batch_state(state, finalized_at=completed_at)
         append_state(token, repository, args.issue_number, state)
+        usage_summary = aggregate_api_usage(
+            [],
+            logical_request_count=len(state["subrequests"]),
+            missing_usage_count=len(state["subrequests"]),
+        )
+        usage_summary = aggregate_api_usage(
+            usage_by_request.values(),
+            logical_request_count=len(state["subrequests"]),
+            missing_usage_count=len(state["subrequests"]) - len(usage_by_request),
+        )
         report = {
             "status": state["status"].upper(),
             "batch_id": args.batch_id,
@@ -184,6 +199,8 @@ def main() -> int:
             "failed_count": sum(1 for item in state["subrequests"] if item["status"] == "failed"),
             "unresolved_count": sum(1 for item in state["subrequests"] if item["status"] == "unresolved"),
             "final_result_digest": state["final_result_digest"],
+            "api_usage": usage_summary,
+            "capacity_qualified": usage_summary["capacity_qualified"],
         }
     elif (
         state.get("status") == "running"
@@ -193,6 +210,7 @@ def main() -> int:
     ):
         artifacts, invalid_artifact = load_worker_artifacts(Path(args.artifact_dir))
         by_request: dict[str, list[tuple[dict, dict]]] = {}
+        usage_by_request: dict[str, dict] = {}
         for artifact in artifacts:
             if (
                 artifact.get("schema_version") != 1
@@ -267,10 +285,15 @@ def main() -> int:
             artifact, result = matches[0]
             evidence = {
                 key: result.get(key)
-                for key in ("request_id", "request_digest", "operation", "status", "raw_result_digest", "error_code")
+                for key in (
+                    "request_id", "request_digest", "operation", "status",
+                    "raw_result_digest", "error_code", "api_usage_status", "api_usage_digest",
+                )
             }
             if (
                 evidence.get("status") not in {"succeeded", "failed", "unresolved"}
+                or evidence.get("api_usage_status") not in {"present", "missing", "invalid"}
+                or not isinstance(evidence.get("api_usage_digest"), str)
                 or result.get("result_digest") != digest(evidence)
                 or not isinstance(result.get("completed_at"), str)
             ):
@@ -284,6 +307,20 @@ def main() -> int:
                     reason_code="RESULT_DIGEST_INVALID",
                 )
                 continue
+            if evidence["api_usage_status"] == "present":
+                try:
+                    normalized_usage = normalize_api_usage_snapshot(
+                        result.get("api_usage"),
+                        expected_operation=item["operation"],
+                    )
+                    if usage_digest(normalized_usage) == evidence["api_usage_digest"]:
+                        usage_by_request[item["request_id"]] = normalized_usage
+                except (TypeError, ValueError):
+                    pass
+            elif result.get("api_usage") is not None or evidence["api_usage_digest"] != "":
+                # Invalid telemetry does not invalidate a verified read result, but it
+                # is excluded from capacity qualification and recorded as missing.
+                pass
             state = record_subrequest_result(
                 state,
                 batch_digest=args.manifest_digest,
@@ -322,6 +359,8 @@ def main() -> int:
             "failed_count": sum(1 for item in state["subrequests"] if item["status"] == "failed"),
             "unresolved_count": sum(1 for item in state["subrequests"] if item["status"] == "unresolved"),
             "final_result_digest": state["final_result_digest"],
+            "api_usage": usage_summary,
+            "capacity_qualified": usage_summary["capacity_qualified"],
         }
     else:
         raise SystemExit("Gateway batch finalizer run does not match the durable dispatch state")
