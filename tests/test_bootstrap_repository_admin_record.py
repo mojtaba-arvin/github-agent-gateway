@@ -10,7 +10,10 @@ from gateway.api_contract import (
     parse_request,
     required_permissions_for_request,
 )
-from gateway.bootstrap_repository_admin_record import _manifest_commit_payload, _record_branch_name, _record_prs_path
+from gateway.bootstrap_repository_admin_record import (
+    _manifest_commit_payload, _record_branch_name, _record_pr_body, _record_prs_path,
+    _validate_tracking_issue,
+)
 from gateway.task import TaskError
 
 
@@ -111,6 +114,49 @@ class RepositoryAdminRecordContractTests(unittest.TestCase):
         second = _record_branch_name("mojtaba-arvin/resilient-delivery", "a" * 40, "repository-admin-record-v1:" + "2" * 64)
         self.assertNotEqual(first, second)
         self.assertTrue(first.startswith("chore/issue-8245-repository-admin-evidence-"))
+
+    def test_record_branch_uses_canonical_target_issue_when_tracking_issue_is_supplied(self):
+        branch = _record_branch_name(
+            "mojtaba-arvin/wardrobecommerceforge", "a" * 40,
+            "repository-admin-record-v1:" + "1" * 64, 432,
+        )
+        self.assertEqual(branch, "chore/issue-432")
+
+    def test_record_branch_rejects_invalid_tracking_issue_number(self):
+        for value in (0, -1, "432", True):
+            with self.subTest(value=value):
+                with self.assertRaises(TaskError):
+                    _record_branch_name("mojtaba-arvin/wardrobecommerceforge", "a" * 40, "key", value)
+
+    def test_tracking_issue_must_be_open_chore_issue_not_a_pull_request(self):
+        class IssueClient:
+            def __init__(self, issue):
+                self.issue = issue
+                self.path = None
+
+            def get(self, path):
+                self.path = path
+                return self.issue
+
+        valid = IssueClient({"number": 432, "state": "open", "title": "chore(repository-admin): record verified audit evidence"})
+        _validate_tracking_issue(valid, "/repos/mojtaba-arvin/wardrobecommerceforge", 432)
+        self.assertEqual(valid.path, "/repos/mojtaba-arvin/wardrobecommerceforge/issues/432")
+
+        invalid_issues = (
+            {"number": 432, "state": "closed", "title": "chore(repository-admin): record verified audit evidence"},
+            {"number": 432, "state": "open", "title": "chore(repository-admin): record verified audit evidence", "pull_request": {}},
+            {"number": 432, "state": "open", "title": "feat: unrelated work"},
+        )
+        for issue in invalid_issues:
+            with self.subTest(issue=issue):
+                with self.assertRaises(TaskError):
+                    _validate_tracking_issue(IssueClient(issue), "/repos/mojtaba-arvin/wardrobecommerceforge", 432)
+
+    def test_record_pr_body_closes_the_target_tracking_issue(self):
+        body = _record_pr_body("Gateway-Repository-Admin-Record: example", 17944, 432)
+        self.assertIn("Closes #432", body)
+        self.assertNotIn("Related to #432", body)
+        self.assertIn("issues/17944", body)
 
     def test_manifest_commit_uses_verified_maintainer_identity(self):
         payload = _manifest_commit_payload("{\\n  \"repository\": \"example\"\\n}\\n", "a" * 40, "chore/issue-8245-repository-admin-evidence-1234567890abcdef")
