@@ -1,5 +1,5 @@
 name: Gateway Batch admission recovery
-run-name: Gateway Batch admission recovery ${{ inputs.gateway_request_id || github.run_id }}
+run-name: Gateway Batch admission recovery ${{ inputs.gateway_request_id || github.run_id }} / ${{ inputs.recovery_nonce || 'manual' }}
 
 on:
   workflow_dispatch:
@@ -18,6 +18,10 @@ on:
         type: string
       actor_login:
         description: Authenticated Gateway request actor login.
+        required: false
+        type: string
+      recovery_nonce:
+        description: Unique non-secret value to distinguish explicit recovery dispatch attempts.
         required: false
         type: string
 
