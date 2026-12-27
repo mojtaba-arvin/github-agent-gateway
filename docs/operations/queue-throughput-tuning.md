@@ -55,6 +55,10 @@ The report explicitly marks this inventory as not sampled on the active-queue ho
 A durable ingress rate of 100 requests/minute is not equivalent to 100 content-generating GitHub API operations/minute. Each logical request can require multiple provider calls and may have different resource buckets. Capacity claims must state which rate is measured and include the downstream operation mix.
 
 
+## Batch worker concurrency
+
+The Batch Apply matrix is initially capped at two concurrent target workers, matching the first controlled read-only profile in #17702 (10 logical subrequests / 2 dispatch workers). This is a conservative execution ceiling, not a capacity claim. Keep same-target requests sequential inside one worker. Raise the matrix to four only after the 10/2 live cohort shows no runner saturation, secondary-limit pressure, lost/duplicate results, or backlog growth; never infer capacity from the GitHub-hosted plan's theoretical maximum.
+
 ## Provider content-generation boundary
 
 GitHub's published secondary-rate-limit guidance generally caps content-generating requests at 80/minute and 500/hour, including actions through the web UI, REST API, and GraphQL API. One Issue per logical request therefore cannot sustain 100 distinct Issues/minute (6,000 Issue creations/hour), even before Gateway marker writes, workflow dispatches, or target-side content creation. Increasing `queue_max_batch` or `dispatch_max_workers` does not remove this provider boundary.
