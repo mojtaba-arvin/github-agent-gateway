@@ -43,6 +43,10 @@ MAX_RECOVERY_DISPATCHING_RECORDS=20
 # Closed legacy inbox history can exceed the normal 1,000-record active scan cap.
 MAX_TERMINAL_RECOVERY_PAGES=15
 MAX_TERMINAL_RECOVERY_ISSUES=1500
+# Inventory scans report bounded partial results instead of failing on large indexes.
+MAX_INVENTORY_PAGES=10
+MAX_INVENTORY_ISSUES=MAX_ISSUES
+MAX_INVENTORY_TOTAL_ISSUES=MAX_INVENTORY_ISSUES*4
 MANUAL_REVIEW_LABEL="gateway-reconciliation-required"
 FINALIZED_UNCONFIRMED_LABEL="gateway-result-unconfirmed"
 LEGACY_MANUAL_REVIEW_LABEL="gateway-manual-review"
@@ -516,6 +520,42 @@ def bounded_pages(token:str,path:str,repository:str,repository_id:str,*,max_page
         if len(result)>=max_records:
             return result,False
     return result,not bool(next_path)
+
+def inventory_issue_indexes(token:str,owner:str,name:str,repository:str,repository_id:str)->tuple[list[dict[str,Any]],dict[str,list[dict[str,Any]]],dict[str,Any]]:
+    """Read bounded queue/review indexes and preserve exact completeness evidence."""
+    def read_index(path:str)->tuple[list[dict[str,Any]],dict[str,Any]]:
+        before=METRICS["issues_pages"]
+        items,complete=bounded_pages(token,path,repository,repository_id,
+            max_pages=MAX_INVENTORY_PAGES,max_records=MAX_INVENTORY_ISSUES)
+        return items,{"pages":METRICS["issues_pages"]-before,"records":len(items),"complete":complete}
+    queue_issues,queue_meta=read_index(
+        f"/repos/{owner}/{name}/issues?state=all&labels=gateway-request&per_page=100"
+    )
+    review_indexes={}
+    review_meta={}
+    for label in (MANUAL_REVIEW_LABEL,LEGACY_MANUAL_REVIEW_LABEL,LEGACY_AWAITING_MERGE_LABEL):
+        items,meta=read_index(
+            f"/repos/{owner}/{name}/issues?state=all&labels={label}&per_page=100"
+        )
+        review_indexes[label]=items
+        review_meta[label]=meta
+    unique_review_numbers={
+        item["number"] for items in review_indexes.values() for item in items
+        if type(item.get("number")) is int
+    }
+    truncated=[]
+    if not queue_meta["complete"]: truncated.append("queue")
+    truncated.extend(f"review:{label}" for label,meta in review_meta.items() if not meta["complete"])
+    metadata={
+        "complete":not truncated,"truncated_indexes":truncated,
+        "queue":queue_meta,"review_labels":review_meta,
+        "manual_review_indexed_issues":len(unique_review_numbers),
+        "limits":{"max_pages_per_index":MAX_INVENTORY_PAGES,
+            "max_records_per_index":MAX_INVENTORY_ISSUES,
+            "max_total_unique_issues":MAX_INVENTORY_TOTAL_ISSUES},
+    }
+    return queue_issues,review_indexes,metadata
+
 def next_scheduled_queue_scan(now:int)->str:
     current=datetime.fromtimestamp(now,timezone.utc)
     schedule_minutes=sorted(set(range(2,60,5))|{13,43})
