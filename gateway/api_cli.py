@@ -146,8 +146,11 @@ def _execution_error_details(exc: Exception) -> dict[str, str]:
             details.update(category="UNAUTHENTICATED",
                 summary="GitHub rejected the App token. Verify the App installation and token configuration.")
         elif status == 403:
-            details.update(category="FORBIDDEN",
-                summary="GitHub denied this operation. Verify the exact App installation grant and repository policy; Gateway will not broaden permissions automatically.")
+            diagnostic = str(getattr(exc, "safe_message", "") or "").strip()
+            summary = "GitHub denied this operation. Verify the exact App installation grant and repository policy; Gateway will not broaden permissions automatically."
+            if diagnostic:
+                summary += " Safe authorization detail: " + diagnostic[:200]
+            details.update(category="FORBIDDEN", summary=summary[:420])
         elif status == 404:
             details.update(category="NOT_FOUND",
                 summary="The requested resource or ref was not found or is not visible to this App installation. Verify the exact target and resource before creating a corrected request.")
