@@ -114,8 +114,8 @@ def _validate_state(state: dict[str, Any]) -> None:
     if not isinstance(state.get("dispatch_run_id"), str) or type(state.get("dispatch_run_attempt")) is not int:
         raise BatchLifecycleError("batch dispatch identity is invalid")
     items = state.get("subrequests")
-    if not isinstance(items, list) or not items:
-        raise BatchLifecycleError("batch state has no subrequests")
+    if not isinstance(items, list) or not 1 <= len(items) <= 100:
+        raise BatchLifecycleError("batch state must contain between 1 and 100 subrequests")
     seen: set[str] = set()
     seen_keys: set[str] = set()
     for item in items:
@@ -389,7 +389,8 @@ def resume_deferred_batch(
     if not due:
         raise BatchLifecycleError("no safely deferred subrequests are due for recovery")
     for item in due:
-        item.update(status="pending", retry_safe=False, retry_at="", lease_until="", worker_id="")
+        item.update(status="pending", retry_safe=False, retry_at="", lease_until="", worker_id="", result_digest="")
+        item.pop("completed_at", None)
     updated["dispatch_run_id"] = str(new_run_id)
     updated["dispatch_run_attempt"] = int(updated.get("dispatch_run_attempt", 0)) + 1
     updated["status"] = "pending"
