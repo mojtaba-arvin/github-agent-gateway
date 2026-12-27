@@ -3479,7 +3479,7 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
         run_path = f"{repo}/actions/runs/{run_id}"
         pr_path = f"{repo}/pulls/{source_pr_number}"
         branch_path = f"{repo}/git/ref/heads/{expected_branch}"
-        
+
         def read_exact_run():
             run = client.get(run_path)
             if not isinstance(run, dict):
@@ -3539,8 +3539,8 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
                     stage="preflight", code="ORPHANED_RUN_HEAD_REF_PRESENT",
                 )
 
-        run = read_exact_run()
-        pr = read_closed_source_pr()
+        read_exact_run()
+        read_closed_source_pr()
         require_absent_head_ref()
         jobs = client.paginate(f"{repo}/actions/runs/{run_id}/jobs")
         if jobs:
