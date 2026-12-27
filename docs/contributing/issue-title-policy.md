@@ -55,8 +55,9 @@ The Gateway Inbox uses Issue titles as a transport-level discriminator. These pr
 
 - `[Gateway Request] <operation> — <target>[: <action>]` — Issue Inbox v1 request.
 - `[Gateway Protocol] <operation> <request_id>` — Protocol v1 CLI adapter request.
+- `[Gateway Batch] <batch_id> — <count> read-only requests` — Gateway Batch v1 envelope containing a bounded batch of public read-only subrequests.
 
-The title exception does **not** relax or replace validation of the `gateway-request:v1` body marker, JSON schema, actor, target visibility, request ID, operation registry, permissions, or replay controls. Do not invent additional reserved prefixes. If a new machine-generated title is needed, document its exact producer and contract here before using it.
+The title exception does **not** relax or replace validation of the relevant body marker, JSON schema, canonical batch digest, actor, target visibility, request ID, operation registry, permissions, or replay controls. For Gateway Batch v1, `normalize_gateway_batch_title.py` derives the canonical title from the validated `gateway-batch:v1` manifest; the batch title policy workflow normalizes it on Issue open/edit. V1 accepts only public targets and read-only metadata operations. Do not invent additional reserved prefixes. If a new machine-generated title is needed, document its exact producer and contract here before using it.
 
 ## Examples
 
