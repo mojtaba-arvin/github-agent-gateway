@@ -149,3 +149,10 @@ The shard builder is deterministic, bounded to 100 target groups, rejects duplic
 ### Durable scheduled admission recovery
 
 The scheduled batch queue scan also runs `scripts/recover_gateway_batch_admissions.py` before dispatch, under the same serialized queue-writer concurrency group. This recovers unadmitted batch Issues whose opened/labeled event was coalesced before their durable state marker was written. The recovery step is bounded to five minutes and uses `continue-on-error`: a failed or partial recovery scan does not block already-admitted batches from draining, and any remaining unadmitted Issue stays durable for a later scheduled scan. The separate recovery workflow remains available for explicit manual dispatch but no longer competes as a second scheduled writer.
+
+
+### Bounded state markers and finalization-only recovery
+
+The 100-target cohort exposed that a single JSON state comment can exceed the 60 KB GitHub Issue comment budget even when every target shard succeeds. The state marker keeps its existing `gateway-batch-state:v1` identity and schema, but large canonical JSON payloads use a bounded `zlib+base64` encoding. The parser remains backward compatible with existing plain-JSON markers, rejects unknown encodings and invalid compressed streams, and caps decompressed payloads at 512 KB. The 60 KB comment limit is unchanged.
+
+The Batch Apply workflow supports a finalization-only mode that downloads the immutable shard artifacts from an explicitly supplied source workflow run ID and attempt. In this mode, prepare and target-shard jobs are skipped; only artifact reconciliation, durable state finalization, report upload, and read-back execute. The finalizer receives the source run identity separately from the recovery workflow's own run identity and continues to validate the batch ID, manifest digest, dispatch run ID/attempt, worker identities, and result digests. This permits recovery from finalizer/reporting failures without replaying target operations.
