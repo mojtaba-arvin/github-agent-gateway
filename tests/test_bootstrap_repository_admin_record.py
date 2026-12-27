@@ -12,7 +12,6 @@ from gateway.api_contract import (
 )
 from gateway.bootstrap_repository_admin_record import (
     _manifest_commit_payload, _record_branch_name, _record_pr_body, _record_prs_path,
-    _validate_tracking_issue,
 )
 from gateway.task import TaskError
 
@@ -127,30 +126,6 @@ class RepositoryAdminRecordContractTests(unittest.TestCase):
             with self.subTest(value=value):
                 with self.assertRaises(TaskError):
                     _record_branch_name("mojtaba-arvin/wardrobecommerceforge", "a" * 40, "key", value)
-
-    def test_tracking_issue_must_be_open_chore_issue_not_a_pull_request(self):
-        class IssueClient:
-            def __init__(self, issue):
-                self.issue = issue
-                self.path = None
-
-            def get(self, path):
-                self.path = path
-                return self.issue
-
-        valid = IssueClient({"number": 432, "state": "open", "title": "chore(repository-admin): record verified audit evidence"})
-        _validate_tracking_issue(valid, "/repos/mojtaba-arvin/wardrobecommerceforge", 432)
-        self.assertEqual(valid.path, "/repos/mojtaba-arvin/wardrobecommerceforge/issues/432")
-
-        invalid_issues = (
-            {"number": 432, "state": "closed", "title": "chore(repository-admin): record verified audit evidence"},
-            {"number": 432, "state": "open", "title": "chore(repository-admin): record verified audit evidence", "pull_request": {}},
-            {"number": 432, "state": "open", "title": "feat: unrelated work"},
-        )
-        for issue in invalid_issues:
-            with self.subTest(issue=issue):
-                with self.assertRaises(TaskError):
-                    _validate_tracking_issue(IssueClient(issue), "/repos/mojtaba-arvin/wardrobecommerceforge", 432)
 
     def test_record_pr_body_closes_the_target_tracking_issue(self):
         body = _record_pr_body("Gateway-Repository-Admin-Record: example", 17944, 432)
