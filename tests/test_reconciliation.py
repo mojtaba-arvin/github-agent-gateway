@@ -1156,7 +1156,11 @@ class ReleaseWorkflowSafeRetryDiagnosisTests(unittest.TestCase):
     def test_workflow_dispatch_requires_request_id_correlation_in_run_title(self):
         overrides = self._workflow_dispatch_publication_fixture()
         run_path = f"/repos/{self.repository}/actions/runs/51736176345"
-        overrides[run_path] = {**overrides[run_path], "name": "Gateway Product Release / unrelated"}
+        overrides[run_path] = {
+            **overrides[run_path],
+            "name": "Gateway Product Release / unrelated",
+            "display_title": "Gateway Product Release / unrelated",
+        }
         diagnosis = self.diagnose(overrides)
         self.assertEqual(diagnosis["status"], "unresolved")
         self.assertIs(diagnosis["retry_authorized"], False)
