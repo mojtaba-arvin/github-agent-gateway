@@ -1122,8 +1122,15 @@ class ReleaseWorkflowSafeRetryDiagnosisTests(unittest.TestCase):
         self.assertEqual(diagnosis["evidence"]["mutation_count"], 3)
         self.assertEqual(diagnosis["evidence"]["workflow_run_id"], 51736176345)
         self.assertEqual(diagnosis["evidence"]["workflow_event"], "workflow_dispatch")
+        self.assertEqual(diagnosis["evidence"]["failed_run_event"], "workflow_dispatch")
         self.assertEqual(diagnosis["evidence"]["artifact_id"], 900)
         self.assertEqual(diagnosis["evidence"]["release_asset_digests"], ["sha256:" + "d" * 64])
+        notice = build_reconciliation_notice(
+            15167, self.record, "mojtaba-arvin", "2026-12-25T10:00:00Z", diagnosis=diagnosis
+        )
+        self.assertTrue(notice["evidence_complete"])
+        self.assertIs(notice["retry_authorized"], False)
+        self.assertEqual(notice["evidence"]["mutation_count"], 3)
 
     def test_workflow_dispatch_run_must_match_exact_readback_id_and_workflow_identity(self):
         overrides = self._workflow_dispatch_publication_fixture(dispatch_run_id=51736176346)
