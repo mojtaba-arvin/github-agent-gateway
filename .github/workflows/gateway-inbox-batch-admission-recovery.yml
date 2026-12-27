@@ -2,8 +2,6 @@ name: Gateway Batch admission recovery
 run-name: Gateway Batch admission recovery ${{ inputs.gateway_request_id || github.run_id }}
 
 on:
-  schedule:
-    - cron: "*/5 * * * *"
   workflow_dispatch:
     inputs:
       gateway_request_id:
@@ -26,7 +24,8 @@ on:
 permissions:
   contents: read
 
-# Recovery and admission share the same single-writer queue lock.
+# Manual recovery shares the single-writer queue lock. Scheduled recovery is
+# performed by gateway-inbox-batch-queue.yml to avoid competing scheduled writers.
 concurrency:
   group: gateway-inbox-state-reconciliation
   queue: max

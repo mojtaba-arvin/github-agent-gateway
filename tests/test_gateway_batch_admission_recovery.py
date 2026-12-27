@@ -59,6 +59,24 @@ def state_comment(current_issue: dict | None = None, *, batch_id: str = BATCH_ID
 
 
 class BatchAdmissionRecoveryTests(unittest.TestCase):
+    def test_scheduled_batch_queue_recovers_unadmitted_issues_before_dispatch(self):
+        root = Path(__file__).resolve().parents[1]
+        queue = (root / ".github" / "workflows" / "gateway-inbox-batch-queue.yml").read_text(encoding="utf-8")
+        manual_recovery = (root / ".github" / "workflows" / "gateway-inbox-batch-admission-recovery.yml").read_text(encoding="utf-8")
+
+        self.assertIn('cron: "*/5 * * * *"', queue)
+        self.assertIn("group: gateway-inbox-state-reconciliation", queue)
+        self.assertIn("queue: max", queue)
+        self.assertIn("cancel-in-progress: false", queue)
+        self.assertIn("GATEWAY_APP_TOKEN:", queue)
+        self.assertIn("continue-on-error: true", queue)
+        self.assertIn("timeout-minutes: 5", queue)
+        recovery_step = queue.index("run: python scripts/recover_gateway_batch_admissions.py")
+        dispatch_step = queue.index("run: python scripts/process_gateway_batch_queue.py")
+        self.assertLess(recovery_step, dispatch_step)
+        self.assertIn("workflow_dispatch:", manual_recovery)
+        self.assertNotIn('cron: "*/5 * * * *"', manual_recovery)
+
     def test_recovery_script_imports_gateway_from_an_unrelated_working_directory(self):
         script = Path(__file__).resolve().parents[1] / "scripts" / "recover_gateway_batch_admissions.py"
         with tempfile.TemporaryDirectory() as working_directory:
