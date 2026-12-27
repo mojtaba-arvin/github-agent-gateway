@@ -96,6 +96,7 @@ class BatchQueueTests(unittest.TestCase):
             "path": ".github/workflows/gateway-inbox-batch-apply.yml",
             "display_title": f"Gateway Batch Apply {BATCH_ID} {state['dispatch_key']}",
             "head_branch": "main",
+            "status": "in_progress",
             "id": 1234,
         }
         with patch("scripts.process_gateway_batch_queue.api", return_value={"workflow_runs": [run]}), patch(
