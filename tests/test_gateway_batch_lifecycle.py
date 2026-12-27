@@ -10,6 +10,7 @@ from gateway.batch_lifecycle import (
     batch_finalization_digest,
     create_batch_state,
     expire_subrequest_lease,
+    finalize_batch_state,
     lease_target_group,
     parse_batch_state,
     record_subrequest_result,
@@ -171,6 +172,23 @@ class BatchLifecycleTests(unittest.TestCase):
                 completed_at="2026-12-27T06:03:00Z",
             )
 
+    def test_deferred_outcome_requires_explicit_safe_retry_evidence(self):
+        state = initial_state()
+        state = lease_target_group(
+            state, batch_digest=state["manifest_digest"], dispatch_run_id=9001,
+            worker_id="alpha", repository="owner/alpha",
+            lease_until="2026-12-27T06:20:00Z", now="2026-12-27T06:02:00Z",
+        )
+        item = state["subrequests"][0]
+        evidence = {"status": "deferred"}
+        with self.assertRaisesRegex(BatchLifecycleError, "retry_safe=true"):
+            record_subrequest_result(
+                state, batch_digest=state["manifest_digest"], dispatch_run_id=9001,
+                request_id=item["request_id"], worker_id="alpha", status="deferred",
+                result=evidence, result_digest=evidence_digest(evidence),
+                completed_at="2026-12-27T06:03:00Z", retry_at="2026-12-27T06:05:00Z",
+            )
+
     def test_expired_lease_becomes_unresolved_not_pending(self):
         state = initial_state()
         state = lease_target_group(
@@ -181,11 +199,11 @@ class BatchLifecycleTests(unittest.TestCase):
         request_id = state["subrequests"][0]["request_id"]
         with self.assertRaisesRegex(BatchLifecycleError, "has not expired"):
             expire_subrequest_lease(
-                state, request_id=request_id, expected_worker_id="alpha", expected_dispatch_run_id=9001,
+                state, request_id=request_id, expected_worker_id="alpha", expected_dispatch_run_id=9001, expected_dispatch_run_attempt=1,
                 now="2026-12-27T06:19:59Z",
             )
         state = expire_subrequest_lease(
-            state, request_id=request_id, expected_worker_id="alpha", expected_dispatch_run_id=9001,
+            state, request_id=request_id, expected_worker_id="alpha", expected_dispatch_run_id=9001, expected_dispatch_run_attempt=1,
             now="2026-12-27T06:20:01Z",
         )
         item = next(item for item in state["subrequests"] if item["request_id"] == request_id)
@@ -267,6 +285,10 @@ class BatchLifecycleTests(unittest.TestCase):
             )
         self.assertEqual(state["status"], "completed")
         self.assertRegex(batch_finalization_digest(state), r"^sha256:[0-9a-f]{64}$")
+        finalized = finalize_batch_state(state, finalized_at="2026-12-27T06:04:00Z")
+        self.assertEqual(finalized["status"], "completed")
+        self.assertEqual(finalized["final_result_digest"], batch_finalization_digest(state))
+        self.assertEqual(finalize_batch_state(finalized, finalized_at="2026-12-27T06:05:00Z"), finalized)
 
 
 if __name__ == "__main__":
