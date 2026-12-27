@@ -849,7 +849,7 @@ class GatewayQueueRecordTests(unittest.TestCase):
     def test_queue_summary_emits_sanitized_wait_and_throughput_metrics(self):
         source=(Path(__file__).resolve().parents[1]/"scripts/process_gateway_queue.py").read_text(encoding="utf-8")
         self.assertIn("oldest_selected_wait_seconds",source)
-        self.assertIn("batch_limit={MAX_BATCH}",source)
+        self.assertIn("batch_limit={queue_max_batch()}",source)
         self.assertIn("Queue scan metrics:",source)
         self.assertIn('"comments_pages"',source)
         self.assertIn('"actions_run_lookups"',source)
