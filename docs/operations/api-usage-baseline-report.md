@@ -655,3 +655,31 @@ The queue now exposes explicit manual-dispatch overrides for controlled read-onl
 - A dispatch transport/HTTP failure is marked ambiguous and must be reconciled by request ID before retry; it is not silently replayed.
 
 Scheduled and issue-triggered production scans retain the conservative **batch=5 / dispatch_workers=1** defaults. Higher values are only for an explicitly dispatched, controlled read-only acceptance cohort. This does not enable the admission shadow policy, change production concurrency defaults, authorize target writes, or constitute capacity evidence by itself.
+
+
+## Post-merge active-queue observations — PR #17685 (2026-12-27)
+
+PR [#17685](https://github.com/mojtaba-arvin/github-agent-gateway/pull/17685) merged at `2026-12-27T06:09:06Z`. The following production `active_queue` scans were read back from their workflow logs and sanitized `gateway-queue-api-usage` artifacts. Pre-merge samples are limited to three comparable active-queue runs; orphan-reconciliation runs are intentionally excluded.
+
+### Comparable samples
+
+| Phase | Workflow run | Scan elapsed | API calls | Actions read calls | Oldest queued age | Runner wait |
+|---|---:|---:|---:|---:|---:|---:|
+| Before | [#52032571890](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/52032571890) | 5,965 ms | 13 | 2 | 0 s | 8 s |
+| Before | [#52008283719](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/52008283719) | 4,545 ms | 13 | 2 | 0 s | 6 s |
+| Before | [#51982825502](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/51982825502) | 4,936 ms | 15 | 2 | 0 s | 67 s |
+| After | [#52069594354](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/52069594354) | 517 ms | 1 | 0 | 0 s | 7 s |
+| After | [#52118972888](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/52118972888) | 2,095 ms | 3 | 0 | 30 s | 9 s |
+| After | [#52130355491](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/52130355491) | 2,353 ms | 3 | 0 | 63 s | 150 s |
+| After | [#52130462881](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/52130462881) | 3,605 ms | 3 | 0 | 130 s | 200 s |
+| After | [#52130710161](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/52130710161) | 630 ms | 2 | 0 | 0 s | 159 s |
+
+### Findings
+
+- Median active-scan API calls fell from **13** before the change to **3** after it (76.9% lower); the post-merge mean was 2.4 calls. The two report-only Actions inventory reads present in every pre-merge sample are absent from all five post-merge samples.
+- Median scan execution fell from **4,936 ms** to **2,095 ms** (57.6% lower). All five post-merge scans completed with zero API errors, zero transport errors and zero manual-review cases.
+- The two scheduled post-merge samples kept oldest queued age at 0–30 seconds. Three queue-continuation samples recorded 63–130 seconds of oldest queued age while waiting 150–200 seconds for a hosted runner. This separates runner scheduling delay from the shorter queue-scan critical path; it does **not** establish that hosted-runner queue age has improved.
+- One request was deferred because another request for the same target was already in the current batch. The queue preserved per-target serialization; no duplicate dispatch, ambiguous replay, lost request or same-target overlap was observed.
+- The observed production settings remained batch=5 and dispatch workers=1. These samples validate scan-cost reduction only; they do not qualify the staged 10/2 or 20/4 profiles for production and do not claim 100 requests/minute.
+
+The controlled 100/minute capacity decision remains owned by #13643, coordinated by #13790, with baseline gaps tracked in #9898. Runner wait remains an external capacity variable and must be measured separately from scan execution.
