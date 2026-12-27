@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 from pathlib import Path
 import sys
 import urllib.error
@@ -17,6 +18,7 @@ if str(ROOT) not in sys.path:
 
 from gateway.batch_admission import BatchAdmissionError, admit_batch_issue
 from gateway.batch_duplicate import BatchDuplicateCheckError, assert_unique_batch_id
+from gateway.batch_request import BatchRequestError
 from gateway.installation_inventory import InstallationInventoryError, fetch_public_installation_inventory
 from gateway.target_visibility import PrivateTargetRejected
 from scripts.normalize_gateway_batch_title import normalize_gateway_batch_title
@@ -138,6 +140,20 @@ def safe_admission_failure_category(exc: BaseException) -> str:
         return "duplicate_batch_id_check"
     if isinstance(exc, InstallationInventoryError):
         return "installation_inventory"
+    if isinstance(exc, BatchRequestError):
+        message = str(exc)
+        match = re.search(r"subrequests\[(\d+)\]", message)
+        if match:
+            return "batch_subrequest_validation_index_" + match.group(1)
+        if "digest" in message:
+            return "batch_manifest_digest"
+        if "batch_id" in message:
+            return "batch_id_validation"
+        if "target" in message or "repository" in message:
+            return "batch_target_validation"
+        if "created_at" in message:
+            return "batch_timestamp_validation"
+        return "batch_manifest_validation"
     if isinstance(exc, BatchAdmissionError):
         cause = exc.__cause__
         return "batch_admission:" + type(cause).__name__ if cause is not None else "batch_admission"
