@@ -3,15 +3,14 @@ name: Gateway Batch queue
 on:
   schedule:
     - cron: "*/5 * * * *"
-  issues:
-    types: [labeled]
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# This is the single serialized writer for batch dispatch intent. It shares the
-# lock with the single-request queue and batch admission workflows.
+# Scheduled/manual recovery writer for batches whose event-driven admission
+# wake was missed or whose durable queue marker needs reconciliation. Immediate
+# issue-open admission drains inline under the same serialized writer lock.
 concurrency:
   group: gateway-inbox-state-reconciliation
   queue: max
@@ -19,7 +18,6 @@ concurrency:
 
 jobs:
   drain:
-    if: github.event_name != 'issues' || github.event.label.name == 'gateway-batch'
     runs-on: ubuntu-latest
     timeout-minutes: 8
     permissions:
