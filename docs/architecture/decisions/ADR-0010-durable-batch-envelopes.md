@@ -137,10 +137,15 @@ The first release remains a read-only metadata workload. 100 logical requests/mi
 
 The 20-target / 4-worker live cohort completed all requests with exact artifact and finalization read-back, but its measured worker window was 93 seconds (about 12.9 logical reads/minute). The first four job start delays were 7, 7, 22, and 42 seconds; later job start times were affected by the intentional matrix throttle. The evidence points to Actions job scheduling and one-job-per-target orchestration—not REST Core—as the immediate bottleneck.
 
-The next profile groups multiple independent target repositories into at most four worker shards. Each shard:
+PR #17822 implements the next topology: multiple independent target repositories are distributed deterministically across at most four worker shards. Each shard:
 - contains only complete target groups; a repository is never split across workers;
 - receives a GitHub App token scoped to exactly the repositories in that shard;
 - processes each target group's requests sequentially;
 - uploads one immutable, sanitized artifact per target group, preserving the finalizer's existing artifact contract.
 
 The shard builder is deterministic, bounded to 100 target groups, rejects duplicate repository/worker/index/request identities, and fails closed if groups do not belong to one App installation owner. Worker-side validation independently rechecks the shard inventory and exact durable leases. This is a scheduling optimization, not a capacity claim: after CI and read-back pass, a new controlled live cohort must measure 100 logical reads/minute and exact terminal reconciliation before the target can be considered met.
+
+
+### Durable scheduled admission recovery
+
+The scheduled batch queue scan also runs `scripts/recover_gateway_batch_admissions.py` before dispatch, under the same serialized queue-writer concurrency group. This recovers unadmitted batch Issues whose opened/labeled event was coalesced before their durable state marker was written. The recovery step is bounded to five minutes and uses `continue-on-error`: a failed or partial recovery scan does not block already-admitted batches from draining, and any remaining unadmitted Issue stays durable for a later scheduled scan. The separate recovery workflow remains available for explicit manual dispatch but no longer competes as a second scheduled writer.
