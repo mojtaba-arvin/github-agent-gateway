@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import unittest
+from datetime import datetime, timedelta, timezone
 
 from scripts.finalize_gateway_batch import build_finalization_report, resolve_source_run_identity
 from scripts.verify_gateway_batch_finalization import validate_report
@@ -49,7 +50,8 @@ class FinalizerSourceRunIdentityTests(unittest.TestCase):
 class FinalizerCapacityReportTests(unittest.TestCase):
     def make_report(self, *, count=100, seconds=60, succeeded=None, failed=0, unresolved=0):
         admitted = "2026-12-27T00:00:00Z"
-        readback = f"2026-12-27T00:{seconds // 60:02d}:{seconds % 60:02d}Z"
+        start = datetime.fromisoformat(admitted.replace("Z", "+00:00"))
+        readback = (start + timedelta(seconds=seconds)).astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
         state = {
             "status": "completed" if failed == 0 and unresolved == 0 else "manual_review",
             "batch_id": "gateway-batch-20261227-bf4a91d2",
