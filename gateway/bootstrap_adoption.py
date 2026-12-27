@@ -144,6 +144,7 @@ def _adapter_error(exc: Exception, stage: str) -> BootstrapAdapterError:
         "EXISTING_PR_IDENTITY_MISMATCH": ("DESTINATION_CONFLICT", "An existing destination pull request does not match the requested Bootstrap adoption identity; inspect it before proceeding."),
         "EXISTING_PR_TRACKING_ISSUE_MISMATCH": ("DESTINATION_CONFLICT", "The existing destination pull request is linked to a different tracking issue; reconcile ownership before proceeding."),
         "MANAGED_PATH_DRIFT": ("DESTINATION_CONFLICT", "A Bootstrap-managed destination path has drifted from the expected content; review the diff before applying."),
+        "DESTINATION_BRANCH_POLICY_UNSUPPORTED": ("DESTINATION_CONFLICT", "The destination branch naming policy cannot be safely resolved by the pinned machine-readable contract; no target changes were made."),
         "STALE_DESTINATION_BASE": ("DESTINATION_BASE_STALE", "The destination default branch changed after Preview; create a fresh Preview against the current base."),
         "READ_ONLY_CONTRACT_VIOLATION": ("SOURCE_CONTRACT_FAILED", "The Bootstrap Preview violated its read-only contract; no Apply was started and the source contract must be corrected."),
     }
