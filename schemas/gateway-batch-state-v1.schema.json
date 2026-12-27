@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/mojtaba-arvin/github-agent-gateway/blob/main/schemas/gateway-batch-state-v1.schema.json",
+  "title": "Gateway Batch State v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "batch_id",
+    "manifest_digest",
+    "issue_number",
+    "gateway_sha",
+    "admitted_at",
+    "status",
+    "dispatch_run_id",
+    "dispatch_run_attempt",
+    "lease_until",
+    "subrequests",
+    "finalized_at",
+    "final_result_digest"
+  ],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "batch_id": { "type": "string", "pattern": "^gateway-batch-[0-9]{8}-[a-z0-9]{8,24}$" },
+    "manifest_digest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+    "issue_number": { "type": "integer", "minimum": 1 },
+    "gateway_sha": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+    "admitted_at": { "type": "string", "format": "date-time" },
+    "status": { "enum": ["pending", "running", "completed", "manual_review"] },
+    "dispatch_run_id": { "type": "string", "maxLength": 20 },
+    "dispatch_run_attempt": { "type": "integer", "minimum": 0 },
+    "lease_until": { "type": "string", "maxLength": 32 },
+    "subrequests": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 100,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "request_id",
+          "request_digest",
+          "idempotency_key",
+          "repository",
+          "operation",
+          "status",
+          "attempt",
+          "retry_at",
+          "lease_until",
+          "worker_id",
+          "result_digest"
+        ],
+        "properties": {
+          "request_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "request_digest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+          "idempotency_key": { "type": "string", "minLength": 8, "maxLength": 128 },
+          "repository": { "type": "string", "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$" },
+          "operation": { "const": "rest.repository.metadata.get" },
+          "status": { "enum": ["pending", "leased", "succeeded", "failed", "deferred", "cancelled", "unresolved"] },
+          "attempt": { "type": "integer", "minimum": 0 },
+          "retry_at": { "type": "string", "maxLength": 32 },
+          "lease_until": { "type": "string", "maxLength": 32 },
+          "worker_id": { "type": "string", "maxLength": 128 },
+          "result_digest": { "type": "string", "pattern": "^$|^sha256:[0-9a-f]{64}$" },
+          "completed_at": { "type": "string", "maxLength": 32 },
+          "dispatch_run_id": { "type": "string", "maxLength": 20 }
+        }
+      }
+    },
+    "finalized_at": { "type": "string", "maxLength": 32 },
+    "final_result_digest": { "type": "string", "pattern": "^$|^sha256:[0-9a-f]{64}$" }
+  }
+}
