@@ -1308,6 +1308,48 @@ class GatewayRequestContractTests(unittest.TestCase):
         with self.assertRaises(TaskError):
             parse_request(body("rest.releases.create", {k:v for k,v in valid.items() if k != "idempotency_key"}))
 
+
+    def test_orphaned_workflow_run_deletion_requires_exact_identity_and_is_high_risk(self):
+        params = {
+            "run_id": 123,
+            "expected_head_branch": "fix/issue-136-pin-gateway-contracts",
+            "expected_head_sha": SHA,
+            "source_pull_request_number": 174,
+        }
+        request = parse_request(body("workflow.run.delete_orphaned", params))
+        self.assertEqual(request.spec.capability, "GH-002")
+        self.assertTrue(request.spec.high_risk)
+        self.assertEqual(
+            request.permissions,
+            {"actions": "write", "pull_requests": "read", "contents": "read"},
+        )
+        self.assertIn("workflow.run.delete_orphaned", CAPABILITY_TRANSPORTS["GH-002"])
+
+        for invalid in (
+            {**params, "expected_head_branch": "main"},
+            {**params, "expected_head_sha": "not-a-full-sha"},
+            {**params, "source_pull_request_number": 0},
+            {**params, "run_id": True},
+        ):
+            with self.assertRaises(TaskError):
+                parse_request(body("workflow.run.delete_orphaned", invalid))
+
+    def test_orphaned_workflow_run_deletion_schema_is_exact_and_high_risk(self):
+        schema = json.loads(
+            (Path(__file__).resolve().parents[1] / "schemas/gateway-request-v1.schema.json").read_text(encoding="utf-8")
+        )
+        self.assertIn("workflow.run.delete_orphaned", schema["properties"]["operation"]["enum"])
+        condition = next(
+            item for item in schema["allOf"]
+            if item.get("if", {}).get("properties", {}).get("operation", {}).get("const") == "workflow.run.delete_orphaned"
+        )
+        params_schema = condition["then"]["properties"]["params"]
+        self.assertTrue(params_schema["additionalProperties"] is False)
+        self.assertEqual(
+            set(params_schema["required"]),
+            {"run_id", "expected_head_branch", "expected_head_sha", "source_pull_request_number"},
+        )
+
 class GatewayTransportSafetyTests(unittest.TestCase):
     def test_client_rejects_untrusted_hosts_and_path_traversal(self):
         client = GitHubClient("test-token")
