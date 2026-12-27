@@ -5,6 +5,7 @@ Never log repository names or private/internal consumer identities.
 """
 from __future__ import annotations
 
+import base64
 # Preview diagnostics explain readiness; they never authorize apply or widen scope.
 
 import json
@@ -69,6 +70,73 @@ def _rollout_execution_mode(environment: dict[str, str]) -> str:
 
 def _is_self_adoption_target(repository: str) -> bool:
     return isinstance(repository, str) and repository.casefold() == BOOTSTRAP_SOURCE_REPOSITORY.casefold()
+
+
+def _self_adoption_provenance_is_current(
+    repository: str, token: str, source_commit: str, version: str
+) -> bool:
+    """Read-only proof that GH-021 self-adoption is already merged on the default branch."""
+    try:
+        if repository.casefold() != BOOTSTRAP_SOURCE_REPOSITORY.casefold():
+            return False
+        if not re.fullmatch(r"[0-9a-f]{40}", source_commit) or not version.startswith("v"):
+            return False
+        metadata = _api_request(token, "GET", f"/repos/{repository}")
+        default_branch = metadata.get("default_branch")
+        if not isinstance(default_branch, str) or not default_branch:
+            return False
+        manifest_response = _api_request(
+            token,
+            "GET",
+            f"/repos/{repository}/contents/bootstrap-manifest.json?ref={urllib.parse.quote(default_branch, safe='')}",
+        )
+        encoded = manifest_response.get("content")
+        if manifest_response.get("encoding") != "base64" or not isinstance(encoded, str):
+            return False
+        manifest_bytes = base64.b64decode(re.sub(r"\s+", "", encoded), validate=True)
+        manifest = json.loads(manifest_bytes.decode("utf-8"))
+        if not isinstance(manifest, dict) or manifest.get("default_branch") != default_branch:
+            return False
+        provenance = manifest.get("template_provenance")
+        if not isinstance(provenance, dict):
+            return False
+        if (
+            provenance.get("used") is not True
+            or provenance.get("status") != "SELF_ADOPTED"
+            or provenance.get("source_repository") != BOOTSTRAP_SOURCE_REPOSITORY
+            or provenance.get("source_commit") != source_commit
+            or provenance.get("source_release_tag") != version
+        ):
+            return False
+        candidate = provenance.get("candidate_commit")
+        destination_base = provenance.get("destination_base_sha")
+        if (
+            not isinstance(candidate, str)
+            or not re.fullmatch(r"[0-9a-f]{40}", candidate)
+            or candidate != destination_base
+            or candidate == source_commit
+        ):
+            return False
+        source_comparison = _api_request(
+            token, "GET", f"/repos/{repository}/compare/{source_commit}...{candidate}"
+        )
+        if (
+            source_comparison.get("status") != "ahead"
+            or source_comparison.get("behind_by") != 0
+            or not isinstance(source_comparison.get("ahead_by"), int)
+            or source_comparison.get("ahead_by", 0) < 1
+        ):
+            return False
+        destination_comparison = _api_request(
+            token, "GET", f"/repos/{repository}/compare/{candidate}...{default_branch}"
+        )
+        return (
+            destination_comparison.get("status") in {"ahead", "identical"}
+            and destination_comparison.get("behind_by") == 0
+        )
+    except Exception:
+        # Verification failure is a defer, never permission to apply the generic updater.
+        return False
 
 
 def _rollout_exception_diagnostic(error: Exception, repository: str, stage: str) -> str:
@@ -1070,13 +1138,35 @@ def run() -> int:
                 record = records_by_key[("schema_v2", repository)]
                 policy = consumer.get("update_policy") or DEFAULT_UPDATE_POLICY
                 if _is_self_adoption_target(repository):
-                    counts["deferred"] += 1
-                    counts["self_adoption_deferred"] += 1
-                    diagnostics["SELF_ADOPTION_REQUIRES_GH021"] = diagnostics.get("SELF_ADOPTION_REQUIRES_GH021", 0) + 1
-                    rollout_report.update_target_record(
-                        record, status="deferred", stage="classification",
-                        diagnostic="classification:RuntimeError:SELF_ADOPTION_REQUIRES_GH021",
-                    )
+                    self_adoption_verified = False
+                    try:
+                        self_adoption_read_token = mint_target_token(
+                            app_id,
+                            private_key,
+                            installation_id,
+                            repository_id,
+                            {"metadata": "read", "contents": "read"},
+                        )
+                        self_adoption_verified = _self_adoption_provenance_is_current(
+                            repository, self_adoption_read_token, source_commit, version
+                        )
+                    except Exception:
+                        self_adoption_verified = False
+                    if self_adoption_verified:
+                        counts["no_change"] += 1
+                        rollout_report.update_target_record(
+                            record, status="no_change", stage="classification"
+                        )
+                    else:
+                        counts["deferred"] += 1
+                        counts["self_adoption_deferred"] += 1
+                        diagnostics["SELF_ADOPTION_REQUIRES_GH021"] = (
+                            diagnostics.get("SELF_ADOPTION_REQUIRES_GH021", 0) + 1
+                        )
+                        rollout_report.update_target_record(
+                            record, status="deferred", stage="classification",
+                            diagnostic="classification:RuntimeError:SELF_ADOPTION_REQUIRES_GH021",
+                        )
                     continue
                 if policy.get("enabled") is not True:
                     counts["policy_opt_out"] += 1
