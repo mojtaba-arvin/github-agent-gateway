@@ -26,6 +26,8 @@ def validate_report(report: dict) -> dict:
         raise SystemExit("Finalization report schema version is unsupported")
     if report["status"] not in {"COMPLETED", "MANUAL_REVIEW"}:
         raise SystemExit("Finalization report status is invalid")
+    if any(not isinstance(report[name], str) or not report[name] for name in ("admitted_at", "finalized_at", "terminal_state_readback_at")):
+        raise SystemExit("Finalization report timestamps are missing")
     if not re.fullmatch(r"gateway-batch-[0-9]{8}-[a-z0-9]{8,24}", str(report["batch_id"])):
         raise SystemExit("Finalization report batch identity is invalid")
     if not re.fullmatch(r"sha256:[0-9a-f]{64}", str(report["manifest_digest"])):
