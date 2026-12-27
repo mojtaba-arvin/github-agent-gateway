@@ -3013,7 +3013,9 @@ def main()->int:
     if recovery_dispatching_deferred:
         summary.append(f"Recovery-only reconciliation deferred {recovery_dispatching_deferred} additional dispatching records after the {MAX_RECOVERY_DISPATCHING_RECORDS}-record per-run limit; no replay occurred.")
     if scan_mode=="inventory_only":
-        summary.append("Read-only inventory complete; no queue records were leased, dispatched, or modified.")
+        completeness="complete" if inventory_index_meta and inventory_index_meta["complete"] else "bounded partial"
+        truncated=", ".join(inventory_index_meta["truncated_indexes"]) if inventory_index_meta else "unknown"
+        summary.append("Read-only inventory completed ("+completeness+"); truncated indexes: "+(truncated or "none")+". No queue records were leased, dispatched, or modified.")
         if ready or METRICS["api_writes"]!=0:
             raise RuntimeError("inventory_only must not schedule requests or perform API writes")
     write_output(ready)
@@ -3066,6 +3068,8 @@ def main()->int:
         "next_scan":next_scan,"runner_state":runner_state,"concurrency_state":concurrency_state,
         "manual_review_count":inventory_counts["manual_review"] if scan_mode=="inventory_only" else len(manual_reviews),
         "inventory_counts":inventory_counts if scan_mode=="inventory_only" else {},
+        "inventory_complete":inventory_index_meta["complete"] if inventory_index_meta else None,
+        "inventory_truncated_indexes":inventory_index_meta["truncated_indexes"] if inventory_index_meta else [],
         "recovery_inventory_complete":recovery_inventory_complete if scan_mode=="recovery_only" else None,
         "recovery_dispatching_records_seen":recovery_dispatching_seen if scan_mode=="recovery_only" else 0,
         "recovery_dispatching_records_deferred":recovery_dispatching_deferred if scan_mode=="recovery_only" else 0}
@@ -3095,6 +3099,10 @@ def main()->int:
         report=["# Gateway queue read-only inventory","",
             "- Read-only mode: no queue leases, Apply dispatches, marker edits, label edits, or Issue closures.",
             f"- Indexed Issues: {len(issues)}",f"- Queue records: {inventory_counts['records']}",
+            f"- Inventory completeness: {'complete' if inventory_index_meta and inventory_index_meta['complete'] else 'bounded partial'}",
+            f"- Truncated indexes: {', '.join(inventory_index_meta['truncated_indexes']) if inventory_index_meta and inventory_index_meta['truncated_indexes'] else 'none'}",
+            f"- Manual-review index Issues (unique, bounded): {inventory_counts['manual_review_indexed_issues']}",
+            f"- Index bounds: {MAX_INVENTORY_PAGES} pages / {MAX_INVENTORY_ISSUES} records per index; {MAX_INVENTORY_TOTAL_ISSUES} combined unique Issues",
             f"- Status counts: queued={inventory_counts['queued']}, dispatching={inventory_counts['dispatching']}, manual_review={inventory_counts['manual_review']}, completed={inventory_counts['completed']}, failed={inventory_counts['failed']}, other={inventory_counts['other_status']}",
             f"- Malformed markers: {inventory_counts['malformed_markers']}",f"- Unmarked request Issues: {inventory_counts['unmarked_gateway_issues']}",
             f"- Result-comment candidates: {inventory_counts['result_comment_candidates']}",
@@ -3154,7 +3162,8 @@ def main()->int:
         "due_requests_not_selected":due_not_selected,"next_scan":next_scan,
         "runner_state":runner_state,"concurrency_state":concurrency_state,
         "metrics":metrics,"reconciliation_metrics":reconciliation_metrics,"manual_review":manual_reviews,
-        "inventory":inventory_counts if scan_mode=="inventory_only" else None}
+        "inventory":inventory_counts if scan_mode=="inventory_only" else None,
+        "inventory_index":inventory_index_meta if scan_mode=="inventory_only" else None}
     if scan_mode=="inventory_only":
         output_path=os.environ.get("QUEUE_INVENTORY_OUTPUT","")
         if output_path:
