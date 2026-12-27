@@ -12,7 +12,8 @@ import json
 import re
 from typing import Any
 
-from gateway.batch_request import GatewayBatch\nfrom gateway.api_contract import TaskError, strict_json_loads
+from gateway.batch_request import GatewayBatch
+from gateway.api_contract import TaskError, strict_json_loads
 
 BATCH_STATE_MARKER = "gateway-batch-state:v1"
 ACTIVE_STATUSES = frozenset({"pending", "leased"})
