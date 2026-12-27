@@ -465,7 +465,7 @@ def _diagnose_release_workflow_retry(
     result: dict[str, Any] | None,
     read_public: Callable[[str, str], tuple[int | None, Any]],
 ) -> dict[str, Any]:
-    """Authorize one release retry only after exact read-only tag/run/artifact/release checks."""
+    """Reconcile exact release publication evidence and authorize retries only for safe pre-dispatch cases."""
     repository = str(getattr(request, "repository", "") or record.get("repository") or "")
     params = getattr(request, "params", {}) or {}
     if not isinstance(params, dict) or repository.count("/") != 1:
@@ -749,7 +749,7 @@ def _diagnose_release_workflow_retry(
             "run_count": 1,
             "retry_mode": retry_mode,
             "failed_run_id": run_id,
-            "failed_run_event": "push",
+            "failed_run_event": run.get("event"),
             "failed_run_status": "completed",
             "failed_run_conclusion": run.get("conclusion"),
             "failed_run_ref": f"refs/tags/{tag_name}",
@@ -812,7 +812,9 @@ def _diagnose_release_workflow_retry(
                 raise ValueError("published workflow-dispatch release lacks one exact successful run and one unexpired named artifact")
             evidence.update({
                 "workflow_run_id": run_id,
+                "workflow_run_readback_path": f"{repo_path}/actions/runs/{run_id}",
                 "workflow_event": run.get("event"),
+                "artifact_readback_path": f"{repo_path}/actions/runs/{run_id}/artifacts?per_page=100",
                 "artifact_id": artifacts[0].get("id") if artifacts else None,
                 "artifact_name": artifact_name,
                 "artifact_count": artifact_total,
@@ -828,7 +830,12 @@ def _diagnose_release_workflow_retry(
             return {
                 "status": "resolved",
                 "reason_code": ReasonCode.SEMANTIC_POSTCONDITION_VERIFIED.value,
-                "reason": "The exact release tag is already published with matching immutable metadata and a complete uploaded asset inventory.",
+                "reason": (
+                    "The accepted workflow dispatch is correlated to the exact successful release run and named artifact; "
+                    "the immutable tag and published Release metadata match, including uploaded asset SHA-256 digests."
+                    if mutation_mode == "tag_ref_and_dispatch_created"
+                    else "The exact release tag is already published with matching immutable metadata and a complete uploaded asset inventory."
+                ),
                 "resolution": "published",
                 "close_reason": "completed",
                 "retry_authorized": False,
