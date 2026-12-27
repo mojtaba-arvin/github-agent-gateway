@@ -57,10 +57,19 @@ jobs:
           ISSUE_NUMBER: ${{ github.event.issue.number }}
         run: python scripts/admit_gateway_batch_issue.py
 
-      - name: Wake the durable batch queue after admission
+      - name: Recover any older unadmitted batch Issues
+        id: recover
+        continue-on-error: true
+        timeout-minutes: 5
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          gh api --method POST \
-            "repos/${{ github.repository }}/actions/workflows/gateway-inbox-batch-queue.yml/dispatches" \
-            -f ref=main
+          GATEWAY_APP_TOKEN: ${{ steps.inventory-token.outputs.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_SHA: ${{ github.sha }}
+        run: python scripts/recover_gateway_batch_admissions.py
+
+      - name: Drain the durable batch queue inline under the serialized writer lock
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: python scripts/process_gateway_batch_queue.py
