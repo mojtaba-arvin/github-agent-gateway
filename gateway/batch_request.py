@@ -26,7 +26,7 @@ MAX_BATCH_BODY_BYTES = 60_000
 MAX_BATCH_SUBREQUESTS = 100
 READ_ONLY_BATCH_OPERATIONS = frozenset({"rest.repository.metadata.get"})
 BATCH_ID_RE = re.compile(r"^gateway-batch-[0-9]{8}-[a-z0-9]{8,24}$")
-IDEMPOTENCY_KEY_RE = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
+IDEMPOTENCY_KEY_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$")
 DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 BATCH_FIELDS = frozenset({
     "schema_version", "batch_id", "created_at", "manifest_digest", "subrequests"
@@ -95,6 +95,7 @@ def build_batch_body(manifest: dict[str, Any]) -> str:
     body = BATCH_MARKER + "\n" + _canonical_json(payload).decode("utf-8")
     if len(body.encode("utf-8")) > MAX_BATCH_BODY_BYTES:
         raise BatchRequestError("batch body exceeds the 60 KB limit")
+    parse_batch_body(body)
     return body
 
 
