@@ -236,6 +236,8 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
         workflow = (ROOT / ".github/workflows/bootstrap-release-compatibility.yml").read_text(encoding="utf-8")
         self.assertIn("gateway_request_id", workflow)
         self.assertIn("inputs.gateway_request_id || github.run_id", workflow)
+        self.assertIn("reconcile_nonce:", workflow)
+        self.assertIn("inputs.reconcile_nonce || 'scheduled'", workflow)
         self.assertIn("workflow_dispatch:", workflow)
 
     def test_release_reconciliation_runs_on_a_fifteen_minute_schedule(self):
