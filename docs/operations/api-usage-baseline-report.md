@@ -683,3 +683,25 @@ PR [#17685](https://github.com/mojtaba-arvin/github-agent-gateway/pull/17685) me
 - The observed production settings remained batch=5 and dispatch workers=1. These samples validate scan-cost reduction only; they do not qualify the staged 10/2 or 20/4 profiles for production and do not claim 100 requests/minute.
 
 The controlled 100/minute capacity decision remains owned by #13643, coordinated by #13790, with baseline gaps tracked in #9898. Runner wait remains an external capacity variable and must be measured separately from scan execution.
+
+## First controlled live 100-distinct-target read cohort — 2026-12-27
+
+Batch #18110 executed one read-only `rest.repository.metadata.get` request for each of 100 distinct public repositories. Workflow run [#52145873555](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/52145873555) completed on attempt 2 after the failed artifact-readback job alone was rerun; the four successful target-shard jobs and successful finalizer were reused, not re-executed. Finalization artifact [#17990946026](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/52145873555/artifacts/17990946026) was independently read back and verified. Its report SHA-256 is `1a4ed0f5854f8e63494ef05b547c2e4bd5f7a23e5af34ff957024fd607d2d85c`.
+
+| Measure | Observed value |
+|---|---:|
+| Logical target requests | 100 |
+| Succeeded / failed / unresolved | 100 / 0 / 0 |
+| API usage snapshots | 100 / 100; telemetry complete |
+| Aggregate API elapsed | 42,094 ms |
+| Admission timestamp | 2026-12-27 17:19:22 UTC |
+| First target shard started | 2026-12-27 17:34:51 UTC |
+| Last target shard completed | 2026-12-27 17:35:50 UTC |
+| Terminal state read-back | 2026-12-27 17:36:18.709 UTC |
+| Admission-to-terminal elapsed | 1,016,709 ms |
+| Formal end-to-end observed rate | 5.9 logical requests/minute |
+| Capacity qualification | **False** — `END_TO_END_RATE_BELOW_100_PER_MINUTE` |
+
+The target-shard execution window was approximately 59 seconds, but the batch waited about 15 minutes between durable admission and the first target shard. The formal end-to-end metric intentionally includes that queue/dispatch delay and the terminal-state read-back; the shorter shard window and aggregate API elapsed are not substitutes for end-to-end throughput. The report records no secondary-rate-limit signal.
+
+This is one completed read-heavy, distinct-target observation (n=1), not a five-sample population. It does not complete the repeated-target workload, does not prove sustainable 100/minute ingress, and does not justify production admission, concurrency, reservation, or retry defaults. Keep #9898, #13643, and #13790 open. No target reads were replayed for the successful artifact-readback retry.
