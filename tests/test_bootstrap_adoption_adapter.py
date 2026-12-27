@@ -652,6 +652,16 @@ class BootstrapAdoptionAdapterTests(unittest.TestCase):
         self.assertEqual(mapped.stage, "gateway_child_qualification")
         self.assertEqual(mapped.error_code, "GATEWAY_SOURCE_READ_UNAVAILABLE")
 
+    def test_unsupported_destination_branch_policy_is_a_stable_deferred_conflict(self):
+        failure = _adapter_error(
+            ValueError("DESTINATION_BRANCH_POLICY_UNSUPPORTED"),
+            "template_update_preview",
+        )
+        self.assertEqual(failure.category, "DESTINATION_CONFLICT")
+        self.assertEqual(failure.error_code, "DESTINATION_BRANCH_POLICY_UNSUPPORTED")
+        self.assertIn("machine-readable contract", failure.summary)
+        self.assertNotIn("github-repository-bootstrap/", failure.summary)
+
     def test_unexpected_preview_exception_includes_safe_diagnostic(self):
         failure = _adapter_error(
             TypeError("combine_composite_plan() missing required destination_base_sha"),
