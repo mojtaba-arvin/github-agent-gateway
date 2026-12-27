@@ -93,6 +93,8 @@ class CanonicalContractTests(unittest.TestCase):
         queue = (ROOT / ".github/workflows/gateway-inbox-batch-queue.yml").read_text(encoding="utf-8")
         self.assertIn("group: gateway-inbox-state-reconciliation", admission)
         self.assertIn("run: python scripts/recover_gateway_batch_admissions.py", admission)
+        self.assertIn("continue-on-error: true", admission)
+        self.assertIn("timeout-minutes: 5", admission)
         self.assertIn("run: python scripts/process_gateway_batch_queue.py", admission)
         self.assertNotIn("actions/workflows/gateway-inbox-batch-queue.yml/dispatches", admission)
         self.assertIn('    - cron: "*/5 * * * *"', queue)
