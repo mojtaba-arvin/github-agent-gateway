@@ -766,6 +766,10 @@ class GatewayBatchFinalizationRecoveryWorkflowTests(unittest.TestCase):
         self.assertIn("--source-run-id", workflow)
         self.assertIn("--source-run-attempt", workflow)
         self.assertIn("inputs.gateway_request_id", workflow)
+        self.assertIn(
+            "run-name: Gateway Batch Apply ${{ inputs.batch_id }} ${{ inputs.dispatch_key }} ${{ inputs.gateway_request_id || 'manual' }}",
+            workflow,
+        )
         self.assertIn("inputs.recovery_nonce", workflow)
         self.assertIn("Gateway Batch Apply ${{ inputs.batch_id }} ${{ inputs.dispatch_key }}", workflow)
 
