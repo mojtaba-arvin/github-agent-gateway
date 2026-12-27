@@ -115,6 +115,61 @@ class BootstrapRepositoryAdminTests(unittest.TestCase):
         self.assertEqual(result["data"]["branch_enforcement"]["status"], "NOT_CONFIGURED")
         self.assertFalse(result["data"]["branch_enforcement"]["pinned_blob_shas_verified"])
 
+    def test_audit_accepts_line_wrapped_contents_api_base64(self):
+        class WrappedContentsAuditClient(AuditClient):
+            def get(self, path):
+                result = super().get(path)
+                if "/contents/.github/workflows/branch-name-enforcement.yml?" in path or "/contents/scripts/enforce_branch_name.py?" in path:
+                    encoded = result["content"]
+                    result["content"] = "\\r\\n".join(
+                        encoded[index:index + 64] for index in range(0, len(encoded), 64)
+                    ) + "\\r\\n"
+                return result
+
+        result = execute(request(), client=WrappedContentsAuditClient(),
+            target_info={"full_name": "mojtaba-arvin/resilient-delivery", "id": 123, "default_branch": "main",
+                "owner": {"login": "mojtaba-arvin", "type": "User"},
+                "allow_auto_merge": True, "delete_branch_on_merge": True, "allow_merge_commit": True,
+                "allow_rebase_merge": True, "allow_squash_merge": True},
+            repository_id=123, target_app_id=77, target_installation_id=55, gateway_sha=GATEWAY_SHA)
+        data = result["data"]
+        self.assertEqual(data["branch_enforcement"]["status"], "POST_CREATE_CLEANUP_VERIFIED")
+        self.assertTrue(data["branch_enforcement"]["pinned_blob_shas_verified"])
+        self.assertEqual(data["status"], "MATCH")
+
+    def test_invalid_contents_api_base64_fails_closed(self):
+        class InvalidBase64AuditClient(AuditClient):
+            def get(self, path):
+                result = super().get(path)
+                if "/contents/.github/workflows/branch-name-enforcement.yml?" in path:
+                    result["content"] = "%%%not-base64%%%"
+                return result
+
+        result = execute(request(), client=InvalidBase64AuditClient(),
+            target_info={"full_name": "mojtaba-arvin/resilient-delivery", "id": 123, "default_branch": "main",
+                "owner": {"login": "mojtaba-arvin", "type": "User"},
+                "allow_auto_merge": True, "delete_branch_on_merge": True, "allow_merge_commit": True,
+                "allow_rebase_merge": True, "allow_squash_merge": True},
+            repository_id=123, target_app_id=77, target_installation_id=55, gateway_sha=GATEWAY_SHA)
+        self.assertEqual(result["data"]["branch_enforcement"]["status"], "NOT_CONFIGURED")
+        self.assertEqual(result["data"]["branch_enforcement"]["error_type"], "Error")
+
+    def test_missing_guard_file_fails_closed(self):
+        class MissingGuardAuditClient(AuditClient):
+            def get(self, path):
+                if "/contents/.github/workflows/branch-name-enforcement.yml?" in path:
+                    raise GitHubAPIError(404, "Guard workflow not found")
+                return super().get(path)
+
+        result = execute(request(), client=MissingGuardAuditClient(),
+            target_info={"full_name": "mojtaba-arvin/resilient-delivery", "id": 123, "default_branch": "main",
+                "owner": {"login": "mojtaba-arvin", "type": "User"},
+                "allow_auto_merge": True, "delete_branch_on_merge": True, "allow_merge_commit": True,
+                "allow_rebase_merge": True, "allow_squash_merge": True},
+            repository_id=123, target_app_id=77, target_installation_id=55, gateway_sha=GATEWAY_SHA)
+        self.assertEqual(result["data"]["branch_enforcement"]["status"], "NOT_CONFIGURED")
+        self.assertEqual(result["data"]["branch_enforcement"]["error_type"], "GitHubAPIError")
+
     def test_forbidden_repository_admin_read_is_reported(self):
         class ForbiddenAuditClient(AuditClient):
             def paginate(self, path):
