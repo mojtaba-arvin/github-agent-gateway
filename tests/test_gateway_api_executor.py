@@ -6493,6 +6493,7 @@ class PullRequestAutoMergeEnableExecutionTests(unittest.TestCase):
         def __init__(self, *, pr_overrides=None, before_auto_merge=None, after_auto_merge=None):
             self.metadata = {
                 "id": 123,
+                "node_id": "REPO_node_123",
                 "full_name": REPO,
                 "allow_auto_merge": True,
                 "allow_squash_merge": True,
@@ -6514,6 +6515,7 @@ class PullRequestAutoMergeEnableExecutionTests(unittest.TestCase):
             self.before_auto_merge = before_auto_merge
             self.after_auto_merge = after_auto_merge
             self.graphql_calls = []
+            self.pr_read_count = 0
             self.get_calls = []
 
         def get(self, path):
@@ -6529,6 +6531,19 @@ class PullRequestAutoMergeEnableExecutionTests(unittest.TestCase):
                 raise AssertionError("unexpected request " + method + " " + path)
             self.graphql_calls.append(payload)
             query = payload["query"]
+            if "query GatewayRepositoryAutoMergeSettings" in query:
+                return ({
+                    "data": {
+                        "node": {
+                            "id": "REPO_node_123",
+                            "nameWithOwner": REPO,
+                            "autoMergeAllowed": self.metadata.get("allow_auto_merge", True),
+                            "mergeCommitAllowed": self.metadata.get("allow_merge_commit", True),
+                            "squashMergeAllowed": self.metadata.get("allow_squash_merge", True),
+                            "rebaseMergeAllowed": self.metadata.get("allow_rebase_merge", True),
+                        },
+                    },
+                }, {})
             if "mutation GatewayEnablePullRequestAutoMerge" in query:
                 return ({
                     "data": {
@@ -6537,7 +6552,11 @@ class PullRequestAutoMergeEnableExecutionTests(unittest.TestCase):
                         },
                     },
                 }, {})
-            if len(self.graphql_calls) == 1:
+            if "query GatewayPullRequestAutoMergeState" in query:
+                self.pr_read_count += 1
+                observed_auto_merge = self.before_auto_merge if self.pr_read_count == 1 else (
+                    self.after_auto_merge or {"mergeMethod": "SQUASH"}
+                )
                 return ({
                     "data": {
                         "node": {
@@ -6545,21 +6564,11 @@ class PullRequestAutoMergeEnableExecutionTests(unittest.TestCase):
                             "state": "OPEN",
                             "isDraft": False,
                             "headRefOid": SHA,
-                            "autoMergeRequest": self.before_auto_merge,
+                            "autoMergeRequest": observed_auto_merge,
                         },
                     },
                 }, {})
-            return ({
-                "data": {
-                    "node": {
-                        "id": "PR_node_7",
-                        "state": "OPEN",
-                        "isDraft": False,
-                        "headRefOid": SHA,
-                        "autoMergeRequest": self.after_auto_merge or {"mergeMethod": "SQUASH"},
-                    },
-                },
-            }, {})
+            raise AssertionError("unexpected GraphQL operation")
 
     def test_enable_auto_merge_uses_expected_head_and_independent_readback(self):
         client = self.Client()
@@ -6568,8 +6577,8 @@ class PullRequestAutoMergeEnableExecutionTests(unittest.TestCase):
         self.assertEqual(result["status"], "ok")
         self.assertTrue(result["data"]["verified"])
         self.assertFalse(result["data"]["already_enabled"])
-        self.assertEqual(len(client.graphql_calls), 3)
-        mutation = client.graphql_calls[1]
+        self.assertEqual(len(client.graphql_calls), 4)
+        mutation = client.graphql_calls[2]
         self.assertIn("enablePullRequestAutoMerge", mutation["query"])
         self.assertEqual(mutation["variables"], {
             "pullRequestId": "PR_node_7",
@@ -6589,7 +6598,7 @@ class PullRequestAutoMergeEnableExecutionTests(unittest.TestCase):
         self.assertEqual(result["status"], "ok")
         self.assertTrue(result["data"]["already_enabled"])
         self.assertTrue(result["data"]["verified"])
-        self.assertEqual(len(client.graphql_calls), 1)
+        self.assertEqual(len(client.graphql_calls), 2)
 
     def test_enable_auto_merge_rejects_conflicting_existing_method(self):
         client = self.Client(before_auto_merge={"mergeMethod": "REBASE"})
@@ -6597,7 +6606,7 @@ class PullRequestAutoMergeEnableExecutionTests(unittest.TestCase):
             result = execute(self._request(), "app-token")
         self.assertEqual(result["status"], "error")
         self.assertEqual(result["data"]["errors"][0]["code"], "AUTO_MERGE_METHOD_CONFLICT")
-        self.assertEqual(len(client.graphql_calls), 1)
+        self.assertEqual(len(client.graphql_calls), 2)
 
     def test_enable_auto_merge_fails_closed_for_stale_head_and_non_clean_state(self):
         cases = [
@@ -6621,15 +6630,15 @@ class PullRequestAutoMergeEnableExecutionTests(unittest.TestCase):
         with patch("gateway.api_executor.GitHubClient", return_value=client):
             result = execute(self._request(), "app-token")
         self.assertEqual(result["data"]["errors"][0]["code"], "REPOSITORY_AUTO_MERGE_DISABLED")
-        self.assertEqual(client.get_calls, ["/repos/" + REPO])
-        self.assertEqual(client.graphql_calls, [])
+        self.assertEqual(client.get_calls, ["/repos/" + REPO, "/repos/" + REPO + "/pulls/7"])
+        self.assertEqual(len(client.graphql_calls), 1)
 
         client = self.Client()
         client.metadata["allow_squash_merge"] = False
         with patch("gateway.api_executor.GitHubClient", return_value=client):
             result = execute(self._request(), "app-token")
         self.assertEqual(result["data"]["errors"][0]["code"], "MERGE_METHOD_DISABLED")
-        self.assertEqual(client.graphql_calls, [])
+        self.assertEqual(len(client.graphql_calls), 1)
 
     def test_enable_auto_merge_readback_mismatch_is_not_success(self):
         client = self.Client(after_auto_merge={"mergeMethod": "REBASE"})
