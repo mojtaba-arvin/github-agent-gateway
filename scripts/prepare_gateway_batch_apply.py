@@ -23,6 +23,7 @@ from gateway.batch_lifecycle import (
     render_batch_state,
 )
 from gateway.installation_inventory import fetch_public_installation_inventory
+from gateway.batch_sharding import build_worker_shards
 
 
 API = "https://api.github.com"
@@ -164,26 +165,31 @@ def main() -> int:
         if group["worker_id"] != item["worker_id"]:
             raise SystemExit("Gateway batch target group has conflicting worker identities")
         group["request_ids"].append(item["request_id"])
-    matrix = [
+    target_groups = [
         {"target_index": index, **group}
         for index, group in enumerate(sorted(grouped.values(), key=lambda value: value["repository"].casefold()), start=1)
     ]
-    if not matrix:
+    if not target_groups:
         raise SystemExit("Gateway batch has no pending target groups")
+    # Four shards are the first measured-safe profile. Every shard token is
+    # restricted to its own repositories; each target group remains indivisible.
+    shards = build_worker_shards(target_groups, max_workers=4)
     output = os.environ.get("GITHUB_OUTPUT")
     if not output:
         raise SystemExit("GITHUB_OUTPUT is unavailable")
     with open(output, "a", encoding="utf-8") as handle:
-        handle.write("matrix=" + json.dumps(matrix, sort_keys=True, separators=(",", ":")) + "\n")
-        handle.write("target_count=" + str(len(matrix)) + "\n")
-        handle.write("leased_subrequest_count=" + str(sum(len(group["request_ids"]) for group in matrix)) + "\n")
+        handle.write("matrix=" + json.dumps(shards, sort_keys=True, separators=(",", ":")) + "\\n")
+        handle.write("target_count=" + str(len(target_groups)) + "\\n")
+        handle.write("shard_count=" + str(len(shards)) + "\\n")
+        handle.write("leased_subrequest_count=" + str(sum(len(group["request_ids"]) for group in target_groups)) + "\\n")
     print(json.dumps({
         "status": "BATCH_RUN_CORRELATED_AND_LEASED",
         "batch_id": args.batch_id,
         "run_id": run_id,
         "run_attempt": run_attempt,
-        "target_count": len(matrix),
-        "subrequest_count": sum(len(group["request_ids"]) for group in matrix),
+        "target_count": len(target_groups),
+        "shard_count": len(shards),
+        "subrequest_count": sum(len(group["request_ids"]) for group in target_groups),
     }, sort_keys=True))
     return 0
 
