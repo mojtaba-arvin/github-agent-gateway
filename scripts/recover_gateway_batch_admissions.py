@@ -29,6 +29,7 @@ def graphql(token: str, repository: str) -> list[dict]:
           ... on Issue {
             number
             body
+            labels(first: 100) { nodes { name } }
           }
         }
       }
@@ -137,8 +138,17 @@ def find_unadmitted_issues(token: str, repository: str, issues: list[dict]) -> l
             raise RuntimeError("batch admission recovery returned an invalid Issue")
         if not issue["body"].startswith(BATCH_MARKER + "\n"):
             continue
+        labels = issue.get("labels")
+        label_nodes = labels.get("nodes") if isinstance(labels, dict) else None
+        if not isinstance(label_nodes, list):
+            raise RuntimeError("batch admission recovery label inventory is incomplete")
+        has_batch_label = any(
+            isinstance(label, dict) and label.get("name") == "gateway-batch"
+            for label in label_nodes
+        )
         comments = list_comments(token, repository, issue["number"])
-        if not has_trusted_state(issue, comments):
+        has_state = has_trusted_state(issue, comments)
+        if not has_state or not has_batch_label:
             pending.append(issue)
     return pending
 
