@@ -562,7 +562,7 @@ def _diagnose_release_workflow_retry(
             dispatch.get("method") != "POST" or dispatch.get("accepted") is not True
             or dispatch.get("outcome") != "accepted" or dispatch.get("http_status") != 200
             or dispatch.get("retry_safe") is not False
-            or dispatch_match is None or len(readbacks) != 1 or len(run_matches) != 1
+            or dispatch_match is None or not isinstance(readbacks, list) or len(readbacks) != 1 or len(run_matches) != 1
         ):
             return _unresolved(
                 ReasonCode.REACHABLE_PARTIAL_WRITE.value,
