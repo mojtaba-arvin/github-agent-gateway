@@ -168,11 +168,12 @@ def end_to_end_capacity_qualification(
         elapsed_ms = int((readback - admitted).total_seconds() * 1000)
         if elapsed_ms < 0:
             raise BatchUsageError("terminal state read-back cannot precede durable admission")
-        observed_rate = round((logical_count * 60_000) / elapsed_ms, 2) if elapsed_ms > 0 else 0.0
+        raw_rate = (logical_count * 60_000) / elapsed_ms if elapsed_ms > 0 else 0.0
+        observed_rate = round(raw_rate, 2)
 
     if logical_count < 100:
         reasons.append("COHORT_BELOW_100_LOGICAL_REQUESTS")
-    if observed_rate is None or observed_rate < 100:
+    if elapsed_ms is None or elapsed_ms <= 0 or logical_count * 60_000 < 100 * elapsed_ms:
         reasons.append("END_TO_END_RATE_BELOW_100_PER_MINUTE")
     if not telemetry_complete:
         reasons.append("API_TELEMETRY_INCOMPLETE")
