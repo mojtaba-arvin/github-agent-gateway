@@ -144,6 +144,8 @@ def resolve_source_run_identity(
     if (source_run_id is None) != (source_run_attempt is None):
         raise RuntimeError("source run ID and attempt must be supplied together")
     if source_run_id is not None and source_run_attempt is not None:
+        if type(source_run_id) is not int or type(source_run_attempt) is not int:
+            raise RuntimeError("source workflow run identity must use integer values")
         run_id, run_attempt = source_run_id, source_run_attempt
     else:
         try:
