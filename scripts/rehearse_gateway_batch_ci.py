@@ -28,6 +28,7 @@ from gateway.batch_observability import (
     canonical_digest as usage_digest,
     normalize_api_usage_snapshot,
 )
+from scripts.finalize_gateway_batch import build_finalization_report
 
 
 BATCH_ID = "gateway-batch-20261227-deadbeef"
@@ -224,23 +225,19 @@ def main() -> int:
         logical_request_count=len(state["subrequests"]),
         missing_usage_count=0,
     )
-    report = {
-        "status": state["status"].upper(),
-        "batch_id": batch.batch_id,
-        "manifest_digest": batch.manifest_digest,
-        "run_id": RUN_ID,
-        "run_attempt": RUN_ATTEMPT,
-        "subrequest_count": len(state["subrequests"]),
+    report = build_finalization_report(
+        state,
+        usage_summary,
+        run_id=RUN_ID,
+        run_attempt=RUN_ATTEMPT,
+        terminal_state_readback_at="2026-12-27T06:04:01Z",
+    )
+    report.update({
+        "evidence_class": "CI_REHEARSAL_ONLY",
         "target_group_count": len(target_groups),
         "shard_count": len(shards),
         "max_parallel_workers": 4,
-        "succeeded_count": sum(1 for item in state["subrequests"] if item["status"] == "succeeded"),
-        "failed_count": sum(1 for item in state["subrequests"] if item["status"] == "failed"),
-        "unresolved_count": sum(1 for item in state["subrequests"] if item["status"] == "unresolved"),
-        "final_result_digest": state["final_result_digest"],
-        "api_usage": usage_summary,
-        "capacity_qualified": usage_summary["capacity_qualified"],
-    }
+    })
     (output_dir / "gateway-batch-finalization-report.json").write_text(
         json.dumps(report, sort_keys=True, separators=(",", ":")) + "\n",
         encoding="utf-8",
