@@ -85,6 +85,45 @@ class GatewayBatchRequestTests(unittest.TestCase):
             "mojtaba-arvin/repo-one", "mojtaba-arvin/repo-two"
         ])
 
+    def test_twenty_distinct_public_targets_parse_and_group_without_truncation(self):
+        repositories = [
+            "mojtaba-arvin/phdnews-md",
+            "mojtaba-arvin/agent-native",
+            "mojtaba-arvin/ghif",
+            "mojtaba-arvin/ai-service-marketplace",
+            "mojtaba-arvin/health-monitoring-helmet",
+            "mojtaba-arvin/resilient-delivery",
+            "mojtaba-arvin/video-service",
+            "mojtaba-arvin/voxpipe",
+            "mojtaba-arvin/openstrategist",
+            "mojtaba-arvin/github-repository-bootstrap",
+            "mojtaba-arvin/demand-forecast-kit",
+            "mojtaba-arvin/android-sim-call-recorder",
+            "mojtaba-arvin/ios-sim-call-recorder",
+            "mojtaba-arvin/remote-vault-contract",
+            "mojtaba-arvin/data-to-decision-copilot",
+            "mojtaba-arvin/prefetchguard",
+            "mojtaba-arvin/fastfeed",
+            "mojtaba-arvin/open-ielts-strategy",
+            "mojtaba-arvin/django-api-versioning",
+            "mojtaba-arvin/gh-fleet",
+        ]
+        body = batch_body([
+            item(request(f"gateway-20261227-{index:04d}", repository), f"idempotency-key-{index:04d}")
+            for index, repository in enumerate(repositories, 1)
+        ])
+        batch = parse_batch_body(
+            body,
+            public_repositories=set(repositories),
+            require_public_targets=True,
+        )
+        self.assertEqual(len(batch.subrequests), 20)
+        self.assertEqual(len(batch.target_groups()), 20)
+        self.assertEqual(
+            [group.repository for group in batch.target_groups()],
+            repositories,
+        )
+
     def test_repeated_targets_are_grouped_for_sequential_execution(self):
         body = batch_body([
             item(request("gateway-20261227-0001", "mojtaba-arvin/repo-one"), "idempotency-key-0001"),
