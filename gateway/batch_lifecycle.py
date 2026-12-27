@@ -274,7 +274,7 @@ def batch_finalization_digest(state: dict[str, Any]) -> str:
 def render_batch_state(state: dict[str, Any]) -> str:
     """Serialize a validated state marker without including raw target responses."""
     _validate_state(state)
-    body = BATCH_STATE_MARKER + "\\n" + json.dumps(
+    body = BATCH_STATE_MARKER + "\n" + json.dumps(
         state, sort_keys=True, separators=(",", ":"), ensure_ascii=False
     )
     if len(body.encode("utf-8")) > 60_000:
@@ -290,7 +290,7 @@ def parse_batch_state(body: str) -> dict[str, Any]:
     if not lines or lines[0] != BATCH_STATE_MARKER:
         raise BatchLifecycleError("missing exact batch state marker")
     try:
-        state = strict_json_loads("\\n".join(lines[1:]).strip())
+        state = strict_json_loads("\n".join(lines[1:]).strip())
     except (TaskError, TypeError, ValueError) as exc:
         raise BatchLifecycleError("batch state marker contains invalid or duplicate-key JSON") from exc
     _validate_state(state)
