@@ -75,7 +75,8 @@
           "completed_at": { "type": "string", "maxLength": 32 },
           "dispatch_run_id": { "type": "string", "maxLength": 20 },
           "dispatch_run_attempt": { "type": "integer", "minimum": 1 },
-          "error_code": { "type": "string", "maxLength": 64 }
+          "error_code": { "type": "string", "maxLength": 64 },
+          "result_worker_id": { "type": "string", "maxLength": 128 }
         }
       }
     },
