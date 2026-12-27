@@ -8,7 +8,7 @@ This repository implements the self-hosted GitHub Agent Gateway. The current pub
 - Authentication: actor identity is derived from the GitHub Issue event and checked against the fork-local trusted actor allowlist.
 - Target authorization: the Gateway verifies the exact target repository is included in the operator's GitHub App installation.
 - Credential handling: a short-lived installation token is minted for one target repository and the minimum permissions required by the registered operation.
-- Execution: only registered REST and bounded GraphQL operations are accepted; no arbitrary URL, host, shell command, or unrestricted GraphQL is exposed.
+- Execution: only registered REST and bounded GraphQL operations are accepted; no arbitrary URL, host, shell command, or unrestricted GraphQL is exposed. GH-029 is a fixed, exact-PR Auto-merge mutation with expected-head protection and independent read-back; it does not widen GH-004's generic GraphQL mutation allowlist.
 - Results: the request Issue receives a sanitized result and exact workflow correlation. A preview or dispatch is not operation success.
 
 ## Capability source of truth

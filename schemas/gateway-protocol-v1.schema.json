@@ -86,7 +86,8 @@
         "repository.process_pause.get",
         "repository.process_pause.set",
         "rest.repository.merge_settings.update",
-        "rest.rate_limit.get"
+        "rest.rate_limit.get",
+        "rest.pull_requests.auto_merge.enable"
       ]
     },
     "target": {

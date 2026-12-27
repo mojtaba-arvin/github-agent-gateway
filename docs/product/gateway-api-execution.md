@@ -49,6 +49,7 @@ The machine-readable catalog is [docs/gateway/github-app-capabilities.json](../r
 | GH-012 | `rest.repository.metadata.get`, `rest.repository.metadata.update` (Description, Topics, and boolean `is_template`) |
 | GH-024 | `rest.repository.auto_merge.update` (repository-level Auto-merge capability only; strict boolean and read-back) |
 | GH-027 | `rest.repository.merge_settings.update` (allowlisted merge-method booleans only; strict partial updates and read-back) |
+| GH-029 | `rest.pull_requests.auto_merge.enable` (fixed, guarded per-PR GraphQL mutation; exact head precondition and independent read-back) |
 | GH-013 | `rest.rulesets.list`, `rest.rulesets.get`, `rest.branch_protection.get` |
 | GH-014 | `rest.rulesets.create/update/delete` (repository-scoped; live E2E verified) |
 | GH-016 | `rest.pull_request.review_comment.create` |

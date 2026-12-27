@@ -102,6 +102,10 @@ To enable or disable GitHub's template-repository flag, use the registered `rest
 
 To enable or disable repository-level merge settings, use the registered `rest.repository.auto_merge.update` operation with required `allow_auto_merge` and optional `delete_branch_on_merge` boolean values in `params`. This GH-024 operation requires Administration:write on the exact target repository, changes only supplied fields, and verifies each by independent read-back. It preserves all unrelated repository settings. It does **not** enable Auto-merge on any individual pull request; each eligible PR requires its own separate Auto-merge action, and GitHub's required checks, reviews, merge method, and branch protections remain authoritative.
 
+### Per-pull-request Auto-merge (GH-029)
+
+To enable GitHub Auto-merge for one exact PR, use `rest.pull_requests.auto_merge.enable` with `pull_number`, the full current `expected_head_sha`, and `merge_method` (`merge`, `squash`, or `rebase`). This operation requires `pull_requests:write` on the exact target installation. The PR must be open, unmerged, non-draft, from and into the target repository, have the exact expected head SHA, and have a confirmed clean mergeable state. Repository-level Auto-merge and the selected merge method must already be enabled. The Gateway uses a fixed `enablePullRequestAutoMerge` mutation and verifies the exact PR node, state, head SHA, and method by independent read-back. An existing identical Auto-merge method is an idempotent success; a different existing method is rejected. This action never changes repository settings, directly merges a PR, bypasses protections, or updates a PR branch. GitHub still enforces required checks, reviews, and branch protections.
+
 ## Result handling
 
 - Do not report success from Issue creation, Preview, or workflow dispatch alone.

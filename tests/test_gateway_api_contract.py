@@ -240,6 +240,30 @@ class GatewayRequestContractTests(unittest.TestCase):
             schema = json.loads((root / schema_path).read_text(encoding="utf-8"))
             self.assertIn("rest.repository.auto_merge.update", schema["properties"]["operation"]["enum"])
 
+    def test_gh029_contract_requires_exact_pull_request_head_and_merge_method(self):
+        params = {
+            "pull_number": 12,
+            "expected_head_sha": SHA,
+            "merge_method": "squash",
+        }
+        parsed = parse_request(body("rest.pull_requests.auto_merge.enable", params))
+        self.assertEqual(parsed.permissions, {"pull_requests": "write"})
+        self.assertEqual(parsed.spec.capability_id, "GH-029")
+        self.assertEqual(parsed.spec.required, frozenset(params))
+        self.assertEqual(CAPABILITY_TRANSPORTS["GH-029"], ("rest.pull_requests.auto_merge.enable",))
+        self.assertTrue(parsed.spec.high_risk)
+        for invalid in (
+            {**params, "pull_number": True},
+            {**params, "pull_number": 0},
+            {**params, "expected_head_sha": "A" * 40},
+            {**params, "expected_head_sha": "not-a-sha"},
+            {**params, "merge_method": "fast-forward"},
+            {**params, "merge_method": []},
+            {**params, "unexpected": True},
+        ):
+            with self.subTest(params=invalid), self.assertRaises(TaskError):
+                parse_request(body("rest.pull_requests.auto_merge.enable", invalid))
+
     def test_gh024_parser_accepts_only_boolean_delete_branch_on_merge(self):
         parsed = parse_request(body("rest.repository.auto_merge.update", {
             "allow_auto_merge": True,
