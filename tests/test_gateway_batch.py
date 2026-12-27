@@ -4,6 +4,8 @@ import json
 from pathlib import Path
 import unittest
 
+from scripts.build_gateway_batch import build_batch_issue
+
 from gateway.batch_request import (
     BATCH_MARKER,
     BatchRequestError,
@@ -36,6 +38,19 @@ def item(request_data, key):
 
 
 class GatewayBatchRequestTests(unittest.TestCase):
+    def test_issue_builder_emits_canonical_title_and_digest_bound_body(self):
+        title, body = build_batch_issue(
+            "gateway-batch-20261227-abcd1234",
+            [item(request("gateway-20261227-0001", "mojtaba-arvin/repo-one"), "idempotency-key-0001")],
+            "2026-12-27T06:00:00Z",
+        )
+        self.assertEqual(
+            title,
+            "[Gateway Batch] gateway-batch-20261227-abcd1234 — 1 read-only requests",
+        )
+        parsed = parse_batch_body(body)
+        self.assertEqual(parsed.manifest_digest, body.split('"manifest_digest":"', 1)[1].split('"', 1)[0])
+
     def test_valid_public_batch_parses_and_groups_distinct_targets(self):
         body = batch_body([
             item(request("gateway-20261227-0001", "mojtaba-arvin/repo-one"), "idempotency-key-0001"),
