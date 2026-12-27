@@ -33,6 +33,7 @@ from gateway.batch_lifecycle import (
 from gateway.batch_request import parse_batch_body
 from gateway.batch_observability import (
     aggregate_api_usage,
+    end_to_end_capacity_qualification,
     canonical_digest as usage_digest,
     normalize_api_usage_snapshot,
 )
@@ -97,7 +98,7 @@ def latest_state(token: str, repository: str, issue_number: int, batch):
     return states[-1]
 
 
-def append_state(token: str, repository: str, issue_number: int, state: dict) -> None:
+def append_state(token: str, repository: str, issue_number: int, state: dict) -> str:
     marker = render_batch_state(state)
     created = api(token, "POST", f"/repos/{repository}/issues/{issue_number}/comments", {"body": marker})
     comment_id = created.get("id") if isinstance(created, dict) else None
@@ -112,6 +113,48 @@ def append_state(token: str, repository: str, issue_number: int, state: dict) ->
         or author.get("login") not in TRUSTED_STATE_AUTHORS
     ):
         raise RuntimeError("Gateway batch final state read-back failed")
+    return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def build_finalization_report(
+    state: dict,
+    usage_summary: dict,
+    *,
+    run_id: int,
+    run_attempt: int,
+    terminal_state_readback_at: str,
+) -> dict:
+    succeeded = sum(1 for item in state["subrequests"] if item["status"] == "succeeded")
+    failed = sum(1 for item in state["subrequests"] if item["status"] == "failed")
+    unresolved = sum(1 for item in state["subrequests"] if item["status"] == "unresolved")
+    qualification = end_to_end_capacity_qualification(
+        admitted_at=state.get("admitted_at"),
+        terminal_state_readback_at=terminal_state_readback_at,
+        logical_request_count=len(state["subrequests"]),
+        telemetry_complete=usage_summary["telemetry_complete"],
+        succeeded_count=succeeded,
+        failed_count=failed,
+        unresolved_count=unresolved,
+        secondary_rate_limit_observed=usage_summary["secondary_rate_limit_observed"],
+    )
+    return {
+        "schema_version": 2,
+        "status": state["status"].upper(),
+        "batch_id": state["batch_id"],
+        "manifest_digest": state["manifest_digest"],
+        "run_id": run_id,
+        "run_attempt": run_attempt,
+        "subrequest_count": len(state["subrequests"]),
+        "succeeded_count": succeeded,
+        "failed_count": failed,
+        "unresolved_count": unresolved,
+        "admitted_at": state.get("admitted_at"),
+        "finalized_at": state.get("finalized_at"),
+        "terminal_state_readback_at": terminal_state_readback_at,
+        "final_result_digest": state["final_result_digest"],
+        "api_usage": usage_summary,
+        **qualification,
+    }
 
 
 def digest(value: dict) -> str:
@@ -206,26 +249,19 @@ def main() -> int:
                     completed_at=completed_at,
                 )
         state = finalize_batch_state(state, finalized_at=completed_at)
-        append_state(token, repository, args.issue_number, state)
+        terminal_state_readback_at = append_state(token, repository, args.issue_number, state)
         usage_summary = aggregate_api_usage(
             [],
             logical_request_count=len(state["subrequests"]),
             missing_usage_count=len(state["subrequests"]),
         )
-        report = {
-            "status": state["status"].upper(),
-            "batch_id": args.batch_id,
-            "manifest_digest": args.manifest_digest,
-            "run_id": run_id,
-            "run_attempt": run_attempt,
-            "subrequest_count": len(state["subrequests"]),
-            "succeeded_count": sum(1 for item in state["subrequests"] if item["status"] == "succeeded"),
-            "failed_count": sum(1 for item in state["subrequests"] if item["status"] == "failed"),
-            "unresolved_count": sum(1 for item in state["subrequests"] if item["status"] == "unresolved"),
-            "final_result_digest": state["final_result_digest"],
-            "api_usage": usage_summary,
-            "capacity_qualified": usage_summary["capacity_qualified"] and state["status"] == "completed" and sum(1 for item in state["subrequests"] if item["status"] == "succeeded") == len(state["subrequests"]),
-        }
+        report = build_finalization_report(
+            state,
+            usage_summary,
+            run_id=run_id,
+            run_attempt=run_attempt,
+            terminal_state_readback_at=terminal_state_readback_at,
+        )
     elif (
         state.get("status") == "running"
         and state.get("dispatch_outcome") == "dispatched"
@@ -371,26 +407,19 @@ def main() -> int:
                     completed_at=completed_at,
                 )
         state = finalize_batch_state(state, finalized_at=completed_at)
-        append_state(token, repository, args.issue_number, state)
+        terminal_state_readback_at = append_state(token, repository, args.issue_number, state)
         usage_summary = aggregate_api_usage(
             usage_by_request.values(),
             logical_request_count=len(state["subrequests"]),
             missing_usage_count=len(state["subrequests"]) - len(usage_by_request),
         )
-        report = {
-            "status": state["status"].upper(),
-            "batch_id": args.batch_id,
-            "manifest_digest": args.manifest_digest,
-            "run_id": run_id,
-            "run_attempt": run_attempt,
-            "subrequest_count": len(state["subrequests"]),
-            "succeeded_count": sum(1 for item in state["subrequests"] if item["status"] == "succeeded"),
-            "failed_count": sum(1 for item in state["subrequests"] if item["status"] == "failed"),
-            "unresolved_count": sum(1 for item in state["subrequests"] if item["status"] == "unresolved"),
-            "final_result_digest": state["final_result_digest"],
-            "api_usage": usage_summary,
-            "capacity_qualified": usage_summary["capacity_qualified"] and state["status"] == "completed" and sum(1 for item in state["subrequests"] if item["status"] == "succeeded") == len(state["subrequests"]),
-        }
+        report = build_finalization_report(
+            state,
+            usage_summary,
+            run_id=run_id,
+            run_attempt=run_attempt,
+            terminal_state_readback_at=terminal_state_readback_at,
+        )
     else:
         raise SystemExit("Gateway batch finalizer run does not match the durable dispatch state")
 
