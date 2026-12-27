@@ -1,0 +1,104 @@
+# ADR-0010: Durable batch envelopes for high-throughput read-only operations
+
+- Status: Proposed
+- Date: 2026-12-27
+- Owners: Gateway maintainers
+- Tracking: [#17702](https://github.com/mojtaba-arvin/github-agent-gateway/issues/17702), [#13643](https://github.com/mojtaba-arvin/github-agent-gateway/issues/13643), [#9898](https://github.com/mojtaba-arvin/github-agent-gateway/issues/9898)
+- Related: [ADR-0001](ADR-0001-gateway-control-plane-quota-isolation.md), [ADR-0002](ADR-0002-request-lifecycle-reconciliation.md), [ADR-0003](ADR-0003-bounded-sequential-queue-batches.md), [ADR-0006](ADR-0006-asynchronous-apply-dispatch.md), [ADR-0008](ADR-0008-api-and-actions-capacity-management.md), [ADR-0009](ADR-0009-gateway-delivery-finalization-boundary.md)
+
+## Context
+
+The current Issue Inbox represents one logical request with one GitHub Issue. A dispatched request also requires queue-state writes, a workflow dispatch, and a terminal receipt. Raising `queue_max_batch` or `dispatch_max_workers` does not remove this per-request content-generation cost.
+
+GitHub's published [secondary rate limits](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api) state that content-generating requests are generally limited to 80/minute and 500/hour, including actions through the web UI, REST API, and GraphQL API. One hundred separate GitHub Issues per minute would be 6,000 Issue creations/hour before Gateway bookkeeping or execution. Therefore the current one-Issue-per-logical-request model cannot safely meet 100 logical requests/minute, regardless of its primary Core or GraphQL budget.
+
+The current App installation has observed primary Core and GraphQL budgets of 12,300/hour, but those primary budgets do not override the secondary content-generation limit. A different durable envelope is required if the 100/minute target is to mean logical read-only subrequests rather than 100 separate GitHub Issues or 100 content-generating target mutations.
+
+This ADR is a proposal only. It does not change the existing Issue Inbox protocol or authorize production concurrency changes.
+
+## Decision proposed
+
+### 1. Keep the Gateway repository as the durable control plane
+
+- Do not introduce an external queue, database, broker, or control-plane service.
+- A single Gateway Issue represents one bounded batch of logical subrequests.
+- The batch Issue body is the immutable manifest; a workflow-authored marker comment records the current batch state and exact manifest digest.
+- The Issue label is only a discovery index. The manifest digest and marker identity remain authoritative.
+- The batch receipt follows ADR-0009: the Gateway Issue is finalized when the exact batch workflow dispatch is confirmed. Child execution outcomes are recorded separately and do not reopen the Gateway receipt.
+
+The proposed transport discriminator is the exact body prefix `gateway-batch:v1` and the reserved machine title prefix `[Gateway Batch]`. Before implementation, the issue-title policy, label policy, validator, tests, and workflows must be updated together. Do not emit this prefix or label before that policy PR is merged.
+
+### 2. Bound and validate the immutable manifest
+
+A v1 manifest contains:
+
+- `schema_version`, `batch_id`, creation timestamp, and canonical manifest digest;
+- at most 100 subrequests;
+- for each subrequest: unique `request_id`, exact target repository, registered operation, validated parameters, and idempotency key.
+
+Validation rules:
+
+- Enforce a strict serialized-size ceiling below GitHub's Issue body limit (proposed maximum 60 KiB).
+- Reject duplicate request IDs, duplicate idempotency keys, malformed operations, unknown parameters, and digest mismatches.
+- V1 is restricted to public target repositories and registered read-only operations such as repository metadata reads. Private target names must not be placed in a public batch Issue.
+- Admit at most one subrequest per target repository in a batch. Duplicate-target requests remain in the durable intake for a later batch; do not relax per-target serialization.
+- Do not put request/response bodies, tokens, raw URLs, or arbitrary target metadata into telemetry or result comments.
+
+### 3. Preserve one queue-state writer
+
+- Keep exactly one serialized writer for batch marker, lease, and label transitions.
+- Read-only discovery may be parallelized, but every state transition must revalidate the batch ID, manifest digest, subrequest ID/digest, current status, lease, and target reservation immediately before writing.
+- The writer claims the batch and records per-subrequest leases in one bounded batch-state marker.
+- The five-request single-Issue path remains supported during migration; single-request and batch envelopes must never be confused or silently converted.
+
+### 4. Dispatch one bounded worker workflow per batch
+
+- The queue scanner dispatches one `gateway-batch-apply.yml` workflow per batch Issue, not one workflow per subrequest.
+- Dispatch inputs contain only the batch Issue number, batch ID, manifest digest, and pinned Gateway SHA. The worker fetches and verifies the exact manifest from the Issue; do not pass the full manifest through workflow inputs.
+- The batch workflow creates one matrix job per admitted subrequest, with a bounded `max-parallel` derived from measured runner capacity. A 100-item matrix does not imply 100 simultaneous runners.
+- Each worker receives an exact target-scoped least-privilege App token and executes only the registered read-only operation.
+- Workers do not write Gateway queue state. They emit sanitized, immutable per-subrequest result records bound to the exact batch run, batch digest, request ID, target hash, and operation.
+- The finalizer runs even when some matrix jobs fail. It validates every result artifact and publishes one bounded batch result comment containing all subrequest terminal outcomes. Do not create one result comment or one workflow dispatch per subrequest.
+
+### 5. Preserve failure, recovery, and idempotency semantics
+
+- A dispatch response is not success until the exact batch workflow run is read back and correlated to the batch ID, manifest digest, target repository, workflow ID/path, ref, and run ID.
+- An ambiguous dispatch is reconciled by exact identity before any retry. Never blindly redispatch an ambiguous batch.
+- The finalizer records each subrequest independently: succeeded, failed, deferred, cancelled, or unresolved. One failed subrequest must not erase successful results from other independent targets.
+- If the batch workflow is cancelled or the finalizer cannot publish a complete result, retain the batch lease evidence and classify unresolved subrequests as requiring exact reconciliation. Do not infer that an expired lease proves no operation occurred.
+- A retry uses a new batch ID and explicit subrequest retry records that preserve the original request IDs and idempotency keys. Never replay a subrequest whose mutation/result is ambiguous.
+- Recovery may inspect closed batch receipts, but must not reopen them or change the Gateway dispatch outcome under ADR-0009.
+
+### 6. Keep rate-limit and runner ledgers separate
+
+- The target is 100 logical **read-only** subrequests/minute, not 100 Issue creations/minute or 100 content-generating target mutations/minute.
+- Measure REST Core, GraphQL points, secondary points, content-generating operations, runner wait, job execution, queue age, and batch finalization separately.
+- A batch cadence of one batch/minute is 60 batch Issues/hour. The expected content-generation budget must include Issue creation, lease/result publication, dispatch, labels, and any target-side writes; the 500/hour ceiling is not a quota allocation or guaranteed allowance.
+- Do not claim the design meets 100/minute until the exact batch flow is measured with no secondary-limit pressure, no runner saturation, no hidden backlog growth, and exact per-subrequest reconciliation.
+- Write-heavy operations remain on the existing single-request path until separately qualified. Do not claim 100 content-generating mutations/minute.
+
+### 7. Migration boundary
+
+- Keep `gateway-request:v1` behavior and existing single-request Issues unchanged.
+- Introduce `gateway-batch:v1` as a separate protocol and discovery label.
+- Do not mass-rewrite historical Issues or infer batch membership from titles, labels, or comments.
+- Roll out read-only batches first. Private targets and write-capable batch operations require a separate privacy and authorization review.
+
+## Consequences
+
+- One durable Issue and one workflow dispatch can represent many logical read-only operations, reducing content-generation overhead while preserving repository-local state.
+- The batch Issue becomes a bounded parent receipt; subrequest identity and terminal outcomes remain individually observable inside the batch manifest/result record.
+- A single writer and per-target exclusion remain mandatory; the matrix parallelizes only independent targets.
+- The batch workflow, artifact schema, and recovery scanner are more complex. Partial completion and cancellation must be tested before any live capacity claim.
+- GitHub Actions runner capacity may still be the limiting resource. A 100-item batch with 20 workers requires measured per-job latency and runner headroom; it is not automatically 100 operations/minute.
+
+## Validation required before acceptance
+
+1. Contract tests for batch schema, size bounds, duplicate IDs, digest binding, operation allowlist, and public-target restriction.
+2. State-machine tests for one writer, per-target exclusion, lease expiry, partial completion, ambiguous dispatch, cancellation, and safe retry.
+3. CI end-to-end rehearsal of a 100-subrequest read-only batch, including artifact upload and SHA-256 read-back verification. CI rehearsal is non-capacity evidence.
+4. Controlled 10/2 and 20/4 live read-only cohorts with exact subrequest terminal read-back.
+5. Controlled 100-logical-subrequest/minute live read-only cohort with p50/p95 runner wait, job duration, queue age, API/resource costs, content-generation count, backlog slope, and zero lost/duplicate/unsafe replay outcomes.
+6. Separate write-heavy acceptance bounded by GitHub's content-generation limits.
+
+Until these conditions pass, the existing production defaults and admission/shadow settings remain unchanged.
