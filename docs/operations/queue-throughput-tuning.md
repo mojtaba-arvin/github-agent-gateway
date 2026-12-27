@@ -17,7 +17,7 @@ The scheduled queue workflow explicitly pins both defaults to 5 and 1. Manual va
 
 - Keep one serialized writer for queue marker, lease, and label transitions. Issue markers are durable state; labels are only a discovery index.
 - Keep one active mutation per target repository. More parallelism is allowed only across independent targets.
-- Never treat Actions concurrency as a durable queue. Pending runs can be coalesced; the durable Issue queue and recovery scanner remain authoritative.
+- Use `queue: max` on workflows sharing the state-reconciliation mutex so a newer scheduled run cannot replace a pending recovery/scan run; `cancel-in-progress: false` still permits only one active writer. This bounded Actions queue is only a single-writer mutex, not the durable queue: Issue markers and the recovery scanner remain authoritative and must recover any trigger outside the platform's pending-run bound.
 - A workflow-dispatch response is not target success. Require exact request/run correlation and terminal read-back.
 - Never replay an ambiguous dispatch or mutation based only on an expired lease.
 - Keep REST Core, Search, GraphQL Points, Upload, and secondary-limit evidence separate. Respect provider retry-after/reset signals and cooldowns.

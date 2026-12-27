@@ -48,6 +48,7 @@ permissions:
 
 concurrency:
   group: ${{ (github.event.schedule == '13,43 * * * *' || inputs.scan_mode == 'orphan_reconcile') && 'gateway-inbox-manual-review-state-reconciliation' || 'gateway-inbox-state-reconciliation' }}
+  queue: max
   cancel-in-progress: false
 
 jobs:
