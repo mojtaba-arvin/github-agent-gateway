@@ -113,11 +113,11 @@ def parse_batch_body(
     if not isinstance(body, str) or len(body.encode("utf-8")) > MAX_BATCH_BODY_BYTES:
         raise BatchRequestError("Gateway batch must be text no larger than 60 KB")
     lines = body.splitlines()
-    if not lines or lines[0].strip() != BATCH_MARKER:
+    if not lines or lines[0] != BATCH_MARKER:
         raise BatchRequestError(f"missing exact {BATCH_MARKER} marker")
     try:
         data = strict_json_loads("\n".join(lines[1:]).strip())
-    except (json.JSONDecodeError, TypeError, TaskError) as exc:
+    except (json.JSONDecodeError, TypeError, TaskError, ValueError) as exc:
         raise BatchRequestError("batch must be valid JSON without duplicate keys") from exc
     if not isinstance(data, dict) or set(data) != BATCH_FIELDS:
         raise BatchRequestError(
