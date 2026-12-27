@@ -13,7 +13,8 @@ from unittest.mock import patch
 from gateway.api_cli import _safe_execution_error, _safe_task_error, run_execute, validate, validate_batch
 from gateway.api_contract import release_bundle_idempotency_key, release_workflow_idempotency_key, workflow_dispatch_idempotency_key
 from gateway.api_executor import GitHubAPIError
-from gateway.task import TaskError\nfrom gateway.batch_request import build_batch_body, parse_batch_body
+from gateway.task import TaskError
+from gateway.batch_request import build_batch_body, parse_batch_body
 
 
 class ReleaseBundleCliOutputTests(unittest.TestCase):
