@@ -11,6 +11,9 @@ The format follows the categories in the [Gateway product release policy](docs/p
 ### Added
 - Add GH-029 guarded per-pull-request Auto-merge enablement with exact target/head preconditions, a fixed GraphQL mutation, idempotent same-method handling, and independent read-back; no direct merge or protection bypass.
 
+### Fixed
+- Reject stale or non-clean pull-request heads and verify the exact Auto-merge method by independent read-back before reporting success.
+
 ### Changed
 - Recognize Bootstrap's registered `template-update-three-way-v1` migration as an additive manifest-schema enum extension while retaining exact migration-base and closed-schema validation.
 - Classify Bootstrap reconciliation-engine-only releases as consumer-rollout-required so the exact immutable engine source is exercised across enrolled consumers even when no managed destination files change.
