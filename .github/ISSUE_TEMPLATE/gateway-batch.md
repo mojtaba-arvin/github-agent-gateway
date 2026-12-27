@@ -7,11 +7,11 @@ title: "[Gateway Batch] "
 This template is an intake guide. **Before submitting, replace this entire body with the output of the canonical batch builder.**
 
 1. Prepare a JSON array containing 1–100 public repository full names, for example `["owner/repo-one", "owner/repo-two"]`.
-2. From a checkout of `github-agent-gateway`, run:
+2. From a checkout of `github-agent-gateway`, choose a new unique batch ID (the value below is only an example) and run:
 
    ```sh
    python scripts/build_gateway_batch.py \
-     --batch-id gateway-batch-YYYYMMDD-<8-24-lowercase-characters> \
+     --batch-id gateway-batch-20261227-abcd1234 \
      --input public-repositories.json
    ```
 
