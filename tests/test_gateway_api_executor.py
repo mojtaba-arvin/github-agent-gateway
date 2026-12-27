@@ -6659,6 +6659,7 @@ class PullRequestAutoMergeEnableExecutionTests(unittest.TestCase):
             result = execute(self._request(), "app-token")
         self.assertEqual(result["status"], "error")
         self.assertEqual(result["data"]["errors"][0]["code"], "GRAPHQL_MUTATION_REJECTED")
+        self.assertEqual(result["data"]["graphql_errors"], [{"message": "forbidden"}])
         self.assertEqual(len(client.graphql_calls), 3)
 
     def test_enable_auto_merge_readback_mismatch_is_not_success(self):
