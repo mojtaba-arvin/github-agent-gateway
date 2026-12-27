@@ -2444,7 +2444,13 @@ def main()->int:
         raise ValueError("QUEUE_SCAN_MODE must be all, active_queue, manual_review, targeted_reconcile, terminal_recovery, inventory_only, recovery_only, or orphan_reconcile")
     queue_state="open" if scan_mode in {"active_queue","orphan_reconcile"} else "closed" if scan_mode=="terminal_recovery" else "all"
     recovery_inventory_complete=True
-    if scan_mode=="recovery_only":
+    inventory_review_indexes={}
+    inventory_index_meta=None
+    if scan_mode=="inventory_only":
+        queue_issues,inventory_review_indexes,inventory_index_meta=inventory_issue_indexes(
+            token,owner,name,repository,repository_id
+        )
+    elif scan_mode=="recovery_only":
         queue_issues,recovery_inventory_complete=bounded_pages(
             token,f"/repos/{owner}/{name}/issues?state={queue_state}&labels=gateway-request&per_page=50",
             repository,repository_id,max_pages=MAX_RECOVERY_RECONCILE_PAGES,
@@ -2457,7 +2463,8 @@ def main()->int:
             max_records=MAX_TERMINAL_RECOVERY_ISSUES
         )
     else:
-        queue_issues=pages(token,f"/repos/{owner}/{name}/issues?state={queue_state}&labels=gateway-request&per_page=100",repository,repository_id) if scan_mode in {"all","active_queue","inventory_only","orphan_reconcile"} else []
+        queue_issues=pages(token,f"/repos/{owner}/{name}/issues?state={queue_state}&labels=gateway-request&per_page=100",repository,repository_id) if scan_mode in {"all","active_queue","orphan_reconcile"} else []
+    queue_issue_numbers={item["number"] for item in queue_issues if type(item.get("number")) is int}
     review_issues=[]
     if scan_mode in {"all","manual_review","inventory_only"}:
         issue_number=os.environ.get("GATEWAY_MANUAL_REVIEW_ISSUE_NUMBER","")
@@ -2475,6 +2482,8 @@ def main()->int:
                     "gateway-request" not in labels or targeted_closed_receipt
                 ):
                     review_issues=[candidate]
+        elif scan_mode=="inventory_only":
+            review_issues=[issue for indexed in inventory_review_indexes.values() for issue in indexed]
         else:
             review_state="open" if scan_mode=="manual_review" else "all"
             review_issues=[]
@@ -2488,13 +2497,14 @@ def main()->int:
     else:
         by_number={item.get("number"):item for item in queue_issues+review_issues if isinstance(item.get("number"),int)}
         issues=list(by_number.values())
-    combined_scan_limit=MAX_TERMINAL_RECOVERY_ISSUES if scan_mode=="terminal_recovery" else MAX_ISSUES
+    combined_scan_limit=MAX_TERMINAL_RECOVERY_ISSUES if scan_mode=="terminal_recovery" else MAX_INVENTORY_TOTAL_ISSUES if scan_mode=="inventory_only" else MAX_ISSUES
     if len(issues)>combined_scan_limit: raise ValueError("queue and manual-review indexes exceeded the combined scan limit")
     issues.sort(key=lambda item:(str(item.get("created_at","")),int(item.get("number",0))))
     targeted_number_raw=os.environ.get("GATEWAY_MANUAL_REVIEW_ISSUE_NUMBER","").strip()
     targeted_number=int(targeted_number_raw) if targeted_number_raw.isdigit() else None
     comment_issues=[issue for issue in issues if isinstance(issue.get("number"),int) and is_gateway_request_issue(issue)
-        and should_load_issue_comments(issue,scan_mode,targeted_number)]
+        and should_load_issue_comments(issue,scan_mode,targeted_number)
+        and (scan_mode!="inventory_only" or issue["number"] in queue_issue_numbers)]
     comments_by_issue=load_issue_comments(token,owner,name,repository,repository_id,comment_issues)
     issues.sort(key=lambda item:queue_issue_order_key(item,comments_by_issue))
     try: orphan_grace_minutes=max(5,min(1440,int(os.environ.get("GATEWAY_ORPHAN_GRACE_MINUTES","10"))))
@@ -2528,11 +2538,13 @@ def main()->int:
         )
     else:
         preview_runs,preview_inventory_complete=[],True
-    ready=[]; ready_repositories:set[str]=set(); seen_request_ids:dict[str,dict[str,Any]]={}; seen_idempotency:dict[tuple[str,str,str],dict[str,Any]]={}; queued_age_seconds=[]; due_queue_age_seconds=[]; due_not_selected=[]; due_issue_numbers=set(); queued_requests_seen=0; due_requests_seen=0; inventory_counts={"records":0,"queued":0,"dispatching":0,"manual_review":0,"completed":0,"failed":0,"other_status":0,"malformed_markers":0,"unmarked_gateway_issues":0,"open_issues":0,"closed_issues":0,"records_with_queue_run_id":0,"records_with_terminal_result":0,"result_comment_candidates":0,"source_identity_mismatches":0,"request_identity_mismatches":0,"invalid_request_contracts":0}; summary=[]; selected_wait_seconds=[]; manual_reviews=[]
+    ready=[]; ready_repositories:set[str]=set(); seen_request_ids:dict[str,dict[str,Any]]={}; seen_idempotency:dict[tuple[str,str,str],dict[str,Any]]={}; queued_age_seconds=[]; due_queue_age_seconds=[]; due_not_selected=[]; due_issue_numbers=set(); queued_requests_seen=0; due_requests_seen=0; inventory_counts={"records":0,"queued":0,"dispatching":0,"manual_review":0,"completed":0,"failed":0,"other_status":0,"malformed_markers":0,"unmarked_gateway_issues":0,"open_issues":0,"closed_issues":0,"records_with_queue_run_id":0,"records_with_terminal_result":0,"result_comment_candidates":0,"source_identity_mismatches":0,"request_identity_mismatches":0,"invalid_request_contracts":0}; inventory_counts["manual_review_indexed_issues"]=inventory_index_meta["manual_review_indexed_issues"] if inventory_index_meta else 0; summary=[]; selected_wait_seconds=[]; manual_reviews=[]
     shadow_active_requests:list[dict[str,Any]]=[]; shadow_requests:list[dict[str,Any]]=[]
     shadow_active_requests_truncated=False; shadow_requests_truncated=False
     recovery_dispatching_seen=0; recovery_dispatching_deferred=0
     for issue in issues:
+        if scan_mode=="inventory_only" and issue.get("number") not in queue_issue_numbers:
+            continue
         if not isinstance(issue.get("number"),int) or not is_gateway_request_issue(issue): continue
         issue_labels={item.get("name") for item in (issue.get("labels") or []) if isinstance(item,dict)}
         if scan_mode=="active_queue" and "gateway-request" not in issue_labels: continue
