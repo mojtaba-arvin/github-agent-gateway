@@ -205,6 +205,17 @@ def _record_branch_name(
     return "chore/issue-8245-repository-admin-evidence-" + key
 
 
+def _validate_tracking_issue(client: Any, repo_path: str, tracking_issue_number: int) -> None:
+    if type(tracking_issue_number) is not int or tracking_issue_number <= 0:
+        raise TaskError("tracking_issue_number must be a positive integer")
+    issue = client.get(repo_path + f"/issues/{tracking_issue_number}")
+    if not isinstance(issue, dict) or "pull_request" in issue or issue.get("state") != "open":
+        raise TaskError("tracking_issue_number must identify an open Issue in the exact target repository")
+    title = issue.get("title")
+    if not isinstance(title, str) or re.match(r"^chore(?:\([a-z0-9]+(?:-[a-z0-9]+)*\))?: ", title) is None:
+        raise TaskError("tracking Issue title must use the chore type for a chore/issue-N evidence branch")
+
+
 def _record_pr_body(marker: str, audit_issue_number: int, tracking_issue_number: int | None = None) -> str:
     body = (
         "## Summary\n"
@@ -413,6 +424,8 @@ def execute(request: Any, *, client: Any, gateway_token: str | None,
         })
 
     canonical = _serialize_manifest(updated_manifest)
+    if tracking_issue_number is not None:
+        _validate_tracking_issue(client, repo_path, tracking_issue_number)
     refs_path = repo_path + "/git/ref/heads/" + quote(branch, safe="/")
     try:
         client.request("POST", repo_path + "/git/refs", {"ref": "refs/heads/" + branch, "sha": base_sha})
