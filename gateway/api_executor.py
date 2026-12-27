@@ -5237,10 +5237,13 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
             "merge_method": merge_method,
         }
 
-        def fail(code: str, message: str) -> dict[str, Any]:
+        def fail(code: str, message: str, details: dict[str, Any] | None = None) -> dict[str, Any]:
+            error: dict[str, Any] = {"code": code, "message": message}
+            if details:
+                error["details"] = details
             return _result(op, "error", {
                 **common_data,
-                "errors": [{"code": code, "message": message}],
+                "errors": [error],
             })
 
         pull_path = repo + f"/pulls/{pull_number}"
@@ -5260,9 +5263,16 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
             return fail("PULL_REQUEST_IS_DRAFT", "Auto-merge cannot be enabled for a draft pull request.")
         if head.get("sha") != expected_head_sha:
             return fail("STALE_HEAD", "The pull request head SHA no longer matches expected_head_sha.")
-        if pull.get("mergeable") is not True or pull.get("mergeable_state") != "clean":
+        if pull.get("mergeable") is not True:
             return fail("PULL_REQUEST_NOT_MERGEABLE",
-                        "The pull request must have a confirmed clean mergeable state; unknown, dirty, blocked, behind, or unstable states are rejected.")
+                        "GitHub must confirm the exact pull request head is mergeable without conflicts.")
+        mergeable_state = pull.get("mergeable_state")
+        if mergeable_state == "clean":
+            return fail("AUTO_MERGE_NOT_APPLICABLE",
+                        "The pull request is already immediately mergeable. GitHub only permits Auto-merge while required reviews or status checks remain unmet.")
+        if mergeable_state not in {"blocked", "unstable"}:
+            return fail("PULL_REQUEST_NOT_MERGEABLE",
+                        "Auto-merge requires a conflict-free PR waiting on normal GitHub requirements; dirty, behind, unknown, and unsupported states are rejected.")
         pull_node_id = pull.get("node_id")
         if not isinstance(pull_node_id, str) or not pull_node_id:
             return fail("PULL_REQUEST_NODE_ID_MISSING", "GitHub did not return a node ID for the exact target pull request.")
@@ -5388,8 +5398,14 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
         mutation_data = mutation_response.get("data")
         mutation_payload = mutation_data.get("enablePullRequestAutoMerge") if isinstance(mutation_data, dict) else None
         mutation_pr = mutation_payload.get("pullRequest") if isinstance(mutation_payload, dict) else None
-        if mutation_errors or not isinstance(mutation_pr, dict) or mutation_pr.get("id") != pull_node_id:
-            return fail("GRAPHQL_MUTATION_REJECTED", "GitHub did not accept the guarded Auto-merge mutation.")
+        if mutation_errors:
+            return fail(
+                "GRAPHQL_MUTATION_REJECTED",
+                "GitHub did not accept the guarded Auto-merge mutation.",
+                {"graphql_errors": mutation_errors},
+            )
+        if not isinstance(mutation_pr, dict) or mutation_pr.get("id") != pull_node_id:
+            return fail("GRAPHQL_MUTATION_REJECTED", "GitHub did not return the exact target pull request from the Auto-merge mutation.")
 
         try:
             after_response, _ = client.request("POST", "/graphql", {
