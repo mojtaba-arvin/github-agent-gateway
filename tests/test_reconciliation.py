@@ -830,6 +830,7 @@ class ReleaseWorkflowSafeRetryDiagnosisTests(unittest.TestCase):
             "tag_prefix": "v",
             "poll_timeout_seconds": 900,
         }
+        self.params = params
         payload = {
             "schema_version": 1,
             "request_id": "bootstrap-release-original",
@@ -901,6 +902,99 @@ class ReleaseWorkflowSafeRetryDiagnosisTests(unittest.TestCase):
             self.assertEqual(repository, self.repository)
             return (200, responses[path]) if path in responses else (404, {})
         return diagnose_read_only(self.request, self.record, None, read_public)
+
+    def _workflow_dispatch_publication_fixture(self, *, dispatch_run_id=51736176345, release=True):
+        import json
+        from gateway.api_contract import parse_request, request_digest, release_workflow_idempotency_key
+
+        params = dict(self.params)
+        params["body"] = (
+            "# Bootstrap release\n\n"
+            "See the release policy.\n\n"
+            "## [1.0.9] - 2026-12-25\n\n"
+            "### Fixed\n- Publish the exact workflow-dispatch result.\n"
+        )
+        self.params = params
+        payload = {
+            "schema_version": 1,
+            "request_id": "bootstrap-release-original",
+            "operation": "rest.releases.publish_from_workflow",
+            "target": {"repository": self.repository},
+            "params": params,
+        }
+        self.body = "gateway-request:v1\n" + json.dumps(payload)
+        self.request = parse_request(self.body)
+        self.request_digest = request_digest(self.body)
+        self.idempotency_key = release_workflow_idempotency_key(self.repository, params)
+        self.record.update(request_digest=self.request_digest, idempotency_key=self.idempotency_key)
+        self.record["mutation_evidence"] = [
+            {
+                "method": "POST", "path": f"/repos/{self.repository}/git/tags",
+                "accepted": True, "outcome": "accepted", "http_status": 201, "readbacks": [],
+            },
+            {
+                "method": "POST", "path": f"/repos/{self.repository}/git/refs",
+                "accepted": True, "outcome": "accepted", "http_status": 201, "readbacks": [],
+            },
+            {
+                "method": "POST",
+                "path": f"/repos/{self.repository}/actions/workflows/455985559/dispatches",
+                "accepted": True, "outcome": "accepted", "http_status": 200, "retry_safe": False,
+                "readbacks": [{
+                    "method": "GET", "http_status": 200, "observation": "read",
+                    "path": f"/repos/{self.repository}/actions/runs/{dispatch_run_id}",
+                }],
+            },
+        ]
+        run_path = f"/repos/{self.repository}/actions/runs/51736176345"
+        artifact_path = f"/repos/{self.repository}/actions/runs/51736176345/artifacts?per_page=100"
+        release_path = f"/repos/{self.repository}/releases?per_page=100"
+        release_body = (
+            "## [1.0.9] - 2026-12-25\n\n"
+            "# Bootstrap release\n\n"
+            "See the release policy.\n\n"
+            "### Fixed\n- Publish the exact workflow-dispatch result."
+        )
+        overrides = {
+            run_path: {
+                **self.run,
+                "event": "workflow_dispatch",
+                "conclusion": "success",
+                "name": "Gateway Product Release / bootstrap-release-original",
+                "display_title": "Gateway Product Release / bootstrap-release-original",
+            },
+            artifact_path: {
+                "total_count": 1,
+                "artifacts": [{
+                    "id": 900,
+                    "name": params["artifact_name"],
+                    "expired": False,
+                    "size_in_bytes": 2048,
+                    "workflow_run": {
+                        "id": 51736176345,
+                        "head_branch": self.tag_name,
+                        "head_sha": self.target_sha,
+                    },
+                }],
+            },
+        }
+        if release:
+            overrides[release_path] = [{
+                "id": 990,
+                "tag_name": self.tag_name,
+                "name": self.tag_name,
+                "body": release_body,
+                "draft": False,
+                "prerelease": False,
+                "html_url": f"https://github.com/{self.repository}/releases/tag/{self.tag_name}",
+                "assets": [{
+                    "id": 991, "name": "gateway-release-manifest.json",
+                    "state": "uploaded", "size": 1006, "digest": "sha256:" + "d" * 64,
+                }],
+            }]
+        else:
+            overrides[release_path] = []
+        return overrides
 
     def test_exact_failed_tag_push_without_artifact_or_release_authorizes_one_explicit_retry(self):
         diagnosis = self.diagnose()
@@ -1016,6 +1110,62 @@ class ReleaseWorkflowSafeRetryDiagnosisTests(unittest.TestCase):
         )
         self.assertTrue(notice["evidence_complete"])
         self.assertFalse(notice["retry_authorized"])
+
+    def test_exact_three_write_workflow_dispatch_reconciles_published_release_without_retry(self):
+        diagnosis = self.diagnose(self._workflow_dispatch_publication_fixture())
+        self.assertEqual(diagnosis["status"], "resolved")
+        self.assertEqual(diagnosis["reason_code"], ReasonCode.SEMANTIC_POSTCONDITION_VERIFIED.value)
+        self.assertEqual(diagnosis["resolution"], "published")
+        self.assertEqual(diagnosis["close_reason"], "completed")
+        self.assertIs(diagnosis["retry_authorized"], False)
+        self.assertEqual(diagnosis["evidence"]["mutation_mode"], "tag_ref_and_dispatch_created")
+        self.assertEqual(diagnosis["evidence"]["mutation_count"], 3)
+        self.assertEqual(diagnosis["evidence"]["workflow_run_id"], 51736176345)
+        self.assertEqual(diagnosis["evidence"]["workflow_event"], "workflow_dispatch")
+        self.assertEqual(diagnosis["evidence"]["artifact_id"], 900)
+        self.assertEqual(diagnosis["evidence"]["release_asset_digests"], ["sha256:" + "d" * 64])
+
+    def test_workflow_dispatch_run_must_match_exact_readback_id_and_workflow_identity(self):
+        overrides = self._workflow_dispatch_publication_fixture(dispatch_run_id=51736176346)
+        diagnosis = self.diagnose(overrides)
+        self.assertEqual(diagnosis["status"], "unresolved")
+        self.assertIs(diagnosis["retry_authorized"], False)
+
+        for field, value in (
+            ("event", "push"),
+            ("path", ".github/workflows/other.yml"),
+            ("head_branch", "v1.0.8"),
+            ("head_sha", "a" * 40),
+        ):
+            with self.subTest(field=field):
+                bad = self._workflow_dispatch_publication_fixture()
+                run_path = f"/repos/{self.repository}/actions/runs/51736176345"
+                bad[run_path] = {**bad[run_path], field: value}
+                result = self.diagnose(bad)
+                self.assertEqual(result["status"], "unresolved")
+                self.assertIs(result["retry_authorized"], False)
+
+    def test_accepted_workflow_dispatch_without_verified_release_is_never_retryable(self):
+        overrides = self._workflow_dispatch_publication_fixture(release=False)
+        diagnosis = self.diagnose(overrides)
+        self.assertEqual(diagnosis["status"], "unresolved")
+        self.assertIs(diagnosis["retry_authorized"], False)
+
+    def test_published_workflow_dispatch_requires_exact_named_unexpired_artifact_and_transformed_notes(self):
+        base = self._workflow_dispatch_publication_fixture()
+        artifact_path = f"/repos/{self.repository}/actions/runs/51736176345/artifacts?per_page=100"
+        release_path = f"/repos/{self.repository}/releases?per_page=100"
+        invalid_artifact = dict(base)
+        invalid_artifact[artifact_path] = {"total_count": 0, "artifacts": []}
+        diagnosis = self.diagnose(invalid_artifact)
+        self.assertEqual(diagnosis["status"], "unresolved")
+        self.assertIs(diagnosis["retry_authorized"], False)
+
+        invalid_notes = dict(base)
+        invalid_notes[release_path] = [{**base[release_path][0], "body": "wrong release notes"}]
+        diagnosis = self.diagnose(invalid_notes)
+        self.assertEqual(diagnosis["status"], "unresolved")
+        self.assertIs(diagnosis["retry_authorized"], False)
 
     def test_unexpected_mutation_or_tag_mismatch_blocks_safe_retry(self):
         self.record["mutation_evidence"].append({
