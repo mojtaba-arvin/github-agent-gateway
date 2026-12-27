@@ -109,7 +109,7 @@ Until these conditions pass, the existing production defaults and admission/shad
 - PR #17704 merged the v1 envelope parser/schema, canonical manifest digest, strict read-only operation allowlist, bounded manifest size/count, public-target admission hook, and same-target grouping. It does not enable queue admission.
 - PR #17705 merged the validation-only CLI boundary: trusted numeric actor policy, expected manifest digest, and verified public-target inventory. It does not dispatch workers or change production behavior.
 - PR #17706 adds the pure batch lifecycle state machine and state-marker serialization. It binds every worker result to the batch digest, exact workflow run, request ID, and worker lease; stores result digests rather than raw target responses; and converts expired leases to `unresolved`, never back to `pending`. Deferred work can be resumed only after the prior exact workflow run is terminal and the retry time has arrived.
-- The batch intake workflow, installation inventory acquisition, serialized queue integration, matrix workers, artifact upload/read-back, finalizer, and live capacity qualification are not yet implemented. The `gateway-batch` label is not created and the issue template remains draft-only. No batch request is admitted in production.
+- PR #17718 completed the durable batch intake and recovery path, including exact dispatch authorization, target leases, read-only workers, sanitized artifact reconciliation, finalization, and CI upload/read-back rehearsal. The `gateway-batch` admission path is in use for controlled read-only cohorts; production target writes remain outside the batch contract.
 
 
 ### Public installation inventory efficiency
@@ -126,8 +126,21 @@ Before a batch worker workflow is dispatched, the queue writer persists a unique
 
 ### Initial execution topology and capacity boundary
 
-The first worker topology dispatches one batch at a time from the serialized durable queue. Before matrix jobs start, one prepare job correlates the exact workflow run and atomically leases all pending distinct-target groups. Each target worker processes that repository's subrequests sequentially with a metadata-read-only installation token. Matrix parallelism is initially capped at 20; this is a conservative safety setting, not a 100/minute capacity claim.
+The worker topology dispatches one batch at a time from the serialized durable queue. Before workers start, one prepare job correlates the exact workflow run and atomically leases all pending distinct-target groups. The initial 10/2 and 20/4 live cohorts qualified the read-only path. The current matrix ceiling is four workers; the next optimization shards multiple independent target groups across each worker while keeping every target's subrequests sequential and the worker token scoped to only that shard's repositories. This reduces job scheduling overhead without increasing matrix concurrency or weakening per-target exclusion.
 
 Each worker uploads only sanitized per-request evidence and a digest of its raw API result. The finalizer downloads the artifacts, verifies batch/request/target/worker/run identities and canonical digests, records every terminal result, and writes one append-only final state marker. A separate verification job downloads the finalization artifact again and checks its SHA-256 read-back. Missing artifacts, expired leases, uncertain dispatches, or identity mismatches become unresolved/manual-review outcomes and are never replayed automatically.
 
 The first release remains a read-only metadata workload. 100 logical requests/minute is not claimed until controlled live acceptance demonstrates sustained queue drain, exact terminal reconciliation, provider API budgets, runner wait, and no lost/duplicated requests. The single-active-batch rule is intentionally conservative and may need a later measured reservation model before parallel batches are enabled.
+
+
+### Bounded worker sharding
+
+The 20-target / 4-worker live cohort completed all requests with exact artifact and finalization read-back, but its measured worker window was 93 seconds (about 12.9 logical reads/minute). The first four job start delays were 7, 7, 22, and 42 seconds; later job start times were affected by the intentional matrix throttle. The evidence points to Actions job scheduling and one-job-per-target orchestration—not REST Core—as the immediate bottleneck.
+
+The next profile groups multiple independent target repositories into at most four worker shards. Each shard:
+- contains only complete target groups; a repository is never split across workers;
+- receives a GitHub App token scoped to exactly the repositories in that shard;
+- processes each target group's requests sequentially;
+- uploads one immutable, sanitized artifact per target group, preserving the finalizer's existing artifact contract.
+
+The shard builder is deterministic, bounded to 100 target groups, rejects duplicate repository/worker/index/request identities, and fails closed if groups do not belong to one App installation owner. Worker-side validation independently rechecks the shard inventory and exact durable leases. This is a scheduling optimization, not a capacity claim: after CI and read-back pass, a new controlled live cohort must measure 100 logical reads/minute and exact terminal reconciliation before the target can be considered met.
