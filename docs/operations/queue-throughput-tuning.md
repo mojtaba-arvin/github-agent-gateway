@@ -55,6 +55,12 @@ The report explicitly marks this inventory as not sampled on the active-queue ho
 A durable ingress rate of 100 requests/minute is not equivalent to 100 content-generating GitHub API operations/minute. Each logical request can require multiple provider calls and may have different resource buckets. Capacity claims must state which rate is measured and include the downstream operation mix.
 
 
+## Batch API usage evidence
+
+Each Batch target executor writes a sanitized schema-v4 API usage snapshot for every logical subrequest. The immutable target artifact binds the snapshot digest to the subrequest result digest; the finalizer verifies that binding and aggregates request counts, observed cost units, elapsed time, and latest per-resource rate-limit snapshots into the finalization report. Missing or malformed usage telemetry does not rewrite a successful read outcome, but it is counted as missing and makes the batch ineligible as capacity evidence. Capacity qualification additionally requires every logical subrequest to have a successful terminal result.
+
+The telemetry allowlist excludes repository names, URLs, request/response bodies, tokens, and raw headers. The finalization report is uploaded and read back with an exact SHA-256 check.
+
 ## Batch worker concurrency
 
 The Batch Apply matrix is initially capped at two concurrent target workers, matching the first controlled read-only profile in #17702 (10 logical subrequests / 2 dispatch workers). This is a conservative execution ceiling, not a capacity claim. Keep same-target requests sequential inside one worker. Raise the matrix to four only after the 10/2 live cohort shows no runner saturation, secondary-limit pressure, lost/duplicate results, or backlog growth; never infer capacity from the GitHub-hosted plan's theoretical maximum.
