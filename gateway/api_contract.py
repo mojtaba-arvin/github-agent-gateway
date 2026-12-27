@@ -322,6 +322,7 @@ OPERATIONS: dict[str, Operation] = {
     "workflow.dispatch": Operation("GH-001", {"actions":"write","contents":"read"}, frozenset({"workflow","ref","inputs","request_id_input"}), frozenset({"source_issue_number_input","actor_id_input","actor_login_input","idempotency_key"})),
     "workflow.run.get": Operation("GH-002", {"actions":"read"}, frozenset({"run_id"})),
     "workflow.run.cancel": Operation("GH-002", {"actions":"write"}, frozenset({"run_id"}), high_risk=True),
+    "workflow.run.delete_orphaned": Operation("GH-002", {"actions":"write","pull_requests":"read","contents":"read"}, frozenset({"run_id","expected_head_branch","expected_head_sha","source_pull_request_number"}), high_risk=True),
     "rest.labels.list": Operation("GH-003", {"issues":"read"}, frozenset()),
     "rest.request": Operation("GH-003", {}, frozenset({"method", "path"}), frozenset({"query", "body", "expected_policy_sha256"})),
     "graphql.request": Operation("GH-004", {}, frozenset({"query", "variables", "permissions"}), graphql=True),
@@ -783,7 +784,7 @@ def _resolve_generic_graphql(params: dict[str, Any], repository: str) -> Operati
 # disappear from the implementation registry.
 CAPABILITY_TRANSPORTS = {
     "GH-001": ("workflow.dispatch",),
-    "GH-002": ("workflow.run.get", "workflow.run.cancel"),
+    "GH-002": ("workflow.run.get", "workflow.run.cancel", "workflow.run.delete_orphaned"),
     "GH-003": ("rest.request",),
     "GH-004": ("graphql.request",),
     "GH-005": ("rest.refs.delete",),
@@ -1020,6 +1021,19 @@ def parse_request(body: str) -> GatewayRequest:
     if not isinstance(params, dict):
         raise TaskError("params must be a JSON object")
     _check_json_depth(params)
+    if operation == "workflow.run.delete_orphaned":
+        run_id = params.get("run_id")
+        if type(run_id) is not int or run_id <= 0:
+            raise TaskError("run_id must be a positive integer")
+        branch = params.get("expected_head_branch")
+        if not isinstance(branch, str) or not _valid_git_tag_name(branch) or branch == "main":
+            raise TaskError("expected_head_branch must be a safe non-default Git ref name")
+        expected_sha = params.get("expected_head_sha")
+        if not isinstance(expected_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", expected_sha):
+            raise TaskError("expected_head_sha must be a full lowercase 40-character commit SHA")
+        source_pr = params.get("source_pull_request_number")
+        if type(source_pr) is not int or source_pr <= 0:
+            raise TaskError("source_pull_request_number must be a positive integer")
     if operation == "rest.pull_requests.auto_merge.enable":
         pull_number = params.get("pull_number")
         if type(pull_number) is not int or pull_number <= 0:

@@ -1555,6 +1555,204 @@ class P0WorkflowExecutionTests(unittest.TestCase):
                 execute(request("workflow.run.cancel", {"run_id":123}),"app-token")
         self.assertFalse(client.force_cancelled)
 
+    def test_orphaned_workflow_run_delete_requires_closed_unmerged_pr_absent_branch_and_zero_jobs(self):
+        branch = "fix/issue-136-pin-gateway-contracts"
+        pr = {
+            "number": 174,
+            "state": "closed",
+            "merged": False,
+            "merged_at": None,
+            "head": {"ref": branch, "sha": SHA, "repo": {"full_name": REPO}},
+            "base": {"repo": {"full_name": REPO}},
+        }
+
+        class OrphanedRun(FakeClient):
+            def __init__(self):
+                super().__init__()
+                self.deleted_run = False
+                self.pr = dict(pr)
+
+            def get(self, path):
+                self.get_calls.append(path)
+                if path.endswith("/actions/runs/123"):
+                    if self.deleted_run:
+                        raise GitHubAPIError(404, "not found")
+                    return {
+                        "id": 123,
+                        "repository": {"full_name": REPO},
+                        "event": "pull_request",
+                        "status": "queued",
+                        "conclusion": None,
+                        "head_branch": branch,
+                        "head_sha": SHA,
+                        "path": ".github/workflows/policy.yml@refs/pull/174/merge",
+                        "html_url": f"https://github.com/{REPO}/actions/runs/123",
+                    }
+                if path.endswith("/pulls/174"):
+                    return self.pr
+                if path.endswith("/git/ref/heads/" + branch):
+                    raise GitHubAPIError(404, "not found")
+                return super().get(path)
+
+            def paginate(self, path):
+                self.paginate_calls.append(path)
+                if path.endswith("/actions/runs/123/jobs"):
+                    return []
+                return super().paginate(path)
+
+            def request(self, method, path, payload=None, **kwargs):
+                if method == "DELETE" and path.endswith("/actions/runs/123"):
+                    self.calls.append((method, path, payload, kwargs))
+                    self.deleted_run = True
+                    return None, {}
+                return super().request(method, path, payload, **kwargs)
+
+        client = OrphanedRun()
+        params = {
+            "run_id": 123,
+            "expected_head_branch": branch,
+            "expected_head_sha": SHA,
+            "source_pull_request_number": 174,
+        }
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("workflow.run.delete_orphaned", params), "app-token")
+
+        self.assertEqual(result["status"], "ok")
+        self.assertTrue(result["data"]["deleted"])
+        self.assertTrue(result["data"]["verified_absent"])
+        self.assertEqual(result["data"]["assigned_job_count"], 0)
+        self.assertEqual(result["data"]["outcome"], "deleted_and_verified_absent")
+        self.assertTrue(client.deleted_run)
+        self.assertEqual(
+            sum(1 for method, path, _, _ in client.calls if method == "DELETE" and path.endswith("/actions/runs/123")),
+            1,
+        )
+        self.assertGreaterEqual(sum(path.endswith("/actions/runs/123") for path in client.get_calls), 3)
+
+    def test_orphaned_workflow_run_delete_fails_closed_for_each_unsafe_precondition(self):
+        branch = "fix/issue-136-pin-gateway-contracts"
+        base_pr = {
+            "number": 174,
+            "state": "closed",
+            "merged": False,
+            "merged_at": None,
+            "head": {"ref": branch, "sha": SHA, "repo": {"full_name": REPO}},
+            "base": {"repo": {"full_name": REPO}},
+        }
+
+        class UnsafeRun(FakeClient):
+            def __init__(self, *, run_status="queued", head_sha=SHA, branch_exists=False, jobs=None, pr=None, change_on_second_read=False):
+                super().__init__()
+                self.run_status = run_status
+                self.head_sha = head_sha
+                self.branch_exists = branch_exists
+                self.jobs = jobs or []
+                self.pr = pr or dict(base_pr)
+                self.delete_attempted = False
+                self.change_on_second_read = change_on_second_read
+                self.run_reads = 0
+
+            def get(self, path):
+                self.get_calls.append(path)
+                if path.endswith("/actions/runs/123"):
+                    self.run_reads += 1
+                    status = "completed" if self.change_on_second_read and self.run_reads >= 2 else self.run_status
+                    return {
+                        "id": 123, "repository": {"full_name": REPO}, "event": "pull_request",
+                        "status": status, "conclusion": None, "head_branch": branch,
+                        "head_sha": self.head_sha, "path": ".github/workflows/policy.yml",
+                    }
+                if path.endswith("/pulls/174"):
+                    return self.pr
+                if path.endswith("/git/ref/heads/" + branch):
+                    if self.branch_exists:
+                        return {"object": {"sha": SHA}}
+                    raise GitHubAPIError(404, "not found")
+                return super().get(path)
+
+            def paginate(self, path):
+                if path.endswith("/actions/runs/123/jobs"):
+                    return self.jobs
+                return super().paginate(path)
+
+            def request(self, method, path, payload=None, **kwargs):
+                if method == "DELETE" and path.endswith("/actions/runs/123"):
+                    self.delete_attempted = True
+                    raise AssertionError("unsafe workflow run must never be deleted")
+                return super().request(method, path, payload, **kwargs)
+
+        params = {
+            "run_id": 123,
+            "expected_head_branch": branch,
+            "expected_head_sha": SHA,
+            "source_pull_request_number": 174,
+        }
+        unsafe_clients = [
+            UnsafeRun(run_status="in_progress"),
+            UnsafeRun(head_sha="b" * 40),
+            UnsafeRun(branch_exists=True),
+            UnsafeRun(jobs=[{"id": 1, "status": "queued"}]),
+            UnsafeRun(pr={**base_pr, "state": "open"}),
+            UnsafeRun(pr={**base_pr, "merged": True, "merged_at": "2026-12-01T00:00:00Z"}),
+            UnsafeRun(pr={**base_pr, "head": {**base_pr["head"], "sha": "c" * 40}}),
+            UnsafeRun(change_on_second_read=True),
+        ]
+        for client in unsafe_clients:
+            with self.subTest(client=client), patch("gateway.api_executor.GitHubClient", return_value=client):
+                with self.assertRaises(TaskError):
+                    execute(request("workflow.run.delete_orphaned", params), "app-token")
+            self.assertFalse(client.delete_attempted)
+
+    def test_orphaned_workflow_run_delete_returns_unconfirmed_without_retry_when_readback_remains(self):
+        branch = "fix/issue-136-pin-gateway-contracts"
+        class DeleteAcceptedButStillVisible(FakeClient):
+            def __init__(self):
+                super().__init__()
+                self.delete_calls = 0
+
+            def get(self, path):
+                self.get_calls.append(path)
+                if path.endswith("/actions/runs/123"):
+                    return {
+                        "id": 123, "repository": {"full_name": REPO}, "event": "pull_request",
+                        "status": "queued", "conclusion": None, "head_branch": branch,
+                        "head_sha": SHA,
+                    }
+                if path.endswith("/pulls/174"):
+                    return {
+                        "number": 174, "state": "closed", "merged": False, "merged_at": None,
+                        "head": {"ref": branch, "sha": SHA, "repo": {"full_name": REPO}},
+                        "base": {"repo": {"full_name": REPO}},
+                    }
+                if path.endswith("/git/ref/heads/" + branch):
+                    raise GitHubAPIError(404, "not found")
+                return super().get(path)
+
+            def paginate(self, path):
+                if path.endswith("/actions/runs/123/jobs"):
+                    return []
+                return super().paginate(path)
+
+            def request(self, method, path, payload=None, **kwargs):
+                if method == "DELETE" and path.endswith("/actions/runs/123"):
+                    self.delete_calls += 1
+                    return None, {}
+                return super().request(method, path, payload, **kwargs)
+
+        client = DeleteAcceptedButStillVisible()
+        params = {
+            "run_id": 123,
+            "expected_head_branch": branch,
+            "expected_head_sha": SHA,
+            "source_pull_request_number": 174,
+        }
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("workflow.run.delete_orphaned", params), "app-token")
+        self.assertEqual(result["status"], "result_unconfirmed")
+        self.assertFalse(result["data"]["deleted"])
+        self.assertFalse(result["data"]["retry_authorized"])
+        self.assertEqual(client.delete_calls, 1)
+
     def test_workflow_cancel_returns_result_unconfirmed_when_run_remains_active(self):
         class SlowCancellation(FakeClient):
             def request(self, method, path, payload=None, **kwargs):
