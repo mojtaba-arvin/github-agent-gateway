@@ -6,8 +6,11 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ## [Unreleased]
 
+## [0.8.3] - 2026-12-27
+
 ### Fixed
 - Poll transient 404 responses after creating an immutable release tag, verifying the exact ref and annotated tag object without repeating writes.
+- Derive GH-021 repository-administration evidence branches from the exact supplied target tracking Issue as `chore/issue-N`; verify that the Issue is open, non-PR, and uses the `chore` title type before mutation, then close it from the evidence PR after merge. Preserve legacy deterministic branch behavior when no tracking Issue is supplied.
 
 ## [0.8.2] - 2026-12-27
 
