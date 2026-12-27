@@ -870,6 +870,9 @@ def repository_queued_run_inventory(token:str,owner:str,name:str,now:int,cancel_
         return {"available":False,"error_type":type(exc).__name__,"error":"repository queued-run inventory unavailable"}
 
 def repository_queued_run_report(state:dict[str,Any])->list[str]:
+    if state.get("not_requested"):
+        return ["", "## Repository queued workflow runs", "",
+            "Not sampled on the active-queue hot path; dedicated inventory/recovery scans retain this diagnostic."]
     if not state.get("available"):
         return ["", "## Repository queued workflow runs", "",
             f"Repository-wide queued-run inventory unavailable ({state.get('error','unknown error')})."]
@@ -887,8 +890,17 @@ def repository_queued_run_report(state:dict[str,Any])->list[str]:
         lines.append(f"| {item.get('run_id')} | {item.get('workflow','')} | {item.get('event','')} | {item.get('branch','')} | {item.get('age_seconds')} | {item.get('classification','')} | {', '.join(sources) or '—'} | {', '.join(cancels) or '—'} |")
     return lines
 
-def queue_workflow_state(token:str,owner:str,name:str,now:int)->dict[str,Any]:
-    """Return bounded queue/recovery run observations; never use them to authorize Apply."""
+def queue_workflow_state(token:str,owner:str,name:str,now:int,*,include_inventory:bool=True)->dict[str,Any]:
+    """Return bounded diagnostic run observations; never use them to authorize Apply.
+
+    The active-queue hot path may omit these report-only reads. Dedicated inventory
+    and recovery scans retain the full observations.
+    """
+    if not include_inventory:
+        not_requested={"available":False,"not_requested":True,
+            "error":"deferred to dedicated inventory/recovery scan"}
+        return {"queue":dict(not_requested),"recovery":dict(not_requested),
+            "repository_queued_runs":dict(not_requested)}
     def observe(workflow_file:str)->dict[str,Any]:
         try:
             payload,_=api(token,"GET",f"/repos/{owner}/{name}/actions/workflows/{workflow_file}/runs?per_page=20")
@@ -2985,7 +2997,9 @@ def main()->int:
     queue_group="gateway-inbox-manual-review-state-reconciliation" if scan_mode=="orphan_reconcile" else "gateway-inbox-state-reconciliation"
     concurrency_state={"queue_group":queue_group,
         "recovery_group":"gateway-inbox-lease-recovery","cancel_in_progress":False,
-        "workflow_runs":queue_workflow_state(token,owner,name,int(time.time()))}
+        "workflow_runs":queue_workflow_state(
+            token,owner,name,int(time.time()),include_inventory=scan_mode!="active_queue"
+        )}
     elapsed_ms=int((time.monotonic()-scan_started)*1000)
     lag_warning=queue_lag_warning(oldest_queued_age)
     metrics={**METRICS,**mutation_evidence_summary(MUTATION_EVIDENCE),
