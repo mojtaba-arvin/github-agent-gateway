@@ -1,0 +1,49 @@
+# Gateway throughput tuning playbook
+
+This playbook defines a safe, evidence-led way to increase queue throughput. It is not a production capacity authorization.
+
+## Current controls
+
+The queue exposes two bounded workflow-dispatch inputs:
+
+| Control | Supported range | Current default | Meaning |
+| --- | ---: | ---: | --- |
+| `queue_max_batch` | 1–100 | 5 | Maximum independent target requests selected by one scan |
+| `dispatch_max_workers` | 1–20 | 1 | Concurrent workflow-dispatch API calls |
+
+The scheduled queue workflow explicitly pins both defaults to 5 and 1. Manual values are carried forward by the serialized queue continuation. The upper bounds are validation ceilings, not recommended operating values.
+
+## Safety envelope
+
+- Keep one serialized writer for queue marker, lease, and label transitions. Issue markers are durable state; labels are only a discovery index.
+- Keep one active mutation per target repository. More parallelism is allowed only across independent targets.
+- Never treat Actions concurrency as a durable queue. Pending runs can be coalesced; the durable Issue queue and recovery scanner remain authoritative.
+- A workflow-dispatch response is not target success. Require exact request/run correlation and terminal read-back.
+- Never replay an ambiguous dispatch or mutation based only on an expired lease.
+- Keep REST Core, Search, GraphQL Points, Upload, and secondary-limit evidence separate. Respect provider retry-after/reset signals and cooldowns.
+- Do not infer more runner capacity from a higher dispatch worker count.
+
+## Staged tuning sequence
+
+1. **Baseline:** capture at least five comparable observations for each workload class. Record scan duration, discovery/selection time, queue age, API calls by credential/resource family, dispatch acceptance, runner wait, Apply execution, target-CI wait, and terminal reconciliation separately.
+2. **First controlled profile:** for a disposable, read-only cohort only, start at batch 10 and dispatch workers 2. Retain the normal scheduled defaults.
+3. **Second controlled profile:** consider batch 20 and workers 4 only after the first profile shows no queue-state races, duplicate/lost requests, same-target overlap, ambiguous replay, rate-limit pressure, or runner saturation.
+4. **Reduce demand:** remove repeated reads and no-op writes, reuse already-read Issue/label/comment data, keep GraphQL response bounds and REST pagination fallback, and use conditional requests only where semantics are safe.
+5. **Shorten writer hold time:** parallelize read-only discovery if needed, but revalidate immutable request identity, digest, status, lease, and target reservation immediately before each state transition. The queue state writer remains single-writer.
+6. **Runner tuning:** measure queue-discover, Apply, and target-CI runner wait independently. Reduce redundant workflow hops before raising concurrency; derive any further increase from actual runner inventory and observed provider budgets.
+
+## Rollback
+
+Return manual values to batch 5 / workers 1. Do not change scheduled defaults as a rollback shortcut. If any marker/lease inconsistency, duplicate dispatch, same-target overlap, unexpected 403, secondary-limit response, or unexplained backlog growth appears, stop the elevated cohort and reconcile exact request IDs before retrying anything.
+
+## Evidence classification
+
+- Unit tests and CI rehearsal prove deterministic behavior and artifact upload/read-back only. They are **not** live capacity evidence.
+- A 100-request synthetic selector test is not a live GitHub API / Actions benchmark.
+- A live 100/minute claim requires a bounded controlled cohort with exact request/run/job IDs, accepted/deferred counts, queue-age and end-to-end latency distributions, per-resource API demand, runner wait, target terminal outcomes, backlog slope, and no-loss/no-duplicate reconciliation.
+- Keep the 100-distinct-target and repeated-target cohorts separate. The latter is expected to drain more slowly because same-target writes remain serialized.
+- Do not create an uncontrolled public fixture portfolio or mutate real user repositories to manufacture load.
+
+## Request rate versus write rate
+
+A durable ingress rate of 100 requests/minute is not equivalent to 100 content-generating GitHub API operations/minute. Each logical request can require multiple provider calls and may have different resource buckets. Capacity claims must state which rate is measured and include the downstream operation mix.
