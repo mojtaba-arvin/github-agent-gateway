@@ -1,6 +1,6 @@
 name: Bootstrap release compatibility reconciliation
 
-run-name: Bootstrap compatibility reconciliation / ${{ inputs.gateway_request_id || github.run_id }}
+run-name: Bootstrap compatibility reconciliation / ${{ inputs.gateway_request_id || github.run_id }} / ${{ inputs.reconcile_nonce || 'scheduled' }}
 
 on:
   schedule:
@@ -9,6 +9,10 @@ on:
     inputs:
       gateway_request_id:
         description: Gateway request ID for exact run correlation
+        required: false
+        type: string
+      reconcile_nonce:
+        description: Unique nonce for each explicit manual reconciliation cycle
         required: false
         type: string
 
@@ -76,9 +80,11 @@ jobs:
         if: always()
         env:
           PR_URL: ${{ steps.reconcile.outputs.pull_request_url }}
+          RECONCILE_NONCE: ${{ inputs.reconcile_nonce || 'scheduled' }}
         run: |
           {
             echo "## Bootstrap compatibility reconciliation"
+            echo "Dispatch nonce: $RECONCILE_NONCE"
             if [[ -n "$PR_URL" ]]; then
               echo "Generated or reused compatibility PR: $PR_URL"
               echo "Auto-merge is enabled and remains subject to the normal Gateway PR gate."
