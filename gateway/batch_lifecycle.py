@@ -548,6 +548,7 @@ def batch_finalization_digest(state: dict[str, Any]) -> str:
             "result_digest": item.get("result_digest", ""),
             "error_code": item.get("error_code", ""),
             "retry_safe": item.get("retry_safe", False),
+            "result_worker_id": item.get("result_worker_id", ""),
         }
         for item in sorted(state["subrequests"], key=lambda entry: entry["request_id"])
     ]
