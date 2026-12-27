@@ -1087,14 +1087,16 @@ def load_issue_comments(token:str,owner:str,name:str,repository:str,repository_i
             group=comment_scan_group(issue)
             started=time.monotonic()
             window=windows.get(number)
-            if window is not None and not window[1]:
-                comments=window[0]
+            if window is not None:
+                comments,has_previous_page=window
                 marker_present=any(
                     (comment.get("user") or {}).get("login")=="github-actions[bot]"
                     and str(comment.get("body") or "").startswith(MARKER)
                     for comment in comments
                 )
-                if marker_present:
+                # A marker in the newest window is the latest marker; a complete window
+                # with no marker proves there is no older marker to find.
+                if marker_present or not has_previous_page:
                     result[number]=comments
                     continue
                 METRICS["graphql_comment_marker_fallback_issues"]+=1
