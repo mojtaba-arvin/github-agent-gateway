@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from datetime import datetime
 from typing import Any, Iterable
 
 
@@ -132,6 +133,63 @@ def normalize_api_usage_snapshot(value: Any, *, expected_operation: str) -> dict
     }
 
 
+def end_to_end_capacity_qualification(
+    *,
+    admitted_at: Any,
+    terminal_state_readback_at: Any,
+    logical_request_count: int,
+    telemetry_complete: bool,
+    succeeded_count: int,
+    failed_count: int,
+    unresolved_count: int,
+    secondary_rate_limit_observed: bool,
+) -> dict[str, Any]:
+    """Qualify 100 logical requests/minute over durable admission-to-readback wall time."""
+    logical_count = _integer(logical_request_count, "logical_request_count")
+    succeeded = _integer(succeeded_count, "succeeded_count")
+    failed = _integer(failed_count, "failed_count")
+    unresolved = _integer(unresolved_count, "unresolved_count")
+    if type(telemetry_complete) is not bool or type(secondary_rate_limit_observed) is not bool:
+        raise BatchUsageError("capacity qualification evidence flags must be boolean")
+
+    reasons: list[str] = []
+    elapsed_ms = None
+    observed_rate = None
+    if not isinstance(admitted_at, str) or not admitted_at or not isinstance(terminal_state_readback_at, str) or not terminal_state_readback_at:
+        reasons.append("ADMISSION_OR_READBACK_TIMESTAMP_MISSING")
+    else:
+        try:
+            admitted = datetime.fromisoformat(admitted_at.replace("Z", "+00:00"))
+            readback = datetime.fromisoformat(terminal_state_readback_at.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise BatchUsageError("capacity qualification timestamps must be ISO-8601") from exc
+        if admitted.tzinfo is None or readback.tzinfo is None:
+            raise BatchUsageError("capacity qualification timestamps must include a timezone")
+        elapsed_ms = int((readback - admitted).total_seconds() * 1000)
+        if elapsed_ms < 0:
+            raise BatchUsageError("terminal state read-back cannot precede durable admission")
+        raw_rate = (logical_count * 60_000) / elapsed_ms if elapsed_ms > 0 else 0.0
+        observed_rate = round(raw_rate, 2)
+
+    if logical_count < 100:
+        reasons.append("COHORT_BELOW_100_LOGICAL_REQUESTS")
+    if elapsed_ms is None or elapsed_ms <= 0 or logical_count * 60_000 < 100 * elapsed_ms:
+        reasons.append("END_TO_END_RATE_BELOW_100_PER_MINUTE")
+    if not telemetry_complete:
+        reasons.append("API_TELEMETRY_INCOMPLETE")
+    if secondary_rate_limit_observed:
+        reasons.append("SECONDARY_RATE_LIMIT_OBSERVED")
+    if succeeded != logical_count or failed != 0 or unresolved != 0:
+        reasons.append("TERMINAL_OUTCOMES_INCOMPLETE")
+
+    return {
+        "end_to_end_elapsed_ms": elapsed_ms,
+        "observed_requests_per_minute": observed_rate,
+        "capacity_qualified": not reasons,
+        "capacity_qualification_reasons": reasons,
+    }
+
+
 def aggregate_api_usage(
     snapshots: Iterable[dict[str, Any]],
     *,
@@ -200,9 +258,14 @@ def aggregate_api_usage(
         "zero_request_snapshot_count": zero_request_snapshots,
         "request_count": request_count,
         "elapsed_ms": elapsed_ms,
+        "elapsed_ms_semantics": "sum_of_per_request_http_elapsed_ms_not_wall_clock",
         "groups": groups,
         "rate_limits": sorted(latest_limits.values(), key=lambda item: (
             item["credential_kind"], item["resource_class"],
         )),
-        "capacity_qualified": missing_count == 0 and zero_request_snapshots == 0 and snapshot_count == logical_count,
+        "telemetry_complete": missing_count == 0 and zero_request_snapshots == 0 and snapshot_count == logical_count,
+        "secondary_rate_limit_observed": (
+            any(group["secondary_rate_limit"] for group in groups)
+            or any(limit["secondary_rate_limit"] for limit in latest_limits.values())
+        ),
     }

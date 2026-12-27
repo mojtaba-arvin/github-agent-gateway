@@ -7,6 +7,7 @@ from gateway.batch_observability import (
     BatchUsageError,
     aggregate_api_usage,
     canonical_digest,
+    end_to_end_capacity_qualification,
     normalize_api_usage_snapshot,
 )
 
@@ -97,7 +98,9 @@ class GatewayBatchObservabilityTests(unittest.TestCase):
             logical_request_count=2,
             missing_usage_count=0,
         )
-        self.assertTrue(report["capacity_qualified"])
+        self.assertTrue(report["telemetry_complete"])
+        self.assertFalse(report["secondary_rate_limit_observed"])
+        self.assertEqual(report["elapsed_ms_semantics"], "sum_of_per_request_http_elapsed_ms_not_wall_clock")
         self.assertEqual(report["request_count"], 2)
         self.assertEqual(report["elapsed_ms"], 32)
         self.assertEqual(report["groups"][0]["count"], 2)
@@ -111,7 +114,7 @@ class GatewayBatchObservabilityTests(unittest.TestCase):
             logical_request_count=2,
             missing_usage_count=1,
         )
-        self.assertFalse(missing["capacity_qualified"])
+        self.assertFalse(missing["telemetry_complete"])
         zero = self.normalized(snapshot())
         zero["request_count"] = 0
         zero["groups"] = []
@@ -120,11 +123,86 @@ class GatewayBatchObservabilityTests(unittest.TestCase):
             logical_request_count=1,
             missing_usage_count=0,
         )
-        self.assertFalse(zero_report["capacity_qualified"])
+        self.assertFalse(zero_report["telemetry_complete"])
 
     def test_usage_digest_is_deterministic(self):
         value = self.normalized()
         self.assertEqual(canonical_digest(value), canonical_digest(copy.deepcopy(value)))
+
+
+class EndToEndCapacityQualificationTests(unittest.TestCase):
+    def qualify(self, *, count=100, seconds=60, telemetry=True, succeeded=None, failed=0, unresolved=0, secondary=False):
+        admitted = "2026-12-27T00:00:00Z"
+        readback = f"2026-12-27T00:{seconds // 60:02d}:{seconds % 60:02d}Z"
+        return end_to_end_capacity_qualification(
+            admitted_at=admitted,
+            terminal_state_readback_at=readback,
+            logical_request_count=count,
+            telemetry_complete=telemetry,
+            succeeded_count=count if succeeded is None else succeeded,
+            failed_count=failed,
+            unresolved_count=unresolved,
+            secondary_rate_limit_observed=secondary,
+        )
+
+    def test_exactly_100_requests_per_minute_qualifies(self):
+        report = self.qualify(seconds=60)
+        self.assertTrue(report["capacity_qualified"])
+        self.assertEqual(report["end_to_end_elapsed_ms"], 60_000)
+        self.assertEqual(report["observed_requests_per_minute"], 100.0)
+        self.assertEqual(report["capacity_qualification_reasons"], [])
+
+    def test_aggregate_api_time_does_not_override_end_to_end_window(self):
+        report = self.qualify(seconds=61)
+        self.assertFalse(report["capacity_qualified"])
+        self.assertEqual(report["observed_requests_per_minute"], 98.36)
+        self.assertIn("END_TO_END_RATE_BELOW_100_PER_MINUTE", report["capacity_qualification_reasons"])
+
+    def test_rounding_cannot_turn_a_subthreshold_rate_into_a_pass(self):
+        report = end_to_end_capacity_qualification(
+            admitted_at="2026-12-27T00:00:00.000Z",
+            terminal_state_readback_at="2026-12-27T00:01:00.001Z",
+            logical_request_count=100,
+            telemetry_complete=True,
+            succeeded_count=100,
+            failed_count=0,
+            unresolved_count=0,
+            secondary_rate_limit_observed=False,
+        )
+        self.assertEqual(report["observed_requests_per_minute"], 100.0)
+        self.assertFalse(report["capacity_qualified"])
+        self.assertIn("END_TO_END_RATE_BELOW_100_PER_MINUTE", report["capacity_qualification_reasons"])
+
+    def test_small_safety_cohorts_are_not_capacity_qualified(self):
+        report = self.qualify(count=20, seconds=1)
+        self.assertFalse(report["capacity_qualified"])
+        self.assertIn("COHORT_BELOW_100_LOGICAL_REQUESTS", report["capacity_qualification_reasons"])
+
+    def test_incomplete_telemetry_secondary_limits_and_nonterminal_results_fail(self):
+        cases = (
+            {"telemetry": False},
+            {"secondary": True},
+            {"succeeded": 99},
+            {"failed": 1, "succeeded": 99},
+            {"unresolved": 1, "succeeded": 99},
+        )
+        for values in cases:
+            with self.subTest(values=values):
+                report = self.qualify(**values)
+                self.assertFalse(report["capacity_qualified"])
+
+    def test_readback_before_admission_is_rejected(self):
+        with self.assertRaisesRegex(BatchUsageError, "cannot precede"):
+            end_to_end_capacity_qualification(
+                admitted_at="2026-12-27T00:01:00Z",
+                terminal_state_readback_at="2026-12-27T00:00:00Z",
+                logical_request_count=100,
+                telemetry_complete=True,
+                succeeded_count=100,
+                failed_count=0,
+                unresolved_count=0,
+                secondary_rate_limit_observed=False,
+            )
 
 
 if __name__ == "__main__":
