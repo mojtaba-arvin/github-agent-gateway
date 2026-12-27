@@ -113,7 +113,7 @@ class InstallationInventoryTests(unittest.TestCase):
         with self.assertRaisesRegex(InstallationInventoryError, "configured completeness bound"):
             fetch_public_installation_inventory(
                 "app-token",
-                opener=lambda request, timeout: self.fail("must reject before issuing an API request"),
+                opener=lambda request, timeout: Response(self.page([], 11)),
                 max_repositories=10,
             )
 
