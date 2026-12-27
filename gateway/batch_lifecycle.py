@@ -492,14 +492,22 @@ def mark_subrequest_unresolved(
         raise BatchLifecycleError("unresolved evidence does not match the active target lease")
     if item.get("dispatch_run_id") != str(dispatch_run_id) or item.get("dispatch_run_attempt") != dispatch_run_attempt:
         raise BatchLifecycleError("unresolved evidence does not match the target lease run")
+    evidence = {
+        "request_id": request_id,
+        "request_digest": item["request_digest"],
+        "status": "unresolved",
+        "error_code": reason_code,
+        "worker_id": expected_worker_id,
+    }
     item.update(
         status="unresolved",
         retry_safe=False,
         retry_at="",
         lease_until="",
         worker_id="",
-        result_digest="",
+        result_digest="sha256:" + hashlib.sha256(_canonical(evidence)).hexdigest(),
         error_code=reason_code,
+        result_worker_id=expected_worker_id,
     )
     updated["status"] = "manual_review"
     return updated
@@ -530,9 +538,25 @@ def expire_subrequest_lease(
         raise BatchLifecycleError("lease belongs to a different workflow run attempt")
     if not item.get("lease_until") or _utc(item["lease_until"]) > now_dt:
         raise BatchLifecycleError("subrequest lease has not expired")
-    item.update(status="unresolved", lease_until="", worker_id="", retry_at="")
-    if all(entry.get("status") in TERMINAL_STATUSES for entry in updated["subrequests"]):
-        updated["status"] = "completed"
+    evidence = {
+        "request_id": request_id,
+        "request_digest": item["request_digest"],
+        "status": "unresolved",
+        "error_code": "LEASE_EXPIRED_WITHOUT_VERIFIED_RESULT",
+        "worker_id": expected_worker_id,
+    }
+    item.update(
+        status="unresolved",
+        retry_safe=False,
+        retry_at="",
+        lease_until="",
+        worker_id="",
+        result_digest="sha256:" + hashlib.sha256(_canonical(evidence)).hexdigest(),
+        error_code="LEASE_EXPIRED_WITHOUT_VERIFIED_RESULT",
+        result_worker_id=expected_worker_id,
+        completed_at=now,
+    )
+    updated["status"] = "manual_review"
     return updated
 
 
