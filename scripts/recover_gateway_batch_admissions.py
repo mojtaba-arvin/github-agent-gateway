@@ -8,7 +8,11 @@ import subprocess
 import sys
 import urllib.error
 import urllib.request
+from pathlib import Path
 
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
 from gateway.batch_lifecycle import BATCH_STATE_MARKER, parse_batch_state
 from gateway.batch_request import parse_batch_body
@@ -166,7 +170,7 @@ def main() -> int:
         for issue in pending[:5]:
             completed = subprocess.run(
                 [sys.executable, "scripts/admit_gateway_batch_issue.py", "--issue-number", str(issue["number"])],
-                cwd=os.getcwd(),
+                cwd=ROOT,
                 env=dict(os.environ),
                 capture_output=True,
                 text=True,
