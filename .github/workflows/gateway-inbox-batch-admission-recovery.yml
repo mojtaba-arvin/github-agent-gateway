@@ -4,6 +4,23 @@ on:
   schedule:
     - cron: "*/5 * * * *"
   workflow_dispatch:
+    inputs:
+      gateway_request_id:
+        description: Durable Gateway request ID for exact run correlation.
+        required: false
+        type: string
+      source_issue_number:
+        description: Source Gateway request Issue number.
+        required: false
+        type: string
+      actor_id:
+        description: Authenticated Gateway request actor ID.
+        required: false
+        type: string
+      actor_login:
+        description: Authenticated Gateway request actor login.
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -42,6 +59,21 @@ jobs:
           owner: ${{ github.repository_owner }}
           permission-metadata: read
           permission-contents: read
+
+      - name: Record authenticated manual recovery context
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GATEWAY_REQUEST_ID: ${{ inputs.gateway_request_id }}
+          GATEWAY_SOURCE_ISSUE_NUMBER: ${{ inputs.source_issue_number }}
+          GATEWAY_ACTOR_ID: ${{ inputs.actor_id }}
+          GATEWAY_ACTOR_LOGIN: ${{ inputs.actor_login }}
+        run: |
+          {
+            echo "Gateway request: ${GATEWAY_REQUEST_ID}"
+            echo "Source Issue: ${GATEWAY_SOURCE_ISSUE_NUMBER}"
+            echo "Actor ID: ${GATEWAY_ACTOR_ID}"
+            echo "Actor login: ${GATEWAY_ACTOR_LOGIN}"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Recover up to five unadmitted batch Issues
         env:
