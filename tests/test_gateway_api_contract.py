@@ -240,6 +240,30 @@ class GatewayRequestContractTests(unittest.TestCase):
             schema = json.loads((root / schema_path).read_text(encoding="utf-8"))
             self.assertIn("rest.repository.auto_merge.update", schema["properties"]["operation"]["enum"])
 
+    def test_gh029_contract_requires_exact_pull_request_head_and_merge_method(self):
+        params = {
+            "pull_number": 12,
+            "expected_head_sha": SHA,
+            "merge_method": "squash",
+        }
+        parsed = parse_request(body("rest.pull_requests.auto_merge.enable", params))
+        self.assertEqual(parsed.permissions, {"pull_requests": "write"})
+        self.assertEqual(parsed.spec.capability_id, "GH-029")
+        self.assertEqual(parsed.spec.required, frozenset(params))
+        self.assertEqual(CAPABILITY_TRANSPORTS["GH-029"], ("rest.pull_requests.auto_merge.enable",))
+        self.assertTrue(parsed.spec.high_risk)
+        for invalid in (
+            {**params, "pull_number": True},
+            {**params, "pull_number": 0},
+            {**params, "expected_head_sha": "A" * 40},
+            {**params, "expected_head_sha": "not-a-sha"},
+            {**params, "merge_method": "fast-forward"},
+            {**params, "merge_method": []},
+            {**params, "unexpected": True},
+        ):
+            with self.subTest(params=invalid), self.assertRaises(TaskError):
+                parse_request(body("rest.pull_requests.auto_merge.enable", invalid))
+
     def test_gh024_parser_accepts_only_boolean_delete_branch_on_merge(self):
         parsed = parse_request(body("rest.repository.auto_merge.update", {
             "allow_auto_merge": True,
@@ -325,7 +349,7 @@ class GatewayRequestContractTests(unittest.TestCase):
         self.assertEqual(template["version"], version)
 
     def test_enabled_capabilities_have_registered_operations_and_sensitive_admin_is_excluded(self):
-        self.assertEqual(set(CAPABILITY_TRANSPORTS), ({f"GH-{i:03d}" for i in range(1, 19)} - {"GH-011", "GH-015"}) | {"GH-019", "GH-020", "GH-021", "GH-022", "GH-023", "GH-024", "GH-025", "GH-026", "GH-027", "GH-028"})
+        self.assertEqual(set(CAPABILITY_TRANSPORTS), ({f"GH-{i:03d}" for i in range(1, 19)} - {"GH-011", "GH-015"}) | {"GH-019", "GH-020", "GH-021", "GH-022", "GH-023", "GH-024", "GH-025", "GH-026", "GH-027", "GH-028", "GH-029"})
         for capability_id, operations in CAPABILITY_TRANSPORTS.items():
             self.assertTrue(operations, capability_id)
             self.assertTrue(all(operation in OPERATIONS for operation in operations), capability_id)

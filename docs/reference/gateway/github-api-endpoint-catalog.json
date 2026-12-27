@@ -847,7 +847,16 @@
       "createPullRequest",
       "createRef"
     ],
-    "rate_limit_handling": "Unit-tested classification distinguishes FORBIDDEN from primary/secondary RATE_LIMITED responses, preserves retry/reset metadata, and never retries GraphQL POSTs."
+    "rate_limit_handling": "Unit-tested classification distinguishes FORBIDDEN from primary/secondary RATE_LIMITED responses, preserves retry/reset metadata, and never retries GraphQL POSTs.",
+    "dedicated_operation_mutations": [
+      {
+        "capability_id": "GH-029",
+        "operation": "rest.pull_requests.auto_merge.enable",
+        "mutation_root": "enablePullRequestAutoMerge",
+        "required_permission": "pull_requests:write",
+        "contract": "Fixed executor-owned mutation with exact target-bound PR node ID, expectedHeadOid, and Gateway request ID as clientMutationId; independent exact PR/head/method read-back. Not exposed through graphql.request."
+      }
+    ]
   },
   "negative_acceptance": [
     {

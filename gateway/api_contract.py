@@ -351,6 +351,7 @@ OPERATIONS: dict[str, Operation] = {
     "rest.repository.auto_merge.update": Operation("GH-024", {"administration":"write"}, frozenset({"allow_auto_merge"}), frozenset({"delete_branch_on_merge"}), high_risk=True),
     "rest.repository.merge_settings.update": Operation("GH-027", {"administration":"write"}, frozenset(), frozenset({"allow_merge_commit","allow_rebase_merge","allow_squash_merge","delete_branch_on_merge"}), high_risk=True),
     "rest.rate_limit.get": Operation("GH-028", {"metadata":"read"}, frozenset()),
+    "rest.pull_requests.auto_merge.enable": Operation("GH-029", {"pull_requests":"write"}, frozenset({"pull_number","expected_head_sha","merge_method"}), high_risk=True),
     "rest.repository.default_branch.update": Operation("GH-026", {"administration":"write"}, frozenset({"expected_current_default_branch","default_branch","expected_target_sha"}), high_risk=True),
     "repository.process_pause.get": Operation("GH-025", {"actions_variables":"read"}, frozenset()),
     "repository.process_pause.set": Operation("GH-025", {"actions_variables":"write"}, frozenset({"value"}), high_risk=True),
@@ -805,6 +806,7 @@ CAPABILITY_TRANSPORTS = {
     "GH-026": ("rest.repository.default_branch.update",),
     "GH-027": ("rest.repository.merge_settings.update",),
     "GH-028": ("rest.rate_limit.get",),
+    "GH-029": ("rest.pull_requests.auto_merge.enable",),
 }
 
 @dataclass(frozen=True)
@@ -1016,6 +1018,16 @@ def parse_request(body: str) -> GatewayRequest:
     if not isinstance(params, dict):
         raise TaskError("params must be a JSON object")
     _check_json_depth(params)
+    if operation == "rest.pull_requests.auto_merge.enable":
+        pull_number = params.get("pull_number")
+        if type(pull_number) is not int or pull_number <= 0:
+            raise TaskError("pull_number must be a positive integer")
+        expected_head_sha = params.get("expected_head_sha")
+        if not isinstance(expected_head_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", expected_head_sha):
+            raise TaskError("expected_head_sha must be a full lowercase 40-character commit SHA")
+        merge_method = params.get("merge_method")
+        if not isinstance(merge_method, str) or merge_method not in {"merge", "squash", "rebase"}:
+            raise TaskError("merge_method must be merge, squash, or rebase")
     if operation == "rest.repository.auto_merge.update":
         if type(params.get("allow_auto_merge")) is not bool:
             raise TaskError("allow_auto_merge must be a boolean")

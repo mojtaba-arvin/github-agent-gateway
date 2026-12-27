@@ -5221,6 +5221,164 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
         return _result(op,"ok",{"repository":repository_readback,"topics":topics_readback,
             "verified_fields":[key for key in ("description","homepage","topics","is_template") if key in p]})
 
+    if op == "rest.pull_requests.auto_merge.enable":
+        pull_number = p["pull_number"]
+        expected_head_sha = p["expected_head_sha"]
+        merge_method = p["merge_method"]
+        method_enum = {"merge": "MERGE", "squash": "SQUASH", "rebase": "REBASE"}[merge_method]
+        repository_setting = {
+            "merge": "allow_merge_commit",
+            "squash": "allow_squash_merge",
+            "rebase": "allow_rebase_merge",
+        }[merge_method]
+        common_data = {
+            "pull_number": pull_number,
+            "expected_head_sha": expected_head_sha,
+            "merge_method": merge_method,
+        }
+
+        def fail(code: str, message: str) -> dict[str, Any]:
+            return _result(op, "error", {
+                **common_data,
+                "errors": [{"code": code, "message": message}],
+            })
+
+        if target_info.get("allow_auto_merge") is not True:
+            return fail("REPOSITORY_AUTO_MERGE_DISABLED",
+                        "Repository-level Auto-merge must already be enabled; Gateway will not change repository settings.")
+        if target_info.get(repository_setting) is not True:
+            return fail("MERGE_METHOD_DISABLED",
+                        "The requested merge method is not enabled in the target repository settings.")
+
+        pull_path = repo + f"/pulls/{pull_number}"
+        pull = client.get(pull_path)
+        if not isinstance(pull, dict) or pull.get("number") != pull_number:
+            return fail("PULL_REQUEST_NOT_FOUND", "The exact target pull request could not be verified.")
+        head = pull.get("head") if isinstance(pull.get("head"), dict) else {}
+        base = pull.get("base") if isinstance(pull.get("base"), dict) else {}
+        head_repo = head.get("repo") if isinstance(head.get("repo"), dict) else {}
+        base_repo = base.get("repo") if isinstance(base.get("repo"), dict) else {}
+        if (str(head_repo.get("full_name", "")).casefold() != request.repository.casefold()
+                or str(base_repo.get("full_name", "")).casefold() != request.repository.casefold()):
+            return fail("WRONG_REPOSITORY", "The pull request head and base must both belong to the exact target repository.")
+        if pull.get("state") != "open" or pull.get("merged") is not False:
+            return fail("PULL_REQUEST_NOT_OPEN", "The exact pull request must be open and unmerged.")
+        if pull.get("draft") is not False:
+            return fail("PULL_REQUEST_IS_DRAFT", "Auto-merge cannot be enabled for a draft pull request.")
+        if head.get("sha") != expected_head_sha:
+            return fail("STALE_HEAD", "The pull request head SHA no longer matches expected_head_sha.")
+        if pull.get("mergeable") is not True or pull.get("mergeable_state") != "clean":
+            return fail("PULL_REQUEST_NOT_MERGEABLE",
+                        "The pull request must have a confirmed clean mergeable state; unknown, dirty, blocked, behind, or unstable states are rejected.")
+        pull_node_id = pull.get("node_id")
+        if not isinstance(pull_node_id, str) or not pull_node_id:
+            return fail("PULL_REQUEST_NODE_ID_MISSING", "GitHub did not return a node ID for the exact target pull request.")
+
+        read_query = """query GatewayPullRequestAutoMergeState($pullRequestId: ID!) {
+          node(id: $pullRequestId) {
+            ... on PullRequest {
+              id
+              state
+              isDraft
+              headRefOid
+              autoMergeRequest { mergeMethod }
+            }
+          }
+        }"""
+        try:
+            before_response, _ = client.request("POST", "/graphql", {
+                "query": read_query,
+                "variables": {"pullRequestId": pull_node_id},
+            })
+        except GitHubAPIError as exc:
+            code = "FORBIDDEN" if exc.status in {401, 403} else "GRAPHQL_READ_FAILED"
+            return fail(code, "GitHub denied or could not complete the exact pull request Auto-merge preflight read.")
+        if not isinstance(before_response, dict):
+            return fail("GRAPHQL_READ_INVALID", "GitHub returned an invalid pull request Auto-merge preflight response.")
+        before_errors = _sanitize_graphql_errors(before_response.get("errors"))
+        before_node = (before_response.get("data") or {}).get("node") if isinstance(before_response.get("data"), dict) else None
+        if before_errors or not isinstance(before_node, dict) or before_node.get("id") != pull_node_id:
+            return fail("GRAPHQL_READ_INVALID", "The exact pull request Auto-merge preflight could not be independently verified.")
+        if (before_node.get("state") != "OPEN" or before_node.get("isDraft") is not False
+                or before_node.get("headRefOid") != expected_head_sha):
+            return fail("STALE_HEAD", "The pull request state or head changed during Auto-merge preflight.")
+        existing_auto_merge = before_node.get("autoMergeRequest")
+        if existing_auto_merge is not None:
+            existing_method = existing_auto_merge.get("mergeMethod") if isinstance(existing_auto_merge, dict) else None
+            if existing_method == method_enum:
+                return _result(op, "ok", {
+                    **common_data,
+                    "already_enabled": True,
+                    "verified": True,
+                    "pull_request_node_id": pull_node_id,
+                })
+            return fail("AUTO_MERGE_METHOD_CONFLICT",
+                        "Auto-merge is already enabled with a different merge method; Gateway will not replace it.")
+
+        mutation = """mutation GatewayEnablePullRequestAutoMerge(
+          $pullRequestId: ID!,
+          $mergeMethod: PullRequestMergeMethod!,
+          $expectedHeadOid: GitObjectID!,
+          $clientMutationId: String!
+        ) {
+          enablePullRequestAutoMerge(input: {
+            pullRequestId: $pullRequestId,
+            mergeMethod: $mergeMethod,
+            expectedHeadOid: $expectedHeadOid,
+            clientMutationId: $clientMutationId
+          }) {
+            pullRequest {
+              id
+              autoMergeRequest { mergeMethod }
+            }
+          }
+        }"""
+        try:
+            mutation_response, _ = client.request("POST", "/graphql", {
+                "query": mutation,
+                "variables": {
+                    "pullRequestId": pull_node_id,
+                    "mergeMethod": method_enum,
+                    "expectedHeadOid": expected_head_sha,
+                    "clientMutationId": request.request_id,
+                },
+            })
+        except GitHubAPIError as exc:
+            code = "FORBIDDEN" if exc.status in {401, 403} else "GRAPHQL_MUTATION_FAILED"
+            return fail(code, "GitHub rejected or could not confirm the guarded Auto-merge mutation.")
+        if not isinstance(mutation_response, dict):
+            return fail("GRAPHQL_MUTATION_INVALID", "GitHub returned an invalid Auto-merge mutation response.")
+        mutation_errors = _sanitize_graphql_errors(mutation_response.get("errors"))
+        mutation_data = mutation_response.get("data")
+        mutation_payload = mutation_data.get("enablePullRequestAutoMerge") if isinstance(mutation_data, dict) else None
+        mutation_pr = mutation_payload.get("pullRequest") if isinstance(mutation_payload, dict) else None
+        if mutation_errors or not isinstance(mutation_pr, dict) or mutation_pr.get("id") != pull_node_id:
+            return fail("GRAPHQL_MUTATION_REJECTED", "GitHub did not accept the guarded Auto-merge mutation.")
+
+        try:
+            after_response, _ = client.request("POST", "/graphql", {
+                "query": read_query,
+                "variables": {"pullRequestId": pull_node_id},
+            })
+        except GitHubAPIError:
+            return fail("READBACK_FAILED", "Auto-merge mutation was accepted but independent read-back failed.")
+        if not isinstance(after_response, dict):
+            return fail("READBACK_FAILED", "Auto-merge mutation was accepted but independent read-back was invalid.")
+        after_errors = _sanitize_graphql_errors(after_response.get("errors"))
+        after_node = (after_response.get("data") or {}).get("node") if isinstance(after_response.get("data"), dict) else None
+        observed_auto_merge = after_node.get("autoMergeRequest") if isinstance(after_node, dict) else None
+        observed_method = observed_auto_merge.get("mergeMethod") if isinstance(observed_auto_merge, dict) else None
+        if (after_errors or not isinstance(after_node, dict) or after_node.get("id") != pull_node_id
+                or after_node.get("state") != "OPEN" or after_node.get("isDraft") is not False
+                or after_node.get("headRefOid") != expected_head_sha or observed_method != method_enum):
+            return fail("READBACK_MISMATCH", "Independent read-back did not confirm the exact open PR, head SHA, and requested Auto-merge method.")
+        return _result(op, "ok", {
+            **common_data,
+            "already_enabled": False,
+            "verified": True,
+            "pull_request_node_id": pull_node_id,
+        })
+
     if op == "rest.repository.auto_merge.update":
         desired = {"allow_auto_merge": p["allow_auto_merge"]}
         if type(desired["allow_auto_merge"]) is not bool:

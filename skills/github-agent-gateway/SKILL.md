@@ -497,3 +497,41 @@ Request:
 The result contains only allowlisted resource buckets and the integer fields `limit`, `remaining`, `reset`, and `used`. A complete snapshot requires `core`, `search`, and `graphql`; malformed or missing required buckets fail closed. Use the associated API-usage artifact's `captured_at` as the observation time.
 
 This endpoint does **not** expose a generic release-asset Upload budget or a Secondary rate-limit budget. Do not treat `code_scanning_upload` as release-asset Upload, infer a missing bucket, or deliberately trigger a secondary limit. Upload headroom can only be recorded from a legitimate upload response; secondary-limit evidence can only be recorded from a natural provider response.
+
+
+## Per-pull-request Auto-merge (GH-029)
+
+Use `rest.pull_requests.auto_merge.enable` to enable GitHub Auto-merge on one exact pull request. This is distinct from repository-level GH-024. The operation requires only the exact target installation's `pull_requests:write` permission.
+
+Request contract:
+
+```text
+gateway-request:v1
+{
+  "schema_version": 1,
+  "request_id": "unique-request-id",
+  "operation": "rest.pull_requests.auto_merge.enable",
+  "target": {
+    "repository": "OWNER/REPOSITORY"
+  },
+  "params": {
+    "pull_number": 123,
+    "expected_head_sha": "0123456789abcdef0123456789abcdef01234567",
+    "merge_method": "squash"
+  }
+}
+```
+
+The Gateway performs a fixed sequence:
+
+1. Read the exact target repository and require repository-level `allow_auto_merge=true`. The requested method must already be enabled by the repository's merge settings. GH-029 never changes repository settings.
+2. Read the exact PR from the target repository. Require matching PR number, target repository for both head and base, open/unmerged state, non-draft state, exact current head SHA, and `mergeable=true` with `mergeable_state=clean`. Unknown, dirty, blocked, behind, unstable, stale, and fork-head cases fail closed.
+3. Read the PR's GraphQL state using the node ID from that exact REST response. If Auto-merge is already enabled with the same method, return verified idempotent success. If a different method is already selected, reject without changing it.
+4. Invoke only the fixed `enablePullRequestAutoMerge` mutation with the exact PR node ID, requested merge method, `expectedHeadOid`, and the Gateway request ID as `clientMutationId`.
+5. Independently query the same PR node and verify it remains open, non-draft, at the exact expected head SHA, with Auto-merge enabled using the exact requested method.
+
+Supported methods are `merge`, `squash`, and `rebase`, subject to the target repository's existing settings. The operation never directly merges the PR, bypasses protections, changes merge methods, updates the PR branch, modifies reviews, or enqueues a merge queue. GitHub remains responsible for required checks, reviews, and branch protections.
+
+GH-029 is a dedicated executor operation, not a generic GraphQL tunnel. Keep GH-004's reviewed mutation allowlist unchanged (`createIssue`, `createPullRequest`, and `createRef`). Never accept a caller-supplied GraphQL document, repository node ID, or arbitrary mutation variables for GH-029.
+
+A successful unit test or code merge is not live App acceptance. Record the exact target, source Issue, workflow run, request ID, PR number/head SHA, selected method, and independent read-back before marking the capability live-verified.
