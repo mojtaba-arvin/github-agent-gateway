@@ -1151,6 +1151,19 @@ class P0WorkflowExecutionTests(unittest.TestCase):
         self.assertIn("schedule:", workflow)
         self.assertIn('cron: "*/5 * * * *"', workflow)
         self.assertIn("group: gateway-inbox-state-reconciliation", workflow)
+    def test_workflow_dispatch_rejects_commit_sha_before_any_api_call(self):
+        client = FakeClient()
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            with self.assertRaisesRegex(TaskError, "branch or tag name"):
+                request("workflow.dispatch", {
+                    "workflow": "ci.yml",
+                    "ref": SHA,
+                    "inputs": {},
+                    "request_id_input": "gateway_request_id",
+                })
+        self.assertEqual(client.calls, [])
+        self.assertEqual(client.get_calls, [])
+
     def test_workflow_dispatch_uses_returned_run_details_without_post_dispatch_polling(self):
         client = FakeClient()
         with patch("gateway.api_executor.GitHubClient", return_value=client), patch("gateway.api_executor.time.sleep"):
@@ -1216,7 +1229,7 @@ class P0WorkflowExecutionTests(unittest.TestCase):
         client = DelayedRunReadback()
         with patch("gateway.api_executor.GitHubClient", return_value=client), patch("gateway.api_executor.time.sleep") as sleep:
             result = execute(request("workflow.dispatch", {
-                "workflow": "ci.yml", "ref": SHA, "inputs": {},
+                "workflow": "ci.yml", "ref": "main", "inputs": {},
                 "request_id_input": "gateway_request_id"}), "app-token")
 
         self.assertEqual(result["status"], "dispatched")
@@ -1240,7 +1253,7 @@ class P0WorkflowExecutionTests(unittest.TestCase):
         client = MissingRun()
         with patch("gateway.api_executor.GitHubClient", return_value=client), patch("gateway.api_executor.time.sleep") as sleep:
             result = execute(request("workflow.dispatch", {
-                "workflow": "ci.yml", "ref": SHA, "inputs": {},
+                "workflow": "ci.yml", "ref": "main", "inputs": {},
                 "request_id_input": "gateway_request_id"}), "app-token")
 
         self.assertEqual(result["status"], "result_unconfirmed")
@@ -1269,7 +1282,7 @@ class P0WorkflowExecutionTests(unittest.TestCase):
         client = ForbiddenRun()
         with patch("gateway.api_executor.GitHubClient", return_value=client), patch("gateway.api_executor.time.sleep") as sleep:
             result = execute(request("workflow.dispatch", {
-                "workflow": "ci.yml", "ref": SHA, "inputs": {},
+                "workflow": "ci.yml", "ref": "main", "inputs": {},
                 "request_id_input": "gateway_request_id"}), "app-token")
 
         self.assertEqual(result["status"], "result_unconfirmed")
@@ -1283,7 +1296,7 @@ class P0WorkflowExecutionTests(unittest.TestCase):
     @patch("gateway.api_executor.GitHubClient", FakeClient)
     def test_workflow_dispatch_correlates_exact_run_id_from_response(self, _sleep):
         result = execute(request("workflow.dispatch", {
-            "workflow": "ci.yml", "ref": SHA, "inputs": {},
+            "workflow": "ci.yml", "ref": "main", "inputs": {},
             "request_id_input": "gateway_request_id"}), "app-token")
         self.assertEqual(result["status"], "dispatched")
         self.assertEqual(result["data"]["run_id"], 123)
@@ -1291,7 +1304,7 @@ class P0WorkflowExecutionTests(unittest.TestCase):
         self.assertEqual(result["data"]["repository"], REPO)
         self.assertEqual(result["data"]["workflow_id"], 77)
         self.assertEqual(result["data"]["workflow_path"], ".github/workflows/ci.yml")
-        self.assertEqual(result["data"]["target_ref"], SHA)
+        self.assertEqual(result["data"]["target_ref"], "main")
         self.assertEqual(result["data"]["run_url"], "https://github.com/example-org/example-repo/actions/runs/123")
 
     def test_workflow_dispatch_does_not_correlate_a_foreign_repository_run(self):
@@ -1302,7 +1315,7 @@ class P0WorkflowExecutionTests(unittest.TestCase):
                     response["repository"] = {"full_name": "other-org/other-repo"}
                 return response
         with patch("gateway.api_executor.GitHubClient", ForeignRepository), patch("gateway.api_executor.time.sleep"):
-            result = execute(request("workflow.dispatch", {"workflow": "ci.yml", "ref": SHA, "inputs": {},
+            result = execute(request("workflow.dispatch", {"workflow": "ci.yml", "ref": "main", "inputs": {},
                 "request_id_input": "gateway_request_id"}), "app-token")
         self.assertEqual(result["status"], "result_unconfirmed")
         self.assertFalse(result["data"]["retry_authorized"])
@@ -1316,7 +1329,7 @@ class P0WorkflowExecutionTests(unittest.TestCase):
                     response["path"] = ".github/workflows/other.yml@refs/heads/main"
                 return response
         with patch("gateway.api_executor.GitHubClient", WrongWorkflow), patch("gateway.api_executor.time.sleep"):
-            result = execute(request("workflow.dispatch", {"workflow": "ci.yml", "ref": SHA, "inputs": {},
+            result = execute(request("workflow.dispatch", {"workflow": "ci.yml", "ref": "main", "inputs": {},
                 "request_id_input": "gateway_request_id"}), "app-token")
         self.assertEqual(result["status"], "result_unconfirmed")
         self.assertFalse(result["data"]["retry_authorized"])
@@ -1329,7 +1342,7 @@ class P0WorkflowExecutionTests(unittest.TestCase):
                     response["html_url"] = "https://github.com/example-org/example-repo/actions/runs/124"
                 return response, headers
         with patch("gateway.api_executor.GitHubClient", MismatchedRunURL), patch("gateway.api_executor.time.sleep"):
-            result = execute(request("workflow.dispatch", {"workflow": "ci.yml", "ref": SHA, "inputs": {},
+            result = execute(request("workflow.dispatch", {"workflow": "ci.yml", "ref": "main", "inputs": {},
                 "request_id_input": "gateway_request_id"}), "app-token")
         self.assertEqual(result["status"], "result_unconfirmed")
         self.assertFalse(result["data"]["retry_authorized"])
@@ -1346,7 +1359,7 @@ class P0WorkflowExecutionTests(unittest.TestCase):
         client = LegacyDispatch()
         with patch("gateway.api_executor.GitHubClient", return_value=client), patch("gateway.api_executor.time.sleep"):
             result = execute(request("workflow.dispatch", {
-                "workflow": "ci.yml", "ref": SHA, "inputs": {},
+                "workflow": "ci.yml", "ref": "main", "inputs": {},
                 "request_id_input": "gateway_request_id"}), "app-token")
         self.assertEqual(result["status"], "dispatched")
         self.assertEqual(result["data"]["run_id"], 123)
@@ -1357,7 +1370,7 @@ class P0WorkflowExecutionTests(unittest.TestCase):
         with patch("gateway.api_executor.GitHubClient", return_value=client), patch("gateway.api_executor.time.sleep"):
             result = execute(request("workflow.dispatch", {
                 "workflow": "ci.yml",
-                "ref": SHA,
+                "ref": "main",
                 "inputs": {"enabled": True, "disabled": False, "attempts": 2, "ratio": 0.5, "mode": "complete"},
                 "request_id_input": "gateway_request_id",
             }), "app-token")
@@ -1373,7 +1386,7 @@ class P0WorkflowExecutionTests(unittest.TestCase):
         with patch("gateway.api_executor.GitHubClient", return_value=client), patch("gateway.api_executor.time.sleep"):
             result = execute(request("workflow.dispatch", {
                 "workflow": "ci.yml",
-                "ref": SHA,
+                "ref": "main",
                 "inputs": {"gateway_permission_issue_number": "588"},
                 "request_id_input": "gateway_request_id",
                 "source_issue_number_input": "gateway_source_issue_number",
@@ -1401,7 +1414,7 @@ class P0WorkflowExecutionTests(unittest.TestCase):
         with patch("gateway.api_executor.GitHubClient", return_value=client):
             with self.assertRaisesRegex(TaskError, "does not declare Gateway-injected"):
                 execute(request("workflow.dispatch", {
-                    "workflow": "ci.yml", "ref": SHA, "inputs": {},
+                    "workflow": "ci.yml", "ref": "main", "inputs": {},
                     "request_id_input": "gateway_request_id",
                     "source_issue_number_input": "gateway_source_issue_number",
                     "actor_id_input": "gateway_requester_id",
@@ -1415,7 +1428,7 @@ class P0WorkflowExecutionTests(unittest.TestCase):
         with patch("gateway.api_executor.GitHubClient", return_value=client):
             with self.assertRaisesRegex(TaskError, "source Issue context is unavailable"):
                 execute(request("workflow.dispatch", {
-                    "workflow": "ci.yml", "ref": SHA, "inputs": {},
+                    "workflow": "ci.yml", "ref": "main", "inputs": {},
                     "request_id_input": "gateway_request_id",
                     "source_issue_number_input": "gateway_source_issue_number",
                     "actor_id_input": "gateway_requester_id",
@@ -1445,7 +1458,7 @@ class P0WorkflowExecutionTests(unittest.TestCase):
         client=Delayed()
         with patch("gateway.api_executor.GitHubClient",return_value=client), patch("gateway.api_executor.time.sleep") as sleep:
             result=execute(request("workflow.dispatch",{
-                "workflow":"ci.yml","ref":SHA,"inputs":{},"request_id_input":"gateway_request_id"
+                "workflow":"ci.yml","ref":"main","inputs":{},"request_id_input":"gateway_request_id"
             }),"app-token")
         self.assertEqual(result["status"],"dispatched")
         self.assertEqual(result["data"]["run_id"],123)
@@ -4893,7 +4906,7 @@ class WorkflowDispatchPriorRunOutcomeTests(unittest.TestCase):
         client = ExistingRuns()
         with patch("gateway.api_executor.GitHubClient", return_value=client):
             result = execute(request("workflow.dispatch", {
-                "workflow": "ci.yml", "ref": SHA, "inputs": {},
+                "workflow": "ci.yml", "ref": "main", "inputs": {},
                 "request_id_input": "gateway_request_id",
             }), "app-token")
         dispatch_posts = [
@@ -4993,7 +5006,7 @@ class WorkflowDispatchCurrentRunExclusionTests(unittest.TestCase):
              patch("gateway.api_executor.time.sleep"), \
              patch.dict(os.environ, {"GATEWAY_CURRENT_RUN_ID": "123"}):
             result = execute(request("workflow.dispatch", {
-                "workflow": "ci.yml", "ref": SHA, "inputs": {},
+                "workflow": "ci.yml", "ref": "main", "inputs": {},
                 "request_id_input": "gateway_request_id",
             }), "app-token")
 

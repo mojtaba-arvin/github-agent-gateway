@@ -1,4 +1,5 @@
 name: Gateway Batch CI rehearsal
+run-name: Gateway Batch CI rehearsal / ${{ inputs.gateway_request_id || github.run_id }}
 
 on:
   pull_request:
@@ -13,7 +14,18 @@ on:
       - "tests/test_installation_inventory.py"
       - ".github/workflows/gateway-inbox-batch-*.yml"
       - ".github/workflows/gateway-batch-ci-rehearsal.yml"
+      - "gateway/api_contract.py"
+      - "gateway/api_executor.py"
+      - "gateway/target_visibility.py"
+      - "tests/test_gateway_api_contract.py"
+      - "tests/test_gateway_api_executor.py"
+      - "tests/test_gateway_api_workflows.py"
   workflow_dispatch:
+    inputs:
+      gateway_request_id:
+        description: Gateway request ID injected by the protected dispatcher
+        required: false
+        type: string
 
 permissions:
   contents: read

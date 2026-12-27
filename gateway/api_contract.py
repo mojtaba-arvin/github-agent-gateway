@@ -1562,6 +1562,16 @@ def parse_request(body: str) -> GatewayRequest:
             raise TaskError("workflow must be a filename or numeric workflow ID, not a URL")
         if "ref" in params and (not isinstance(params["ref"], str) or len(params["ref"]) > 255 or params["ref"].startswith("-")):
             raise TaskError("invalid workflow ref")
+        if operation == "workflow.dispatch":
+            workflow_ref = params.get("ref")
+            if (
+                not _valid_git_tag_name(workflow_ref)
+                or workflow_ref.startswith("refs/")
+                or bool(SHA_RE.fullmatch(workflow_ref))
+            ):
+                raise TaskError(
+                    "workflow.dispatch ref must be a safe bare branch or tag name; GitHub does not accept a commit SHA"
+                )
         if "request_id_input" in params and (not isinstance(params["request_id_input"],str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{0,63}",params["request_id_input"])):
             raise TaskError("request_id_input must be a valid workflow_dispatch input name")
         if "inputs" in params and not isinstance(params["inputs"], dict):

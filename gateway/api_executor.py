@@ -3196,34 +3196,33 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
         workflow_path = wf.get("path")
         if type(workflow_id) is not int or workflow_id <= 0 or not isinstance(workflow_path, str) or not workflow_path.startswith(".github/workflows/"):
             raise TaskError("workflow identity is incomplete; refusing target correlation")
-        # Resolve refs through the small Git References API response. The
-        # /commits/{ref} endpoint includes commit details, stats, and potentially
-        # a very large file list; it can exceed Gateway's bounded 1 MB response
-        # limit for repositories with large commits. A full SHA needs no lookup.
-        resolved_sha = ref if re.fullmatch(r"[0-9a-f]{40}", ref) else ""
-        if not resolved_sha:
-            for namespace in ("heads", "tags"):
-                try:
-                    reference = client.get(_git_reference_path(repo, namespace, ref))
-                except GitHubAPIError as exc:
-                    if exc.status == 404:
-                        continue
-                    raise
-                git_object = reference.get("object") if isinstance(reference, dict) else None
-                for _ in range(5):
-                    if not isinstance(git_object, dict):
-                        break
-                    object_type = git_object.get("type")
-                    object_sha = git_object.get("sha")
-                    if object_type == "commit" and isinstance(object_sha, str) and re.fullmatch(r"[0-9a-f]{40}", object_sha):
-                        resolved_sha = object_sha
-                        break
-                    if object_type != "tag" or not isinstance(object_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", object_sha):
-                        break
-                    annotated_tag = client.get(repo + "/git/tags/" + object_sha)
-                    git_object = annotated_tag.get("object") if isinstance(annotated_tag, dict) else None
-                if resolved_sha:
+        # GitHub's workflow_dispatch endpoint accepts a branch or tag name,
+        # not a raw commit SHA. Resolve that named ref through the small Git
+        # References API response so exact run correlation still binds the
+        # selected branch/tag to its immutable commit SHA.
+        resolved_sha = ""
+        for namespace in ("heads", "tags"):
+            try:
+                reference = client.get(_git_reference_path(repo, namespace, ref))
+            except GitHubAPIError as exc:
+                if exc.status == 404:
+                    continue
+                raise
+            git_object = reference.get("object") if isinstance(reference, dict) else None
+            for _ in range(5):
+                if not isinstance(git_object, dict):
                     break
+                object_type = git_object.get("type")
+                object_sha = git_object.get("sha")
+                if object_type == "commit" and isinstance(object_sha, str) and re.fullmatch(r"[0-9a-f]{40}", object_sha):
+                    resolved_sha = object_sha
+                    break
+                if object_type != "tag" or not isinstance(object_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", object_sha):
+                    break
+                annotated_tag = client.get(repo + "/git/tags/" + object_sha)
+                git_object = annotated_tag.get("object") if isinstance(annotated_tag, dict) else None
+            if resolved_sha:
+                break
         if not resolved_sha:
             raise TaskError("workflow ref did not resolve to a commit")
         # GitHub requires workflow_dispatch definitions to exist on the default branch.

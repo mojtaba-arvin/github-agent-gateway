@@ -599,10 +599,37 @@ class GatewayRequestContractTests(unittest.TestCase):
                 "workflow": "ci.yml", "ref": "main", "inputs": {}
             }))
 
+    def test_workflow_dispatch_requires_a_bare_branch_or_tag_name(self):
+        for invalid_ref in (
+            SHA,
+            "refs/heads/main",
+            "refs/tags/v1.0.0",
+            "main..next",
+            "main//next",
+            "/main",
+            "main/",
+            "main.lock",
+            "main\\\\next",
+        ):
+            with self.subTest(ref=invalid_ref), self.assertRaisesRegex(TaskError, "branch or tag name"):
+                parse_request(body("workflow.dispatch", {
+                    "workflow": "ci.yml",
+                    "ref": invalid_ref,
+                    "inputs": {},
+                    "request_id_input": "gateway_request_id",
+                }))
+        parsed = parse_request(body("workflow.dispatch", {
+            "workflow": "ci.yml",
+            "ref": "release/v0.8.2",
+            "inputs": {},
+            "request_id_input": "gateway_request_id",
+        }))
+        self.assertEqual(parsed.params["ref"], "release/v0.8.2")
+
     def test_workflow_dispatch_accepts_authenticated_source_context_selectors(self):
         parsed = parse_request(body("workflow.dispatch", {
             "workflow": "initialize-template.yml",
-            "ref": SHA,
+            "ref": "main",
             "inputs": {"gateway_permission_issue_number": "588"},
             "request_id_input": "gateway_request_id",
             "source_issue_number_input": "gateway_source_issue_number",
