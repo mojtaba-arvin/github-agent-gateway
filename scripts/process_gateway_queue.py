@@ -43,6 +43,10 @@ MAX_RECOVERY_DISPATCHING_RECORDS=20
 # Closed legacy inbox history can exceed the normal 1,000-record active scan cap.
 MAX_TERMINAL_RECOVERY_PAGES=15
 MAX_TERMINAL_RECOVERY_ISSUES=1500
+# Inventory scans report bounded partial results instead of failing on large indexes.
+MAX_INVENTORY_PAGES=10
+MAX_INVENTORY_ISSUES=MAX_ISSUES
+MAX_INVENTORY_TOTAL_ISSUES=MAX_INVENTORY_ISSUES*4
 MANUAL_REVIEW_LABEL="gateway-reconciliation-required"
 FINALIZED_UNCONFIRMED_LABEL="gateway-result-unconfirmed"
 LEGACY_MANUAL_REVIEW_LABEL="gateway-manual-review"
@@ -516,6 +520,42 @@ def bounded_pages(token:str,path:str,repository:str,repository_id:str,*,max_page
         if len(result)>=max_records:
             return result,False
     return result,not bool(next_path)
+
+def inventory_issue_indexes(token:str,owner:str,name:str,repository:str,repository_id:str)->tuple[list[dict[str,Any]],dict[str,list[dict[str,Any]]],dict[str,Any]]:
+    """Read bounded queue/review indexes and preserve exact completeness evidence."""
+    def read_index(path:str)->tuple[list[dict[str,Any]],dict[str,Any]]:
+        before=METRICS["issues_pages"]
+        items,complete=bounded_pages(token,path,repository,repository_id,
+            max_pages=MAX_INVENTORY_PAGES,max_records=MAX_INVENTORY_ISSUES)
+        return items,{"pages":METRICS["issues_pages"]-before,"records":len(items),"complete":complete}
+    queue_issues,queue_meta=read_index(
+        f"/repos/{owner}/{name}/issues?state=all&labels=gateway-request&per_page=100"
+    )
+    review_indexes={}
+    review_meta={}
+    for label in (MANUAL_REVIEW_LABEL,LEGACY_MANUAL_REVIEW_LABEL,LEGACY_AWAITING_MERGE_LABEL):
+        items,meta=read_index(
+            f"/repos/{owner}/{name}/issues?state=all&labels={label}&per_page=100"
+        )
+        review_indexes[label]=items
+        review_meta[label]=meta
+    unique_review_numbers={
+        item["number"] for items in review_indexes.values() for item in items
+        if type(item.get("number")) is int
+    }
+    truncated=[]
+    if not queue_meta["complete"]: truncated.append("queue")
+    truncated.extend(f"review:{label}" for label,meta in review_meta.items() if not meta["complete"])
+    metadata={
+        "complete":not truncated,"truncated_indexes":truncated,
+        "queue":queue_meta,"review_labels":review_meta,
+        "manual_review_indexed_issues":len(unique_review_numbers),
+        "limits":{"max_pages_per_index":MAX_INVENTORY_PAGES,
+            "max_records_per_index":MAX_INVENTORY_ISSUES,
+            "max_total_unique_issues":MAX_INVENTORY_TOTAL_ISSUES},
+    }
+    return queue_issues,review_indexes,metadata
+
 def next_scheduled_queue_scan(now:int)->str:
     current=datetime.fromtimestamp(now,timezone.utc)
     schedule_minutes=sorted(set(range(2,60,5))|{13,43})
@@ -2404,7 +2444,13 @@ def main()->int:
         raise ValueError("QUEUE_SCAN_MODE must be all, active_queue, manual_review, targeted_reconcile, terminal_recovery, inventory_only, recovery_only, or orphan_reconcile")
     queue_state="open" if scan_mode in {"active_queue","orphan_reconcile"} else "closed" if scan_mode=="terminal_recovery" else "all"
     recovery_inventory_complete=True
-    if scan_mode=="recovery_only":
+    inventory_review_indexes={}
+    inventory_index_meta=None
+    if scan_mode=="inventory_only":
+        queue_issues,inventory_review_indexes,inventory_index_meta=inventory_issue_indexes(
+            token,owner,name,repository,repository_id
+        )
+    elif scan_mode=="recovery_only":
         queue_issues,recovery_inventory_complete=bounded_pages(
             token,f"/repos/{owner}/{name}/issues?state={queue_state}&labels=gateway-request&per_page=50",
             repository,repository_id,max_pages=MAX_RECOVERY_RECONCILE_PAGES,
@@ -2417,7 +2463,8 @@ def main()->int:
             max_records=MAX_TERMINAL_RECOVERY_ISSUES
         )
     else:
-        queue_issues=pages(token,f"/repos/{owner}/{name}/issues?state={queue_state}&labels=gateway-request&per_page=100",repository,repository_id) if scan_mode in {"all","active_queue","inventory_only","orphan_reconcile"} else []
+        queue_issues=pages(token,f"/repos/{owner}/{name}/issues?state={queue_state}&labels=gateway-request&per_page=100",repository,repository_id) if scan_mode in {"all","active_queue","orphan_reconcile"} else []
+    queue_issue_numbers={item["number"] for item in queue_issues if type(item.get("number")) is int}
     review_issues=[]
     if scan_mode in {"all","manual_review","inventory_only"}:
         issue_number=os.environ.get("GATEWAY_MANUAL_REVIEW_ISSUE_NUMBER","")
@@ -2435,6 +2482,8 @@ def main()->int:
                     "gateway-request" not in labels or targeted_closed_receipt
                 ):
                     review_issues=[candidate]
+        elif scan_mode=="inventory_only":
+            review_issues=[issue for indexed in inventory_review_indexes.values() for issue in indexed]
         else:
             review_state="open" if scan_mode=="manual_review" else "all"
             review_issues=[]
@@ -2448,13 +2497,14 @@ def main()->int:
     else:
         by_number={item.get("number"):item for item in queue_issues+review_issues if isinstance(item.get("number"),int)}
         issues=list(by_number.values())
-    combined_scan_limit=MAX_TERMINAL_RECOVERY_ISSUES if scan_mode=="terminal_recovery" else MAX_ISSUES
+    combined_scan_limit=MAX_TERMINAL_RECOVERY_ISSUES if scan_mode=="terminal_recovery" else MAX_INVENTORY_TOTAL_ISSUES if scan_mode=="inventory_only" else MAX_ISSUES
     if len(issues)>combined_scan_limit: raise ValueError("queue and manual-review indexes exceeded the combined scan limit")
     issues.sort(key=lambda item:(str(item.get("created_at","")),int(item.get("number",0))))
     targeted_number_raw=os.environ.get("GATEWAY_MANUAL_REVIEW_ISSUE_NUMBER","").strip()
     targeted_number=int(targeted_number_raw) if targeted_number_raw.isdigit() else None
     comment_issues=[issue for issue in issues if isinstance(issue.get("number"),int) and is_gateway_request_issue(issue)
-        and should_load_issue_comments(issue,scan_mode,targeted_number)]
+        and should_load_issue_comments(issue,scan_mode,targeted_number)
+        and (scan_mode!="inventory_only" or issue["number"] in queue_issue_numbers)]
     comments_by_issue=load_issue_comments(token,owner,name,repository,repository_id,comment_issues)
     issues.sort(key=lambda item:queue_issue_order_key(item,comments_by_issue))
     try: orphan_grace_minutes=max(5,min(1440,int(os.environ.get("GATEWAY_ORPHAN_GRACE_MINUTES","10"))))
@@ -2488,11 +2538,13 @@ def main()->int:
         )
     else:
         preview_runs,preview_inventory_complete=[],True
-    ready=[]; ready_repositories:set[str]=set(); seen_request_ids:dict[str,dict[str,Any]]={}; seen_idempotency:dict[tuple[str,str,str],dict[str,Any]]={}; queued_age_seconds=[]; due_queue_age_seconds=[]; due_not_selected=[]; due_issue_numbers=set(); queued_requests_seen=0; due_requests_seen=0; inventory_counts={"records":0,"queued":0,"dispatching":0,"manual_review":0,"completed":0,"failed":0,"other_status":0,"malformed_markers":0,"unmarked_gateway_issues":0,"open_issues":0,"closed_issues":0,"records_with_queue_run_id":0,"records_with_terminal_result":0,"result_comment_candidates":0,"source_identity_mismatches":0,"request_identity_mismatches":0,"invalid_request_contracts":0}; summary=[]; selected_wait_seconds=[]; manual_reviews=[]
+    ready=[]; ready_repositories:set[str]=set(); seen_request_ids:dict[str,dict[str,Any]]={}; seen_idempotency:dict[tuple[str,str,str],dict[str,Any]]={}; queued_age_seconds=[]; due_queue_age_seconds=[]; due_not_selected=[]; due_issue_numbers=set(); queued_requests_seen=0; due_requests_seen=0; inventory_counts={"records":0,"queued":0,"dispatching":0,"manual_review":0,"completed":0,"failed":0,"other_status":0,"malformed_markers":0,"unmarked_gateway_issues":0,"open_issues":0,"closed_issues":0,"records_with_queue_run_id":0,"records_with_terminal_result":0,"result_comment_candidates":0,"source_identity_mismatches":0,"request_identity_mismatches":0,"invalid_request_contracts":0}; inventory_counts["manual_review_indexed_issues"]=inventory_index_meta["manual_review_indexed_issues"] if inventory_index_meta else 0; summary=[]; selected_wait_seconds=[]; manual_reviews=[]
     shadow_active_requests:list[dict[str,Any]]=[]; shadow_requests:list[dict[str,Any]]=[]
     shadow_active_requests_truncated=False; shadow_requests_truncated=False
     recovery_dispatching_seen=0; recovery_dispatching_deferred=0
     for issue in issues:
+        if scan_mode=="inventory_only" and issue.get("number") not in queue_issue_numbers:
+            continue
         if not isinstance(issue.get("number"),int) or not is_gateway_request_issue(issue): continue
         issue_labels={item.get("name") for item in (issue.get("labels") or []) if isinstance(item,dict)}
         if scan_mode=="active_queue" and "gateway-request" not in issue_labels: continue
@@ -2961,7 +3013,9 @@ def main()->int:
     if recovery_dispatching_deferred:
         summary.append(f"Recovery-only reconciliation deferred {recovery_dispatching_deferred} additional dispatching records after the {MAX_RECOVERY_DISPATCHING_RECORDS}-record per-run limit; no replay occurred.")
     if scan_mode=="inventory_only":
-        summary.append("Read-only inventory complete; no queue records were leased, dispatched, or modified.")
+        completeness="complete" if inventory_index_meta and inventory_index_meta["complete"] else "bounded partial"
+        truncated=", ".join(inventory_index_meta["truncated_indexes"]) if inventory_index_meta else "unknown"
+        summary.append("Read-only inventory completed ("+completeness+"); truncated indexes: "+(truncated or "none")+". No queue records were leased, dispatched, or modified.")
         if ready or METRICS["api_writes"]!=0:
             raise RuntimeError("inventory_only must not schedule requests or perform API writes")
     write_output(ready)
@@ -3014,6 +3068,8 @@ def main()->int:
         "next_scan":next_scan,"runner_state":runner_state,"concurrency_state":concurrency_state,
         "manual_review_count":inventory_counts["manual_review"] if scan_mode=="inventory_only" else len(manual_reviews),
         "inventory_counts":inventory_counts if scan_mode=="inventory_only" else {},
+        "inventory_complete":inventory_index_meta["complete"] if inventory_index_meta else None,
+        "inventory_truncated_indexes":inventory_index_meta["truncated_indexes"] if inventory_index_meta else [],
         "recovery_inventory_complete":recovery_inventory_complete if scan_mode=="recovery_only" else None,
         "recovery_dispatching_records_seen":recovery_dispatching_seen if scan_mode=="recovery_only" else 0,
         "recovery_dispatching_records_deferred":recovery_dispatching_deferred if scan_mode=="recovery_only" else 0}
@@ -3043,6 +3099,10 @@ def main()->int:
         report=["# Gateway queue read-only inventory","",
             "- Read-only mode: no queue leases, Apply dispatches, marker edits, label edits, or Issue closures.",
             f"- Indexed Issues: {len(issues)}",f"- Queue records: {inventory_counts['records']}",
+            f"- Inventory completeness: {'complete' if inventory_index_meta and inventory_index_meta['complete'] else 'bounded partial'}",
+            f"- Truncated indexes: {', '.join(inventory_index_meta['truncated_indexes']) if inventory_index_meta and inventory_index_meta['truncated_indexes'] else 'none'}",
+            f"- Manual-review index Issues (unique, bounded): {inventory_counts['manual_review_indexed_issues']}",
+            f"- Index bounds: {MAX_INVENTORY_PAGES} pages / {MAX_INVENTORY_ISSUES} records per index; {MAX_INVENTORY_TOTAL_ISSUES} combined unique Issues",
             f"- Status counts: queued={inventory_counts['queued']}, dispatching={inventory_counts['dispatching']}, manual_review={inventory_counts['manual_review']}, completed={inventory_counts['completed']}, failed={inventory_counts['failed']}, other={inventory_counts['other_status']}",
             f"- Malformed markers: {inventory_counts['malformed_markers']}",f"- Unmarked request Issues: {inventory_counts['unmarked_gateway_issues']}",
             f"- Result-comment candidates: {inventory_counts['result_comment_candidates']}",
@@ -3102,7 +3162,8 @@ def main()->int:
         "due_requests_not_selected":due_not_selected,"next_scan":next_scan,
         "runner_state":runner_state,"concurrency_state":concurrency_state,
         "metrics":metrics,"reconciliation_metrics":reconciliation_metrics,"manual_review":manual_reviews,
-        "inventory":inventory_counts if scan_mode=="inventory_only" else None}
+        "inventory":inventory_counts if scan_mode=="inventory_only" else None,
+        "inventory_index":inventory_index_meta if scan_mode=="inventory_only" else None}
     if scan_mode=="inventory_only":
         output_path=os.environ.get("QUEUE_INVENTORY_OUTPUT","")
         if output_path:
