@@ -3471,6 +3471,127 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
             "outcome": "dispatch_accepted_unmatched", "retry_authorized": False},
             warning="Dispatch was accepted, but no unique exact target workflow run could be correlated. Do not redispatch; reconcile the exact target run read-only.")
 
+    if op == "workflow.run.delete_orphaned":
+        run_id = p["run_id"]
+        expected_branch = p["expected_head_branch"]
+        expected_sha = p["expected_head_sha"]
+        source_pr_number = p["source_pull_request_number"]
+        run_path = f"{repo}/actions/runs/{run_id}"
+        pr_path = f"{repo}/pulls/{source_pr_number}"
+        branch_path = f"{repo}/git/ref/heads/{expected_branch}"
+        
+        def read_exact_run():
+            run = client.get(run_path)
+            if not isinstance(run, dict):
+                raise TaskError("workflow run response is invalid")
+            run_repository = ((run.get("repository") or {}).get("full_name") or request.repository)
+            if (
+                run.get("id") != run_id
+                or run_repository.casefold() != request.repository.casefold()
+                or run.get("event") not in {"pull_request", "pull_request_target"}
+                or run.get("status") != "queued"
+                or run.get("conclusion") is not None
+                or run.get("head_branch") != expected_branch
+                or run.get("head_sha") != expected_sha
+            ):
+                raise TaskError(
+                    "orphaned workflow run identity/status preflight failed; no deletion was attempted",
+                    stage="preflight", code="ORPHANED_RUN_IDENTITY_MISMATCH",
+                )
+            return run
+
+        def read_closed_source_pr():
+            pr = client.get(pr_path)
+            if not isinstance(pr, dict):
+                raise TaskError("source pull request response is invalid")
+            head = pr.get("head") or {}
+            base = pr.get("base") or {}
+            head_repo = (head.get("repo") or {}).get("full_name")
+            base_repo = (base.get("repo") or {}).get("full_name")
+            if (
+                pr.get("number") != source_pr_number
+                or pr.get("state") != "closed"
+                or pr.get("merged") is not False
+                or pr.get("merged_at") is not None
+                or head.get("ref") != expected_branch
+                or head.get("sha") != expected_sha
+                or not isinstance(head_repo, str)
+                or head_repo.casefold() != request.repository.casefold()
+                or not isinstance(base_repo, str)
+                or base_repo.casefold() != request.repository.casefold()
+            ):
+                raise TaskError(
+                    "source pull request is not the exact closed, unmerged PR for this run; no deletion was attempted",
+                    stage="preflight", code="ORPHANED_RUN_SOURCE_PR_MISMATCH",
+                )
+            return pr
+
+        def require_absent_head_ref():
+            try:
+                ref = client.get(branch_path)
+            except GitHubAPIError as exc:
+                if exc.status == 404:
+                    return
+                raise
+            if ref is not None:
+                raise TaskError(
+                    "source head branch still exists; orphaned workflow run deletion is not permitted",
+                    stage="preflight", code="ORPHANED_RUN_HEAD_REF_PRESENT",
+                )
+
+        run = read_exact_run()
+        pr = read_closed_source_pr()
+        require_absent_head_ref()
+        jobs = client.paginate(f"{repo}/actions/runs/{run_id}/jobs")
+        if jobs:
+            raise TaskError(
+                "workflow run has assigned jobs; orphaned workflow run deletion is not permitted",
+                stage="preflight", code="ORPHANED_RUN_HAS_JOBS",
+            )
+
+        # Repeat every mutable identity/safety check immediately before deletion.
+        run = read_exact_run()
+        pr = read_closed_source_pr()
+        require_absent_head_ref()
+        jobs = client.paginate(f"{repo}/actions/runs/{run_id}/jobs")
+        if jobs:
+            raise TaskError(
+                "workflow run acquired jobs during deletion preflight; no deletion was attempted",
+                stage="preflight", code="ORPHANED_RUN_HAS_JOBS",
+            )
+
+        client.request("DELETE", run_path)
+        try:
+            remaining = client.get(run_path)
+        except GitHubAPIError as exc:
+            if exc.status != 404:
+                raise
+            remaining = None
+        if remaining is not None:
+            return _result(op, "result_unconfirmed", {
+                "repository": request.repository,
+                "run_id": run_id,
+                "source_pull_request_number": source_pr_number,
+                "head_branch": expected_branch,
+                "head_sha": expected_sha,
+                "deleted": False,
+                "verified_absent": False,
+                "retry_authorized": False,
+            }, warning="GitHub accepted the delete request, but the exact workflow run still exists. Do not retry; reconcile this run read-only.")
+        return _result(op, "ok", {
+            "repository": request.repository,
+            "run_id": run_id,
+            "source_pull_request_number": source_pr_number,
+            "head_branch": expected_branch,
+            "head_sha": expected_sha,
+            "source_pr_closed_unmerged": True,
+            "head_ref_absent_before_delete": True,
+            "assigned_job_count": 0,
+            "deleted": True,
+            "verified_absent": True,
+            "outcome": "deleted_and_verified_absent",
+        })
+
     if op in {"workflow.run.get", "workflow.run.cancel"}:
         run_id = p["run_id"]
         run_path=f"{repo}/actions/runs/{run_id}"
