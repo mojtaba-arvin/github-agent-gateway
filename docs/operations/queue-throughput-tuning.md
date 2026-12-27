@@ -83,3 +83,26 @@ Reference: [ADR-0010 — Durable batch envelopes](../architecture/decisions/ADR-
 ## 2026-12-27 post-merge operating note
 
 The post-merge evidence for PR #17685 is recorded in [the API usage baseline report](api-usage-baseline-report.md#post-merge-active-queue-observations--pr-17685-2026-12-27). Active-queue scan API calls and scan elapsed time fell materially, while the two scheduled samples kept oldest queued age at 0–30 seconds. Queue-continuation samples still experienced 150–200 seconds of hosted-runner wait; treat that as a separate runner-capacity signal, not queue-scan execution time. Production defaults remain batch=5 / workers=1, and no 100/minute capacity claim is made.
+
+
+## Live batch capacity evidence — 2026-12-27/28
+
+Two 100-subrequest cohorts now have verified finalization artifacts. Both are read-only metadata GET workloads; neither is evidence for content-generating writes.
+
+| Batch | Target pattern | Terminal outcomes | Admission → terminal state read-back | Observed end-to-end rate | Worker start → terminal state read-back | API elapsed (sum) |
+|---|---|---:|---:|---:|---:|---:|
+| [#18110](https://github.com/mojtaba-arvin/github-agent-gateway/issues/18110), [run #52145873555](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/52145873555) | 100 distinct repositories | 100/100 succeeded; 0 failed; 0 unresolved | 1,016,709 ms | 5.9/min | 106.709 s (56.2/min) | 42,094 ms |
+| [#18156](https://github.com/mojtaba-arvin/github-agent-gateway/issues/18156), [run #52152670705](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/52152670705) | 10 repositories × 10 reads | 100/100 succeeded; 0 failed; 0 unresolved | 568,672 ms | 10.55/min | 59.672 s (100.55/min) | 37,542 ms |
+
+Both reports have complete per-subrequest API telemetry and no secondary-rate-limit signal. The API elapsed value is the sum of HTTP request durations, not wall-clock throughput. The distinct-target artifact was read back successfully on run attempt 2; that verification reused the existing artifact and did not replay target reads.
+
+### Queue and runner decomposition
+
+- The distinct-target batch was admitted at 17:19:22Z; its first worker job started at 17:34:32Z (910 s admission-to-worker-start). The four shard jobs were created together but started 9, 15, 29, and 41 seconds after creation. The finalizer waited 20 seconds for a runner. This manifest overlapped the repeated-target portfolio (including mojtaba-arvin/video-service), so the long admission delay includes intentional same-target serialization.
+- The fifth repeated-target cohort was admitted at 18:21:33Z; its first worker job started at 18:30:02Z (509 s admission-to-worker-start). Its four shards started within 2 seconds of one another, with 6–8 seconds of runner wait; the finalizer waited 7 seconds. Its worker path reached approximately 100.55 reads/minute, but the end-to-end rate was only 10.55/minute because the batch waited behind overlapping work.
+
+The 100/minute acceptance is an **end-to-end admission-to-terminal-readback** gate. The repeated-target worker-only rate does not qualify the system, and the distinct-target cohort did not meet 100/minute even after worker start. The current evidence points to two separate contributors: same-target queue serialization before dispatch and uneven runner acquisition across the four distinct-target shards. It does not justify increasing the four-shard ceiling yet.
+
+### Next controlled measurement
+
+After the overlapping cohorts have drained, run one fresh 100-distinct-target read-only cohort using the same 100-repository manifest as #18110, with no active overlapping batch reservations. Record admission time, queue/lease wait, each job's created/started/completed timestamps and runner ID, terminal state read-back, API telemetry, backlog slope, and exact finalization-artifact digest. This isolates the scheduler from the earlier same-target serialization. Keep the 100/minute claim open until this clean cohort meets the full end-to-end window with no hidden backlog growth or unresolved requests.
