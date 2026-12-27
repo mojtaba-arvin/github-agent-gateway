@@ -5,7 +5,13 @@ All notable user-facing changes to GitHub Agent Gateway are documented here. Ent
 The format follows the categories in the [Gateway product release policy](docs/product/release-policy.md).
 
 ## [Unreleased]
+
+## [0.8.0] - 2026-12-27
+
+### Added
 - Add GH-029 guarded per-pull-request Auto-merge enablement with exact target/head preconditions, a fixed GraphQL mutation, idempotent same-method handling, and independent read-back; no direct merge or protection bypass.
+
+### Changed
 - Recognize Bootstrap's registered `template-update-three-way-v1` migration as an additive manifest-schema enum extension while retaining exact migration-base and closed-schema validation.
 - Classify Bootstrap reconciliation-engine-only releases as consumer-rollout-required so the exact immutable engine source is exercised across enrolled consumers even when no managed destination files change.
 - Authenticate the previous published-release lookup in the Gateway Product Release workflow to avoid unauthenticated GitHub API rate limits.
