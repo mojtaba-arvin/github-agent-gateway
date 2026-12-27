@@ -6,6 +6,9 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ## [Unreleased]
 
+### Fixed
+- Include bounded, sanitized GraphQL provider errors in GH-029 mutation-rejection results so operators can diagnose failed Auto-merge requests without exposing raw responses or credentials.
+
 ## [0.8.1] - 2026-12-27
 
 ### Fixed
