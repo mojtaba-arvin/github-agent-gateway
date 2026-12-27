@@ -1698,6 +1698,56 @@ class P0WorkflowExecutionTests(unittest.TestCase):
                     execute(request("workflow.run.delete_orphaned", params), "app-token")
             self.assertFalse(client.delete_attempted)
 
+    def test_orphaned_workflow_run_delete_returns_unconfirmed_without_retry_when_readback_remains(self):
+        branch = "fix/issue-136-pin-gateway-contracts"
+        class DeleteAcceptedButStillVisible(FakeClient):
+            def __init__(self):
+                super().__init__()
+                self.delete_calls = 0
+
+            def get(self, path):
+                self.get_calls.append(path)
+                if path.endswith("/actions/runs/123"):
+                    return {
+                        "id": 123, "repository": {"full_name": REPO}, "event": "pull_request",
+                        "status": "queued", "conclusion": None, "head_branch": branch,
+                        "head_sha": SHA,
+                    }
+                if path.endswith("/pulls/174"):
+                    return {
+                        "number": 174, "state": "closed", "merged": False, "merged_at": None,
+                        "head": {"ref": branch, "sha": SHA, "repo": {"full_name": REPO}},
+                        "base": {"repo": {"full_name": REPO}},
+                    }
+                if path.endswith("/git/ref/heads/" + branch):
+                    raise GitHubAPIError(404, "not found")
+                return super().get(path)
+
+            def paginate(self, path):
+                if path.endswith("/actions/runs/123/jobs"):
+                    return []
+                return super().paginate(path)
+
+            def request(self, method, path, payload=None, **kwargs):
+                if method == "DELETE" and path.endswith("/actions/runs/123"):
+                    self.delete_calls += 1
+                    return None, {}
+                return super().request(method, path, payload, **kwargs)
+
+        client = DeleteAcceptedButStillVisible()
+        params = {
+            "run_id": 123,
+            "expected_head_branch": branch,
+            "expected_head_sha": SHA,
+            "source_pull_request_number": 174,
+        }
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("workflow.run.delete_orphaned", params), "app-token")
+        self.assertEqual(result["status"], "result_unconfirmed")
+        self.assertFalse(result["data"]["deleted"])
+        self.assertFalse(result["data"]["retry_authorized"])
+        self.assertEqual(client.delete_calls, 1)
+
     def test_workflow_cancel_returns_result_unconfirmed_when_run_remains_active(self):
         class SlowCancellation(FakeClient):
             def request(self, method, path, payload=None, **kwargs):
