@@ -5255,12 +5255,18 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
             "merge_method": merge_method,
         }
 
-        def fail(code: str, message: str, details: dict[str, Any] | None = None) -> dict[str, Any]:
+        def fail(
+            code: str,
+            message: str,
+            details: dict[str, Any] | None = None,
+            extra_data: dict[str, Any] | None = None,
+        ) -> dict[str, Any]:
             error: dict[str, Any] = {"code": code, "message": message}
             if details:
                 error["details"] = details
             return _result(op, "error", {
                 **common_data,
+                **(extra_data or {}),
                 "errors": [error],
             })
 
@@ -5288,9 +5294,9 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
         if mergeable_state == "clean":
             return fail("AUTO_MERGE_NOT_APPLICABLE",
                         "The pull request is already immediately mergeable. GitHub only permits Auto-merge while required reviews or status checks remain unmet.")
-        if mergeable_state not in {"blocked", "unstable"}:
+        if mergeable_state != "blocked":
             return fail("PULL_REQUEST_NOT_MERGEABLE",
-                        "Auto-merge requires a conflict-free PR waiting on normal GitHub requirements; dirty, behind, unknown, and unsupported states are rejected.")
+                        "Auto-merge requires mergeable_state=blocked while normal GitHub requirements remain outstanding; unstable, dirty, behind, unknown, and unsupported states are rejected before mutation.")
         pull_node_id = pull.get("node_id")
         if not isinstance(pull_node_id, str) or not pull_node_id:
             return fail("PULL_REQUEST_NODE_ID_MISSING", "GitHub did not return a node ID for the exact target pull request.")
@@ -5417,9 +5423,59 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
         mutation_payload = mutation_data.get("enablePullRequestAutoMerge") if isinstance(mutation_data, dict) else None
         mutation_pr = mutation_payload.get("pullRequest") if isinstance(mutation_payload, dict) else None
         if mutation_errors:
+            # GraphQL can return HTTP 200 for a rejected mutation. A transport
+            # success is not a state change: read the exact PR back through REST
+            # before deciding whether this is a known no-write rejection or an
+            # ambiguous outcome requiring manual reconciliation.
+            try:
+                rejected_readback = client.get(pull_path)
+            except GitHubAPIError:
+                rejected_readback = None
+            if isinstance(rejected_readback, dict):
+                rejected_head = rejected_readback.get("head") if isinstance(rejected_readback.get("head"), dict) else {}
+                rejected_base = rejected_readback.get("base") if isinstance(rejected_readback.get("base"), dict) else {}
+                rejected_head_repo = rejected_head.get("repo") if isinstance(rejected_head.get("repo"), dict) else {}
+                rejected_base_repo = rejected_base.get("repo") if isinstance(rejected_base.get("repo"), dict) else {}
+                exact_open_head = (
+                    rejected_readback.get("number") == pull_number
+                    and rejected_readback.get("state") == "open"
+                    and rejected_readback.get("merged") is False
+                    and rejected_readback.get("draft") is False
+                    and rejected_head.get("sha") == expected_head_sha
+                    and str(rejected_head_repo.get("full_name", "")).casefold() == request.repository.casefold()
+                    and str(rejected_base_repo.get("full_name", "")).casefold() == request.repository.casefold()
+                )
+                observed_auto_merge = rejected_readback.get("auto_merge")
+                if exact_open_head and isinstance(observed_auto_merge, dict):
+                    if observed_auto_merge.get("merge_method") == merge_method:
+                        return _result(op, "ok", {
+                            **common_data,
+                            "already_enabled": False,
+                            "verified": True,
+                            "readback_source": "rest_after_graphql_mutation_error",
+                            "pull_request_node_id": pull_node_id,
+                        })
+                if exact_open_head and observed_auto_merge is None:
+                    return fail(
+                        "GRAPHQL_MUTATION_REJECTED",
+                        "GitHub rejected the guarded Auto-merge mutation; independent REST read-back confirms no Auto-merge state change.",
+                        {"graphql_errors": mutation_errors},
+                        {
+                            "verified_no_change": True,
+                            "readback": {
+                                "repository": request.repository,
+                                "pull_number": pull_number,
+                                "state": "open",
+                                "merged": False,
+                                "draft": False,
+                                "head_sha": expected_head_sha,
+                                "auto_merge": None,
+                            },
+                        },
+                    )
             return fail(
                 "GRAPHQL_MUTATION_REJECTED",
-                "GitHub did not accept the guarded Auto-merge mutation.",
+                "GitHub rejected or could not confirm the guarded Auto-merge mutation; independent read-back did not prove a no-change outcome.",
                 {"graphql_errors": mutation_errors},
             )
         if not isinstance(mutation_pr, dict) or mutation_pr.get("id") != pull_node_id:

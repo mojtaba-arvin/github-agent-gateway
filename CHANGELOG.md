@@ -7,8 +7,13 @@ The format follows the categories in the [Gateway product release policy](docs/p
 ## [Unreleased]
 
 ### Fixed
-- Align GH-029 with GitHub's Auto-merge eligibility: accept conflict-free PRs waiting on required reviews or checks, and reject already-clean PRs that can merge immediately.
 - Poll transient 404 responses after creating an immutable release tag, verifying the exact ref and annotated tag object without repeating writes.
+
+## [0.8.2] - 2026-12-27
+
+### Fixed
+- Restrict GH-029 to exact, conflict-free pull requests in `mergeable_state=blocked`; reject `unstable` before invoking GitHub's Auto-merge mutation.
+- After an explicit GraphQL mutation rejection, verify the exact pull request and Auto-merge state through REST. Close the failed attempt as no-write only when the exact head remains open and Auto-merge is still disabled; preserve ambiguous outcomes for manual reconciliation.
 
 ## [0.8.1] - 2026-12-27
 

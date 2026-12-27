@@ -6517,7 +6517,8 @@ class PullRequestAutoMergeEnableExecutionTests(unittest.TestCase):
                 "merged": False,
                 "draft": False,
                 "mergeable": True,
-                "mergeable_state": "unstable",
+                "mergeable_state": "blocked",
+                "auto_merge": None,
                 "head": {"sha": SHA, "repo": {"full_name": REPO}},
                 "base": {"repo": {"full_name": REPO}},
             }
@@ -6560,7 +6561,7 @@ class PullRequestAutoMergeEnableExecutionTests(unittest.TestCase):
                 }, {})
             if "mutation GatewayEnablePullRequestAutoMerge" in query:
                 if self.mutation_error:
-                    return ({"data": None, "errors": [{"message": "forbidden"}]}, {})
+                    return ({"data": None, "errors": [{"message": "forbidden", "path": ["enablePullRequestAutoMerge"]}]}, {})
                 return ({
                     "data": {
                         "enablePullRequestAutoMerge": {
@@ -6643,6 +6644,7 @@ class PullRequestAutoMergeEnableExecutionTests(unittest.TestCase):
     def test_enable_auto_merge_fails_closed_for_stale_head_and_non_clean_state(self):
         cases = [
             ({"head": {"sha": "b" * 40, "repo": {"full_name": REPO}}}, "STALE_HEAD"),
+            ({"mergeable_state": "unstable"}, "PULL_REQUEST_NOT_MERGEABLE"),
             ({"mergeable_state": "behind"}, "PULL_REQUEST_NOT_MERGEABLE"),
             ({"mergeable_state": "dirty"}, "PULL_REQUEST_NOT_MERGEABLE"),
             ({"mergeable": None, "mergeable_state": "unknown"}, "PULL_REQUEST_NOT_MERGEABLE"),
@@ -6687,6 +6689,21 @@ class PullRequestAutoMergeEnableExecutionTests(unittest.TestCase):
         self.assertEqual(result["status"], "error")
         self.assertEqual(result["data"]["errors"][0]["code"], "GRAPHQL_MUTATION_REJECTED")
         self.assertEqual(result["data"]["errors"][0]["details"]["graphql_errors"][0]["message"], "forbidden")
+        self.assertTrue(result["data"]["verified_no_change"])
+        self.assertEqual(result["data"]["readback"], {
+            "repository": REPO,
+            "pull_number": 7,
+            "state": "open",
+            "merged": False,
+            "draft": False,
+            "head_sha": SHA,
+            "auto_merge": None,
+        })
+        self.assertEqual(client.get_calls, [
+            "/repos/" + REPO,
+            "/repos/" + REPO + "/pulls/7",
+            "/repos/" + REPO + "/pulls/7",
+        ])
         self.assertEqual(len(client.graphql_calls), 3)
 
     def test_enable_auto_merge_readback_mismatch_is_not_success(self):
