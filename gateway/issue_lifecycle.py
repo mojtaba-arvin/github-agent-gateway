@@ -95,6 +95,41 @@ def close_reason_for_result(status: object, result: object = None) -> str | None
             }:
                 return "not_planned"
             if (
+                result.get("capability_id") == "GH-029"
+                and result.get("operation") == "rest.pull_requests.auto_merge.enable"
+                and codes == {"GRAPHQL_MUTATION_REJECTED"}
+                and data.get("verified_no_change") is True
+            ):
+                readback = data.get("readback")
+                errors = data.get("errors")
+                graphql_rejection = False
+                if isinstance(errors, list):
+                    for error in errors:
+                        details = error.get("details") if isinstance(error, dict) else None
+                        graphql_errors = details.get("graphql_errors") if isinstance(details, dict) else None
+                        if isinstance(graphql_errors, list) and any(
+                            isinstance(item, dict)
+                            and item.get("path") == ["enablePullRequestAutoMerge"]
+                            for item in graphql_errors
+                        ):
+                            graphql_rejection = True
+                            break
+                if (
+                    graphql_rejection
+                    and isinstance(readback, dict)
+                    and readback.get("repository") == result.get("repository")
+                    and readback.get("pull_number") == data.get("pull_number")
+                    and readback.get("state") == "open"
+                    and readback.get("merged") is False
+                    and readback.get("draft") is False
+                    and readback.get("head_sha") == data.get("expected_head_sha")
+                    and readback.get("auto_merge") is None
+                ):
+                    # The exact PR remained open at the admitted head and the
+                    # REST read-back proves Auto-merge was not enabled. Close
+                    # this rejected attempt as no-write; never replay it.
+                    return "not_planned"
+            if (
                 "DUPLICATE_IDEMPOTENCY_KEY" in codes
                 and result.get("operation") == "workflow.dispatch"
                 and data.get("dispatch_accepted") is not True

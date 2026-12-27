@@ -183,6 +183,57 @@ class IssueLifecyclePolicyTests(unittest.TestCase):
                 result = {"data": {"errors": [{"code": code}]}}
                 self.assertEqual(close_reason_for_result("error", result), "not_planned")
 
+    def test_gh029_graphql_rejection_with_exact_no_change_readback_is_terminal(self):
+        result = {
+            "capability_id": "GH-029",
+            "operation": "rest.pull_requests.auto_merge.enable",
+            "repository": "example-org/example-repo",
+            "data": {
+                "pull_number": 7,
+                "expected_head_sha": "a" * 40,
+                "merge_method": "squash",
+                "verified_no_change": True,
+                "readback": {
+                    "repository": "example-org/example-repo",
+                    "pull_number": 7,
+                    "state": "open",
+                    "merged": False,
+                    "draft": False,
+                    "head_sha": "a" * 40,
+                    "auto_merge": None,
+                },
+                "errors": [{
+                    "code": "GRAPHQL_MUTATION_REJECTED",
+                    "details": {
+                        "graphql_errors": [{
+                            "message": "Pull request is in unstable status",
+                            "path": ["enablePullRequestAutoMerge"],
+                        }],
+                    },
+                }],
+            },
+        }
+        self.assertEqual(close_reason_for_result("error", result), "not_planned")
+
+        unsafe_variants = [
+            {"readback": {**result["data"]["readback"], "auto_merge": {"merge_method": "squash"}}},
+            {"readback": {**result["data"]["readback"], "head_sha": "b" * 40}},
+            {"readback": {**result["data"]["readback"], "repository": "other/repo"}},
+            {"readback": {**result["data"]["readback"], "state": "closed"}},
+            {"readback": {**result["data"]["readback"], "draft": True}},
+            {"errors": [{
+                "code": "GRAPHQL_MUTATION_REJECTED",
+                "details": {"graphql_errors": [{"message": "other", "path": ["otherMutation"]}]},
+            }]},
+        ]
+        for override in unsafe_variants:
+            candidate = {**result, "data": {**result["data"], **override}}
+            with self.subTest(override=override):
+                self.assertIsNone(close_reason_for_result("error", candidate))
+
+        without_attestation = {**result, "data": {**result["data"], "verified_no_change": False}}
+        self.assertIsNone(close_reason_for_result("error", without_attestation))
+
     def test_unknown_error_remains_open(self):
         result = {"data": {"errors": [{"code": "UPSTREAM_ERROR"}]}}
         self.assertIsNone(close_reason_for_result("error", result))
