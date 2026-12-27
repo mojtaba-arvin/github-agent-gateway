@@ -78,8 +78,8 @@ def _validate_groups(
             "request_ids": list(group_request_ids),
         })
 
-    canonical_owner = next(iter(owners.values()))
     normalized.sort(key=lambda item: item["repository"].casefold())
+    canonical_owner = normalized[0]["owner"]
     return normalized, canonical_owner
 
 
