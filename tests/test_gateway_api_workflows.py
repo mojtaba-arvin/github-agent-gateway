@@ -10,6 +10,15 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.preview=(ROOT/".github/workflows/gateway-inbox-preview.yml").read_text(encoding="utf-8")
         self.apply=(ROOT/".github/workflows/gateway-inbox-apply.yml").read_text(encoding="utf-8")
 
+    def test_batch_ci_rehearsal_supports_exact_gateway_dispatch_correlation(self):
+        workflow = (ROOT / ".github/workflows/gateway-batch-ci-rehearsal.yml").read_text(encoding="utf-8")
+        self.assertIn("run-name: Gateway Batch CI rehearsal / ${{ inputs.gateway_request_id || github.run_id }}", workflow)
+        self.assertIn("workflow_dispatch:", workflow)
+        self.assertIn("gateway_request_id:", workflow)
+        self.assertIn("Upload rehearsal artifacts", workflow)
+        self.assertIn("Verify artifact bytes, schema, and exact terminal reconciliation", workflow)
+        self.assertIn("gateway-batch-ci-rehearsal", workflow)
+
     def test_pr_gate_commit_status_is_derived_from_real_gate_and_least_privilege(self):
         policy = (ROOT / ".github/workflows/policy.yml").read_text(encoding="utf-8")
         publisher = policy.split("  publish-pr-gate-status:", 1)[1]
