@@ -465,7 +465,7 @@ def _diagnose_release_workflow_retry(
     result: dict[str, Any] | None,
     read_public: Callable[[str, str], tuple[int | None, Any]],
 ) -> dict[str, Any]:
-    """Authorize one release retry only after exact read-only tag/run/artifact/release checks."""
+    """Reconcile exact release publication evidence and authorize retries only for safe pre-dispatch cases."""
     repository = str(getattr(request, "repository", "") or record.get("repository") or "")
     params = getattr(request, "params", {}) or {}
     if not isinstance(params, dict) or repository.count("/") != 1:
@@ -517,24 +517,65 @@ def _diagnose_release_workflow_retry(
     repo_path = f"/repos/{repository}"
     expected_mutations = [f"{repo_path}/git/tags", f"{repo_path}/git/refs"]
     observed_mutations = [str(item.get("path") or "") for item in mutation_evidence]
+    dispatch_workflow_id: int | None = None
+    dispatch_run_id: int | None = None
     if terminal_status == "failed" and mutation_evidence:
         return _unresolved(
             ReasonCode.REACHABLE_PARTIAL_WRITE.value,
             "A failed executor predecessor is eligible for artifact reuse only when it proves zero target mutations.",
             {"mutation_count": len(mutation_evidence), "mutation_evidence_sha256": mutation_evidence_digest(mutation_evidence)},
         )
+    accepted_tag_ref_pair = (
+        len(mutation_evidence) >= 2
+        and observed_mutations[:2] == expected_mutations
+        and all(
+            item.get("method") == "POST" and item.get("accepted") is True
+            and item.get("outcome") == "accepted" and item.get("http_status") == 201
+            for item in mutation_evidence[:2]
+        )
+    )
     if not mutation_evidence:
         mutation_mode = "no_target_mutations"
-    elif (
-        len(mutation_evidence) == 2
-        and observed_mutations == expected_mutations
-        and all(item.get("method") == "POST" and item.get("accepted") is True and item.get("outcome") == "accepted" and item.get("http_status") == 201 for item in mutation_evidence)
-    ):
+    elif len(mutation_evidence) == 2 and accepted_tag_ref_pair:
         mutation_mode = "tag_and_ref_created"
+    elif len(mutation_evidence) == 3 and accepted_tag_ref_pair:
+        dispatch = mutation_evidence[2]
+        dispatch_match = re.fullmatch(
+            re.escape(repo_path) + r"/actions/workflows/([1-9][0-9]*)/dispatches",
+            str(dispatch.get("path") or ""),
+        )
+        readbacks = dispatch.get("readbacks")
+        run_readbacks = [
+            item for item in readbacks
+            if isinstance(item, dict)
+            and item.get("method") == "GET"
+            and item.get("http_status") == 200
+            and item.get("observation") == "read"
+            and isinstance(item.get("path"), str)
+        ] if isinstance(readbacks, list) else []
+        run_matches = [
+            re.fullmatch(re.escape(repo_path) + r"/actions/runs/([1-9][0-9]*)", item["path"])
+            for item in run_readbacks
+        ]
+        run_matches = [item for item in run_matches if item is not None]
+        if (
+            dispatch.get("method") != "POST" or dispatch.get("accepted") is not True
+            or dispatch.get("outcome") != "accepted" or dispatch.get("http_status") != 200
+            or dispatch.get("retry_safe") is not False
+            or dispatch_match is None or not isinstance(readbacks, list) or len(readbacks) != 1 or len(run_matches) != 1
+        ):
+            return _unresolved(
+                ReasonCode.REACHABLE_PARTIAL_WRITE.value,
+                "The third mutation is not one exact accepted workflow dispatch with a unique successful run read-back.",
+                {"mutation_count": len(mutation_evidence), "mutation_evidence_sha256": mutation_evidence_digest(mutation_evidence)},
+            )
+        dispatch_workflow_id = int(dispatch_match.group(1))
+        dispatch_run_id = int(run_matches[0].group(1))
+        mutation_mode = "tag_ref_and_dispatch_created"
     else:
         return _unresolved(
             ReasonCode.REACHABLE_PARTIAL_WRITE.value,
-            "The predecessor mutation evidence is neither empty nor the exact accepted annotated-tag and tag-ref write pair.",
+            "The predecessor mutation evidence is neither the exact accepted tag/ref pair nor that pair followed by one correlated workflow dispatch.",
             {"mutation_count": len(mutation_evidence), "mutation_evidence_sha256": mutation_evidence_digest(mutation_evidence)},
         )
     mutation_sha = mutation_evidence_digest(mutation_evidence)
@@ -595,6 +636,8 @@ def _diagnose_release_workflow_retry(
         if len(matching_workflows) != 1 or type(matching_workflows[0].get("id")) is not int:
             raise ValueError("exact active release workflow is not unique")
         workflow_id = matching_workflows[0]["id"]
+        if dispatch_workflow_id is not None and dispatch_workflow_id != workflow_id:
+            raise ValueError("accepted workflow dispatch did not target the exact active release workflow")
 
         runs_path = f"{repo_path}/actions/workflows/{workflow_id}/runs?branch={urllib.parse.quote(tag_name, safe='')}&per_page=100"
         runs_doc = read(runs_path)
@@ -606,21 +649,29 @@ def _diagnose_release_workflow_retry(
         run_id = run_stub.get("id") if isinstance(run_stub, dict) else None
         if type(run_id) is not int or run_id <= 0:
             raise ValueError("exact workflow run ID is missing")
+        if dispatch_run_id is not None and run_id != dispatch_run_id:
+            raise ValueError("tag workflow inventory does not contain the exact run returned by workflow dispatch")
         run = read(f"{repo_path}/actions/runs/{run_id}")
+        expected_event = "workflow_dispatch" if mutation_mode == "tag_ref_and_dispatch_created" else "push"
+        run_title = " ".join(
+            value for value in (run.get("name"), run.get("display_title"))
+            if isinstance(value, str)
+        ) if isinstance(run, dict) else ""
         if (
             not isinstance(run, dict)
             or run.get("id") != run_id
             or run.get("workflow_id") != workflow_id
             or run.get("path") != workflow_path
-            or run.get("event") != "push"
+            or run.get("event") != expected_event
             or run.get("status") != "completed"
             or run.get("conclusion") not in {"failure", "cancelled", "success"}
             or run.get("head_branch") != tag_name
             or run.get("head_sha") != target_sha
             or type(run.get("run_attempt")) is not int
             or run.get("run_attempt") != 1
+            or (mutation_mode == "tag_ref_and_dispatch_created" and request.request_id not in run_title)
         ):
-            raise ValueError("the unique tag-push workflow run is not the exact terminal run")
+            raise ValueError("the exact release workflow run does not match the accepted tag-push or workflow-dispatch identity")
         artifacts_doc = read(f"{repo_path}/actions/runs/{run_id}/artifacts?per_page=100")
         artifacts = artifacts_doc.get("artifacts") if isinstance(artifacts_doc, dict) else None
         artifact_total = artifacts_doc.get("total_count") if isinstance(artifacts_doc, dict) else None
@@ -639,7 +690,15 @@ def _diagnose_release_workflow_retry(
                 or type(artifact.get("size_in_bytes")) is not int
                 or artifact.get("size_in_bytes") <= 0
             ):
-                raise ValueError("tag-push workflow artifact name, expiry, or size is not verifiable")
+                raise ValueError("release workflow artifact name, expiry, or size is not verifiable")
+            if mutation_mode == "tag_ref_and_dispatch_created":
+                artifact_run = artifact.get("workflow_run") if isinstance(artifact.get("workflow_run"), dict) else {}
+                if (
+                    artifact_run.get("id") != run_id
+                    or artifact_run.get("head_sha") != target_sha
+                    or artifact_run.get("head_branch") != tag_name
+                ):
+                    raise ValueError("workflow artifact is not bound to the exact dispatched release run")
             if artifact["expired"]:
                 expired_artifact_count += 1
             else:
@@ -690,7 +749,7 @@ def _diagnose_release_workflow_retry(
             "run_count": 1,
             "retry_mode": retry_mode,
             "failed_run_id": run_id,
-            "failed_run_event": "push",
+            "failed_run_event": run.get("event"),
             "failed_run_status": "completed",
             "failed_run_conclusion": run.get("conclusion"),
             "failed_run_ref": f"refs/tags/{tag_name}",
@@ -710,9 +769,19 @@ def _diagnose_release_workflow_retry(
         if published_releases:
             release = published_releases[0]
             assets = release.get("assets")
+            requested_body = params.get("body")
+            headings = re.findall(r"(?m)^## \[[^\]\r\n]+\] - \d{4}-\d{2}-\d{2}$", requested_body) if isinstance(requested_body, str) else []
+            if len(headings) != 1:
+                raise ValueError("release request body does not contain one exact dated changelog heading")
+            changelog_heading = headings[0]
+            release_notes_remainder = re.sub(
+                r"\n{3,}", "\n\n", requested_body.replace(changelog_heading, "", 1)
+            ).strip()
+            expected_release_body = changelog_heading + ("\n\n" + release_notes_remainder if release_notes_remainder else "")
+            observed_release_body = release.get("body") if isinstance(release.get("body"), str) else ""
             if (
                 release.get("name") != tag_name
-                or release.get("body") != params.get("body")
+                or observed_release_body.strip() != expected_release_body.strip()
                 or type(release.get("prerelease")) is not bool
                 or release.get("prerelease") != ("-" in tag_name)
                 or type(release.get("id")) is not int or release.get("id") <= 0
@@ -734,19 +803,39 @@ def _diagnose_release_workflow_retry(
                 )
             ):
                 raise ValueError("published release metadata or uploaded asset inventory does not match the request")
+            if mutation_mode == "tag_ref_and_dispatch_created" and (
+                run.get("conclusion") != "success"
+                or artifact_total != 1
+                or usable_artifact_count != 1
+                or expired_artifact_count != 0
+            ):
+                raise ValueError("published workflow-dispatch release lacks one exact successful run and one unexpired named artifact")
             evidence.update({
+                "workflow_run_id": run_id,
+                "workflow_run_readback_path": f"{repo_path}/actions/runs/{run_id}",
+                "workflow_event": run.get("event"),
+                "artifact_readback_path": f"{repo_path}/actions/runs/{run_id}/artifacts?per_page=100",
+                "artifact_id": artifacts[0].get("id") if artifacts else None,
+                "artifact_name": artifact_name,
+                "artifact_count": artifact_total,
                 "release_id": release.get("id"),
                 "release_url": str(release.get("html_url") or ""),
                 "release_asset_count": len(assets),
+                "release_asset_digests": sorted(asset["digest"] for asset in assets),
                 "release_metadata_matches": True,
                 "release_assets_complete": True,
                 "readback_path": releases_path,
-                "verified_fields": ["tag_name", "name", "body", "draft", "prerelease", "assets"],
+                "verified_fields": ["tag_name", "name", "body", "draft", "prerelease", "assets", "workflow_run", "artifact"],
             })
             return {
                 "status": "resolved",
                 "reason_code": ReasonCode.SEMANTIC_POSTCONDITION_VERIFIED.value,
-                "reason": "The exact release tag is already published with matching immutable metadata and a complete uploaded asset inventory.",
+                "reason": (
+                    "The accepted workflow dispatch is correlated to the exact successful release run and named artifact; "
+                    "the immutable tag and published Release metadata match, including uploaded asset SHA-256 digests."
+                    if mutation_mode == "tag_ref_and_dispatch_created"
+                    else "The exact release tag is already published with matching immutable metadata and a complete uploaded asset inventory."
+                ),
                 "resolution": "published",
                 "close_reason": "completed",
                 "retry_authorized": False,
@@ -755,6 +844,12 @@ def _diagnose_release_workflow_retry(
             }
 
         evidence["readback_path"] = runs_path
+        if mutation_mode == "tag_ref_and_dispatch_created":
+            return _unresolved(
+                ReasonCode.SEMANTIC_READBACK_UNVERIFIED.value,
+                "An accepted workflow dispatch has no fully verified published Release; no retry is authorized.",
+                evidence,
+            )
     except RuntimeError as exc:
         return _unresolved(ReasonCode.READBACK_UNAVAILABLE.value, f"Release read-only verification could not complete: {str(exc)[:180]}.", evidence)
     except (ValueError, TypeError, KeyError) as exc:
