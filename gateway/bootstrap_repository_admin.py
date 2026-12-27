@@ -18,6 +18,16 @@ def _failure_state(exc: Exception) -> str:
     return "UNKNOWN"
 
 
+def _decode_contents_api_text(response: dict[str, Any], path: str) -> str:
+    """Decode GitHub Contents API base64, allowing its ASCII line wrapping."""
+    if response.get("encoding") != "base64" or not isinstance(response.get("content"), str):
+        raise ValueError(f"{path} response did not contain base64 content")
+    encoded = response["content"]
+    for whitespace in (" ", chr(9), chr(13), chr(10)):
+        encoded = encoded.replace(whitespace, "")
+    return base64.b64decode(encoded, validate=True).decode("utf-8")
+
+
 def _audit_result(request: Any, state: str, data: dict[str, Any]) -> dict[str, Any]:
     params = request.params
     idempotency_payload = (
@@ -133,8 +143,8 @@ def _branch_enforcement_observation(
         validator_response = client.get(
             f"/repos/{repository}/contents/{validator_path}?ref={merge_sha}"
         )
-        workflow_text = base64.b64decode(workflow_response["content"], validate=True).decode("utf-8")
-        validator_text = base64.b64decode(validator_response["content"], validate=True).decode("utf-8")
+        workflow_text = _decode_contents_api_text(workflow_response, workflow_path)
+        validator_text = _decode_contents_api_text(validator_response, validator_path)
         validator_tree = ast.parse(validator_text, filename=validator_path)
     except Exception as exc:
         return {
