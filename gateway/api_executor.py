@@ -3550,8 +3550,8 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
             )
 
         # Repeat every mutable identity/safety check immediately before deletion.
-        run = read_exact_run()
-        pr = read_closed_source_pr()
+        read_exact_run()
+        read_closed_source_pr()
         require_absent_head_ref()
         jobs = client.paginate(f"{repo}/actions/runs/{run_id}/jobs")
         if jobs:
