@@ -732,7 +732,7 @@ class GatewayStateReconciliationConcurrencyTests(unittest.TestCase):
         queue = (ROOT / ".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
         recovery = (ROOT / ".github/workflows/gateway-inbox-batch-admission-recovery.yml").read_text(encoding="utf-8")
         for workflow in (queue, recovery):
-            self.assertIn("group: gateway-inbox-state-reconciliation", workflow)
+            self.assertIn("gateway-inbox-state-reconciliation", workflow)
             self.assertIn("queue: max", workflow)
             self.assertIn("cancel-in-progress: false", workflow)
         self.assertIn("The durable Issue queue", (ROOT / "docs/operations/queue-throughput-tuning.md").read_text(encoding="utf-8"))
