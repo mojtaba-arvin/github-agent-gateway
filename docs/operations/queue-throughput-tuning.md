@@ -63,7 +63,7 @@ The telemetry allowlist excludes repository names, URLs, request/response bodies
 
 ## Batch worker concurrency
 
-The Batch Apply matrix is initially capped at two concurrent target workers, matching the first controlled read-only profile in #17702 (10 logical subrequests / 2 dispatch workers). This is a conservative execution ceiling, not a capacity claim. Keep same-target requests sequential inside one worker. Raise the matrix to four only after the 10/2 live cohort shows no runner saturation, secondary-limit pressure, lost/duplicate results, or backlog growth; never infer capacity from the GitHub-hosted plan's theoretical maximum.
+The Batch Apply matrix is capped at four concurrent target workers for the next controlled read-only profile in #17702 (20 logical subrequests / 4 workers), after the 10/2 cohort completed 10/10 with complete API telemetry and no secondary-limit signal. This is a test ceiling, not a capacity claim or authorization to exceed four. Keep same-target requests sequential inside one worker. The 20/4 cohort must measure the first four jobs' start delay separately from matrix throttling; revert to two if runner wait, API pressure, failures, or backlog growth are unacceptable. Never infer capacity from the GitHub-hosted plan's theoretical maximum.
 
 ## Provider content-generation boundary
 

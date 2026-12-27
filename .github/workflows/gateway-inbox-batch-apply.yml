@@ -84,8 +84,8 @@ jobs:
     timeout-minutes: 20
     strategy:
       fail-fast: false
-      # Start with the issue's controlled 10/2 operating profile; raise only after live evidence.
-      max-parallel: 2
+      # Controlled next step after the successful 10/2 cohort; do not raise beyond four without evidence.
+      max-parallel: 4
       matrix:
         include: ${{ fromJSON(needs.prepare.outputs.matrix) }}
     permissions:
