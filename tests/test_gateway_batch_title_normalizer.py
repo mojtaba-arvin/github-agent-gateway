@@ -42,7 +42,7 @@ class GatewayBatchTitleNormalizationTests(unittest.TestCase):
     def test_invalid_or_non_batch_body_is_never_rewritten(self):
         self.assertIsNone(normalize_gateway_batch_title("human title", "ordinary issue"))
         with self.assertRaises(ValueError):
-            normalize_gateway_batch_title("human title", "gateway-batch:v1\\nnot-json")
+            normalize_gateway_batch_title("human title", "gateway-batch:v1\nnot-json")
 
 
 if __name__ == "__main__":
