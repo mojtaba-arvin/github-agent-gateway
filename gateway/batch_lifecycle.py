@@ -623,7 +623,7 @@ def resume_deferred_batch(
     if not due:
         raise BatchLifecycleError("no safely deferred subrequests are due for recovery")
     for item in due:
-        item.update(status="pending", retry_safe=False, retry_at="", lease_until="", worker_id="", result_digest="")
+        item.update(status="pending", retry_safe=False, retry_at="", lease_until="", worker_id="", result_digest="", result_worker_id="", error_code="", dispatch_run_id="", dispatch_run_attempt=0)
         item.pop("completed_at", None)
     updated["dispatch_key"] = ""
     updated["dispatch_authorized_at"] = ""
