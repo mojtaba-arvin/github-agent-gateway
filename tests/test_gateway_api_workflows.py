@@ -742,6 +742,8 @@ class GatewayStateReconciliationConcurrencyTests(unittest.TestCase):
                 self.assertIn("queue: max", workflow)
                 self.assertIn("cancel-in-progress: false", workflow)
         self.assertIn("Issue markers and the recovery scanner remain authoritative", (ROOT / "docs/operations/queue-throughput-tuning.md").read_text(encoding="utf-8"))
+        manual_recovery = (ROOT / ".github/workflows/gateway-inbox-batch-admission-recovery.yml").read_text(encoding="utf-8")
+        self.assertIn("recovery_nonce:", manual_recovery)
 
 class GatewayManualReviewConcurrencyTests(unittest.TestCase):
     def test_targeted_migration_runs_are_not_cancelled_by_result_comment_events(self):
