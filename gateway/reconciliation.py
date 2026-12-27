@@ -774,7 +774,9 @@ def _diagnose_release_workflow_retry(
             if len(headings) != 1:
                 raise ValueError("release request body does not contain one exact dated changelog heading")
             changelog_heading = headings[0]
-            release_notes_remainder = requested_body.replace(changelog_heading, "", 1).strip()
+            release_notes_remainder = re.sub(
+                r"\n{3,}", "\n\n", requested_body.replace(changelog_heading, "", 1)
+            ).strip()
             expected_release_body = changelog_heading + ("\n\n" + release_notes_remainder if release_notes_remainder else "")
             observed_release_body = release.get("body") if isinstance(release.get("body"), str) else ""
             if (
