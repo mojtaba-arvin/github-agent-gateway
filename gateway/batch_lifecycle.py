@@ -11,7 +11,7 @@ import hashlib
 import json
 from typing import Any
 
-from gateway.batch_request import GatewayBatch\nfrom gateway.api_contract import strict_json_loads
+from gateway.batch_request import GatewayBatch\nfrom gateway.api_contract import TaskError, strict_json_loads
 
 BATCH_STATE_MARKER = "gateway-batch-state:v1"
 ACTIVE_STATUSES = frozenset({"pending", "leased"})
@@ -291,7 +291,7 @@ def parse_batch_state(body: str) -> dict[str, Any]:
         raise BatchLifecycleError("missing exact batch state marker")
     try:
         state = strict_json_loads("\\n".join(lines[1:]).strip())
-    except (TypeError, ValueError) as exc:
+    except (TaskError, TypeError, ValueError) as exc:
         raise BatchLifecycleError("batch state marker contains invalid or duplicate-key JSON") from exc
     _validate_state(state)
     return state
