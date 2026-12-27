@@ -38,7 +38,15 @@ def _canonical(value: Any) -> bytes:
 
 
 def _subrequest_digest(item: Any) -> str:
-    return "sha256:" + hashlib.sha256(_canonical(item.request.payload)).hexdigest()
+    request = item.request
+    payload = {
+        "schema_version": 1,
+        "request_id": request.request_id,
+        "operation": request.operation,
+        "target": {"repository": request.repository},
+        "params": request.params,
+    }
+    return "sha256:" + hashlib.sha256(_canonical(payload)).hexdigest()
 
 
 def create_batch_state(
