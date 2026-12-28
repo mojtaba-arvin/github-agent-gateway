@@ -77,6 +77,28 @@ class ParseGatewayRecoveryIssueTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "body marker"):
                 parse_gateway_recovery_issue("token", "mojtaba-arvin", "repo", 42)
 
+    def test_queue_drain_mode_allows_broad_recovery_without_exact_ids(self):
+        self.issue["body"] = (
+            "gateway-recovery:v1\n"
+            "mode=queue-drain\n"
+            "reason=coalesce duplicate queue scans\n"
+        )
+        with patch.object(queue, "api", side_effect=self._api):
+            result = parse_gateway_recovery_issue("token", "mojtaba-arvin", "repo", 42)
+
+        self.assertEqual(result["mode"], "queue-drain")
+        self.assertEqual(result["run_ids"], [])
+        self.assertEqual(result["exact_stale_run_ids"], "")
+
+    def test_unknown_recovery_mode_is_rejected(self):
+        self.issue["body"] = (
+            "gateway-recovery:v1\n"
+            "mode=cancel-everything\n"
+        )
+        with patch.object(queue, "api", side_effect=self._api):
+            with self.assertRaisesRegex(ValueError, "mode must be exact or queue-drain"):
+                parse_gateway_recovery_issue("token", "mojtaba-arvin", "repo", 42)
+
 
 if __name__ == "__main__":
     unittest.main()

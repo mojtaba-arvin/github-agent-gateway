@@ -11,12 +11,14 @@ from scripts.recover_stale_queue_runs import (
     WORKFLOW_RUN_PAGE_SIZE,
     _workflow_runs,
     cancel_pending_noop_batch_admission,
+    cancel_pending_queue_drain_run,
     main,
     parse_exact_stale_run_ids,
     recover_exact_stale_run,
     recover_queue_worker,
     reconcile_recovery,
     repository_pending_noop_batch_admission_inventory,
+    repository_pending_queue_drain_inventory,
 )
 
 
@@ -162,17 +164,22 @@ class StaleQueueWorkerRecoveryTests(unittest.TestCase):
             queue, "repository_queued_run_inventory", return_value=repository_inventory
         ) as inventory:
             with patch(
-                "scripts.recover_stale_queue_runs.repository_pending_noop_batch_admission_inventory",
+                "scripts.recover_stale_queue_runs.repository_pending_queue_drain_inventory",
                 return_value=pending_inventory,
-            ) as pending:
+            ) as queue_drain:
                 with patch(
-                    "scripts.recover_stale_queue_runs.recover_queue_worker",
-                    return_value=queue_worker,
-                ) as worker:
-                    result = reconcile_recovery(
-                        "token", "owner", "repo", queue.epoch("2026-12-16T06:16:00Z")
-                    )
+                    "scripts.recover_stale_queue_runs.repository_pending_noop_batch_admission_inventory",
+                    return_value=pending_inventory,
+                ) as pending:
+                    with patch(
+                        "scripts.recover_stale_queue_runs.recover_queue_worker",
+                        return_value=queue_worker,
+                    ) as worker:
+                        result = reconcile_recovery(
+                            "token", "owner", "repo", queue.epoch("2026-12-16T06:16:00Z")
+                        )
         inventory.assert_called_once()
+        queue_drain.assert_called_once_with("token", "owner", "repo", queue.epoch("2026-12-16T06:16:00Z"))
         pending.assert_called_once_with("token", "owner", "repo", queue.epoch("2026-12-16T06:16:00Z"))
         worker.assert_called_once_with("token", "owner", "repo", queue.epoch("2026-12-16T06:16:00Z"))
         self.assertTrue(result["repository_inventory_deferred"])
@@ -1096,3 +1103,118 @@ class PendingNoopBatchAdmissionRecoveryTests(unittest.TestCase):
 
         self.assertEqual(result["outcome"], "force_cancel_conflict_manual_review")
         self.assertFalse(any(method == "DELETE" for method, _ in calls))
+
+
+class PendingQueueDrainInventoryTests(unittest.TestCase):
+    def setUp(self):
+        self.now = queue.epoch("2026-12-28T05:45:00Z")
+
+    def run_item(self, run_id, created_at, *, title_prefix="queue-drain", path=None):
+        title = f"Gateway Issue Inbox Apply queue / {title_prefix}-{run_id}"
+        return {
+            "id": run_id,
+            "workflow_id": 77,
+            "name": title,
+            "display_title": title,
+            "path": path or ".github/workflows/gateway-inbox-queue.yml",
+            "event": "workflow_dispatch",
+            "status": "pending",
+            "head_branch": "main",
+            "head_sha": "abc123",
+            "created_at": created_at,
+        }
+
+    def test_keeps_newest_and_cancels_only_older_duplicate_queue_drains(self):
+        runs = [
+            self.run_item(9101, "2026-12-28T05:15:00Z"),
+            self.run_item(9102, "2026-12-28T05:20:00Z"),
+            self.run_item(9103, "2026-12-28T05:44:00Z"),
+            self.run_item(9104, "2026-12-28T05:10:00Z", title_prefix="queue-target-terminal"),
+        ]
+        payload = {"total_count": len(runs), "workflow_runs": runs}
+        with patch.object(queue, "api_with_workflow_job_token", return_value=(payload, {})):
+            with patch(
+                "scripts.recover_stale_queue_runs.cancel_pending_queue_drain_run",
+                side_effect=lambda token, owner, name, run, now: {
+                    "run_id": run["id"], "outcome": "cancelled_verified"
+                },
+            ) as cancel:
+                result = repository_pending_queue_drain_inventory(
+                    "token", "owner", "repo", self.now
+                )
+
+        self.assertEqual(result["keeper_run_id"], 9103)
+        self.assertEqual(result["candidate_count"], 3)
+        self.assertEqual(result["cancelled_run_ids"], [9102, 9101])
+        self.assertEqual(cancel.call_count, 2)
+        self.assertFalse(result["sample_limited"])
+
+    def test_preserves_recent_duplicate_and_non_queue_workflows(self):
+        runs = [
+            self.run_item(9201, "2026-12-28T05:44:30Z"),
+            self.run_item(9202, "2026-12-28T05:43:30Z"),
+            self.run_item(
+                9203,
+                "2026-12-28T05:10:00Z",
+                title_prefix="queue-target-terminal",
+            ),
+            self.run_item(
+                9204,
+                "2026-12-28T05:10:00Z",
+                path=".github/workflows/gateway-inbox-apply.yml",
+            ),
+        ]
+        payload = {"total_count": len(runs), "workflow_runs": runs}
+        with patch.object(queue, "api_with_workflow_job_token", return_value=(payload, {})):
+            with patch("scripts.recover_stale_queue_runs.cancel_pending_queue_drain_run") as cancel:
+                result = repository_pending_queue_drain_inventory(
+                    "token", "owner", "repo", self.now
+                )
+
+        self.assertEqual(result["keeper_run_id"], 9201)
+        self.assertEqual(result["candidate_count"], 2)
+        self.assertEqual(result["eligible_duplicate_count"], 0)
+        self.assertEqual(result["cancelled_run_ids"], [])
+        cancel.assert_not_called()
+
+    def test_inventory_caps_each_invocation_at_ten_verified_cancellations(self):
+        runs = [
+            self.run_item(
+                9300 + index,
+                f"2026-12-28T05:{index:02d}:00Z",
+            )
+            for index in range(13)
+        ]
+        payload = {"total_count": len(runs), "workflow_runs": runs}
+        with patch.object(queue, "api_with_workflow_job_token", return_value=(payload, {})):
+            with patch(
+                "scripts.recover_stale_queue_runs.cancel_pending_queue_drain_run",
+                side_effect=lambda token, owner, name, run, now: {
+                    "run_id": run["id"], "outcome": "cancelled_verified"
+                },
+            ) as cancel:
+                result = repository_pending_queue_drain_inventory(
+                    "token", "owner", "repo", self.now
+                )
+
+        self.assertEqual(result["attempted_count"], 10)
+        self.assertEqual(len(result["cancelled_run_ids"]), 10)
+        self.assertEqual(cancel.call_count, 10)
+        self.assertTrue(result["sample_limited"])
+
+    def test_cancel_helper_refuses_queue_drain_run_with_assigned_jobs(self):
+        run = self.run_item(9401, "2026-12-28T05:15:00Z")
+
+        def fake_api(token, method, path, payload=None):
+            if method == "GET" and path.endswith("/actions/runs/9401/jobs?per_page=100"):
+                return {"total_count": 1, "jobs": [{"id": 7}]}, {}
+            raise AssertionError(f"Unexpected GitHub API call: {method} {path}")
+
+        with patch.object(queue, "api", side_effect=fake_api):
+            result = cancel_pending_queue_drain_run(
+                "token", "owner", "repo", run, self.now
+            )
+
+        self.assertEqual(result["outcome"], "assigned_jobs")
+
+

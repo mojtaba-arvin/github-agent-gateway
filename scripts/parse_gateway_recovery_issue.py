@@ -58,14 +58,17 @@ def parse_gateway_recovery_issue(
         if not line.strip():
             continue
         key, separator, value = line.partition("=")
-        if not separator or key not in {"run_ids", "reason"} or key in fields:
+        if not separator or key not in {"run_ids", "reason", "mode"} or key in fields:
             raise ValueError("recovery Issue contains an unknown or duplicate field")
         fields[key] = value.strip()
+    mode = fields.get("mode", "exact")
+    if mode not in {"exact", "queue-drain"}:
+        raise ValueError("recovery Issue mode must be exact or queue-drain")
     raw_ids = fields.get("run_ids")
-    if not raw_ids:
-        raise ValueError("recovery Issue must provide run_ids")
-    parts = [part.strip() for part in raw_ids.split(",")]
-    if not 1 <= len(parts) <= 5 or any(not part.isdecimal() for part in parts):
+    if not raw_ids and mode != "queue-drain":
+        raise ValueError("exact recovery Issue must provide run_ids")
+    parts = [part.strip() for part in raw_ids.split(",")] if raw_ids else []
+    if parts and (not 1 <= len(parts) <= 5 or any(not part.isdecimal() for part in parts)):
         raise ValueError("recovery Issue must list one to five positive run IDs")
     run_ids = [int(part) for part in parts]
     if any(run_id <= 0 for run_id in run_ids) or len(set(run_ids)) != len(run_ids):
@@ -73,6 +76,7 @@ def parse_gateway_recovery_issue(
     return {
         "issue_number": issue_number,
         "actor_id": actor_id,
+        "mode": mode,
         "run_ids": run_ids,
         "exact_stale_run_ids": ",".join(str(run_id) for run_id in run_ids),
     }
