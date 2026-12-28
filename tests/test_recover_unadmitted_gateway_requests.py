@@ -1,7 +1,11 @@
 import json
+import os
+import subprocess
+import sys
 import unittest
 from datetime import datetime, timezone
 from unittest.mock import patch
+from pathlib import Path
 
 from scripts import recover_unadmitted_gateway_requests as recovery
 
@@ -32,6 +36,24 @@ def recovery_comment(attempt=1, *, at=None):
 
 
 class UnadmittedGatewayRequestRecoveryTests(unittest.TestCase):
+    def test_direct_script_execution_bootstraps_repository_root_without_pythonpath(self):
+        root = Path(__file__).resolve().parents[1]
+        env = os.environ.copy()
+        env.pop("PYTHONPATH", None)
+        env.pop("GH_TOKEN", None)
+        env["GITHUB_REPOSITORY"] = ""
+        result = subprocess.run(
+            [sys.executable, str(root / "scripts" / "recover_unadmitted_gateway_requests.py")],
+            cwd=root,
+            env=env,
+            text=True,
+            capture_output=True,
+            timeout=10,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Gateway token and repository are required", result.stderr)
+        self.assertNotIn("ModuleNotFoundError", result.stderr)
+
     def test_only_old_open_unmarked_canonical_request_is_eligible(self):
         eligible, reason = recovery.should_recover_issue(issue(), [], NOW)
         self.assertTrue(eligible)
