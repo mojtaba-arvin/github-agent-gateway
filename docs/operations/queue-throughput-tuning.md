@@ -87,13 +87,14 @@ The post-merge evidence for PR #17685 is recorded in [the API usage baseline rep
 
 ## Live batch capacity evidence — 2026-12-27/28
 
-Three 100-subrequest cohorts now have verified finalization artifacts. All are read-only metadata GET workloads; none is evidence for content-generating writes.
+Four 100-subrequest cohorts now have verified finalization artifacts. All are read-only metadata GET workloads; none is evidence for content-generating writes.
 
 | Batch | Target pattern | Terminal outcomes | Admission → terminal state read-back | Observed end-to-end rate | Worker start → terminal state read-back | API elapsed (sum) |
 |---|---|---:|---:|---:|---:|---:|
 | [#18110](https://github.com/mojtaba-arvin/github-agent-gateway/issues/18110), [run #52145873555](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/52145873555) | 100 distinct repositories | 100/100 succeeded; 0 failed; 0 unresolved | 1,016,709 ms | 5.9/min | 106.709 s (56.2/min) | 42,094 ms |
 | [#18156](https://github.com/mojtaba-arvin/github-agent-gateway/issues/18156), [run #52152670705](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/52152670705) | 10 repositories × 10 reads | 100/100 succeeded; 0 failed; 0 unresolved | 568,672 ms | 10.55/min | 59.672 s (100.55/min) | 37,542 ms |
 | [#18229](https://github.com/mojtaba-arvin/github-agent-gateway/issues/18229), [run #52176134036](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/52176134036) | 100 distinct repositories, no active overlapping batch | 100/100 succeeded; 0 failed; 0 unresolved | 130,259 ms | 46.06/min | 64.260 s (93.37/min) | 43,738 ms |
+| [#18272](https://github.com/mojtaba-arvin/github-agent-gateway/issues/18272), [run #52229590918](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/52229590918) | 100 distinct repositories, manifest-bound five workers | 100/100 succeeded; 0 failed; 0 unresolved | 883,724 ms | 6.79/min | 68.864 s (87.13/min) | 39,931 ms |
 
 All three reports have complete per-subrequest API telemetry and no secondary-rate-limit signal. The API elapsed value is the sum of HTTP request durations, not wall-clock throughput. The distinct-target artifact was read back successfully on run attempt 2; that verification reused the existing artifact and did not replay target reads.
 
@@ -102,24 +103,24 @@ All three reports have complete per-subrequest API telemetry and no secondary-ra
 - The distinct-target batch was admitted at 17:19:22Z; its first worker job started at 17:34:32Z (910 s admission-to-worker-start). The four shard jobs were created together but started 9, 15, 29, and 41 seconds after creation. The finalizer waited 20 seconds for a runner. This manifest overlapped the repeated-target portfolio (including mojtaba-arvin/video-service), so the long admission delay includes intentional same-target serialization.
 - The fifth repeated-target cohort was admitted at 18:21:33Z; its first worker job started at 18:30:02Z (509 s admission-to-worker-start). Its four shards started within 2 seconds of one another, with 6–8 seconds of runner wait; the finalizer waited 7 seconds. Its worker path reached approximately 100.55 reads/minute, but the end-to-end rate was only 10.55/minute because the batch waited behind overlapping work.
 
-The 100/minute acceptance is an **end-to-end admission-to-terminal-readback** gate. The repeated-target worker-only rate does not qualify the system, and the distinct-target cohort did not meet 100/minute even after worker start. The current evidence points to two separate contributors: same-target queue serialization before dispatch and uneven runner acquisition across the four distinct-target shards. It does not justify changing the four-worker default; a separate manifest-bound five-worker experiment can now be run without changing that default.
+The 100/minute acceptance is an **end-to-end admission-to-terminal-readback** gate. The repeated-target worker-only rate does not qualify the system, and the first manifest-bound five-worker distinct-target cohort #18272 also failed the end-to-end gate. It completed all 100 target reads, but its 14m43.724s admission-to-readback interval was dominated by pre-fix queue contention and runner/finalizer waits. The job-level concurrency correction is merged; a second post-fix cohort is required before deciding whether worker topology or finalization needs further changes. The four-worker production default remains unchanged.
 
 ### Next controlled measurement
 
-Use the clean #18229 100-distinct-target cohort as the four-worker baseline, then run a new manifest-bound `worker_count=5` cohort with no active overlapping batch reservations. Record admission time, queue/lease wait, each job's created/started/completed timestamps and runner ID, terminal state read-back, API telemetry, backlog slope, and exact finalization-artifact digest. Compare end-to-end admission-to-terminal-readback, not worker-only throughput. Keep the 100/minute claim open until the controlled cohort meets the full end-to-end window with no hidden backlog growth or unresolved requests.
+PR #18298 is merged, but the first five-worker cohort #18272 was created before that fix and did not qualify: 100/100 target reads succeeded, yet admission-to-terminal-readback was 883,724 ms (6.79/minute). Its worker-start-to-terminal interval was 68.864 seconds (87.13/minute); the finalizer began 36.66 seconds after the last shard completed. Wait for pre-merge no-op admission events to drain, then run a second clean 100-distinct-target cohort with manifest-bound `worker_count=5` and no active overlapping batch reservations. Record admission time, queue/lease wait, each job's created/started/completed timestamps and runner ID, terminal state read-back, API telemetry, backlog slope, and exact finalization-artifact digest. Compare end-to-end admission-to-terminal-readback, not worker-only throughput. Keep the 100/minute claim open until the post-fix cohort meets the full end-to-end window with no hidden backlog growth or unresolved requests.
 
 
 ## Batch admission lock scope — 2026-12-28
 
-The Batch Admission workflow receives repository-wide `issues: opened/reopened` events, but only issues whose body starts with `gateway-batch:v1` are eligible. Its writer concurrency group is now scoped to the filtered `admit` job rather than the whole workflow. Ordinary Gateway request Issues therefore skip before acquiring `gateway-inbox-state-reconciliation`; actual batch Issues still share the same single-writer group, FIFO queue, and non-cancelling `queue: max` behavior. This removes no-op admission runs without bypassing or weakening queue-state serialization.
+The Batch Admission workflow receives repository-wide `issues: opened/reopened` events, but only issues whose body starts with `gateway-batch:v1` are eligible. PR [#18298](https://github.com/mojtaba-arvin/github-agent-gateway/pull/18298) moved the writer concurrency group to the filtered `admit` job rather than the whole workflow. Ordinary Gateway request Issues now skip before acquiring `gateway-inbox-state-reconciliation`; actual batch Issues still share the same single-writer group, FIFO queue, and non-cancelling `queue: max` behavior. This removes future no-op admission runs without bypassing or weakening queue-state serialization.
 
-This change is forward-looking: workflow runs already queued under the previous workflow-level concurrency declaration are not rewritten or cancelled. The 100-target five-worker batch #18272 remains pending until its existing serialized admission event is processed.
+The change is forward-looking: runs already queued under the previous workflow-level concurrency declaration were not rewritten or cancelled and had to drain normally.
 
 ### Observed queue wait while the fix is pending
 
 - Queue-drain run #52227682486 was created at 04:55:39Z; its runner log began at 05:03:27Z, a 468-second runner wait, followed by about 15 seconds of execution. This is a completed queue-scan sample, not target-worker time.
-- Ordinary GH-005 request #18271 generated no-op Batch Admission run #52227963013 at 04:58:10Z because the old workflow-level lock was acquired before the job body-prefix filter.
-- The real 100-target five-worker Batch Admission run #52228030759 remains pending with no jobs. Its issue-open-to-admission delay is right-censored and must be reported separately from admission-to-terminal throughput.
+- Ordinary GH-005 request #18271 generated no-op Batch Admission run #52227963013 at 04:58:10Z under the old workflow-level lock; it completed `skipped` at 05:10:47Z. A second ordinary request #18273 generated no-op run #52228024223, which completed at 05:11:30Z. Both runs performed no batch admission work but occupied the old serialized workflow queue.
+- Five-worker batch #18272 was created at 04:58:34Z and terminally read back at 05:13:17.724Z. Its end-to-end interval was 883,724 ms (14m43.724s), or 6.79 requests/minute. The finalization artifact explicitly sets `capacity_qualified=false` with `END_TO_END_RATE_BELOW_100_PER_MINUTE`.
 
 
 ## 2026-12-28 clean distinct-target batch and immediate-wake optimization
