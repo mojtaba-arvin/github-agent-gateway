@@ -344,6 +344,7 @@ OPERATIONS: dict[str, Operation] = {
     "rest.tags.delete": Operation("GH-007", {"contents":"write"}, frozenset({"tag","expected_sha"}), high_risk=True),
     "rest.releases.list": Operation("GH-008", {"contents":"read"}, frozenset()),
     "rest.releases.create": Operation("GH-008", {"contents":"write"}, frozenset({"tag_name","name","body","prerelease","idempotency_key"}), frozenset({"draft","target_commitish"}), high_risk=True),
+    "rest.releases.create_evidence": Operation("GH-008", {"actions":"read","contents":"write"}, frozenset({"tag_name","target_sha","workflow_path","workflow_run_id","workflow_run_attempt","role","body","idempotency_key"}), frozenset({"preregistration_sha256"}), high_risk=True),
     "rest.releases.update": Operation("GH-008", {"contents":"write"}, frozenset({"release_id"}), frozenset({"name","body","draft","prerelease"}), high_risk=True),
     "rest.releases.publish": Operation("GH-008", {"contents":"write"}, frozenset({"release_id"}), frozenset({"version_file","version_code_file","changelog_file","tag_prefix","tag_suffix"}), high_risk=True),
     "rest.releases.delete": Operation("GH-008", {"contents":"write"}, frozenset({"release_id"}), high_risk=True),
@@ -1412,7 +1413,7 @@ def parse_request(body: str) -> GatewayRequest:
         missing = sorted(spec.required - keys)
         extra = sorted(keys - allowed)
         raise TaskError(f"invalid parameters; missing={missing}, unknown={extra}")
-    if operation in {"rest.tags.create", "rest.releases.create"}:
+    if operation in {"rest.tags.create", "rest.releases.create", "rest.releases.create_evidence"}:
         idempotency_key = params.get("idempotency_key")
         if not isinstance(idempotency_key, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{7,127}", idempotency_key):
             raise TaskError("idempotency_key must be 8-128 safe characters",
