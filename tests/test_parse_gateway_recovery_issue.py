@@ -14,7 +14,7 @@ class ParseGatewayRecoveryIssueTests(unittest.TestCase):
         self.issue = {
             "number": 42,
             "state": "open",
-            "title": "[Gateway Recovery] clear pending no-op admissions",
+            "title": "fix(recovery): clear pending no-op admissions",
             "user": {"id": 6056661, "login": "mojtaba-arvin"},
             "body": (
                 "gateway-recovery:v1\n"
