@@ -67,7 +67,7 @@ def api(token: str, method: str, path: str, payload=None):
         raise RuntimeError("Gateway batch finalization API operation failed") from None
 
 
-def latest_state(token: str, repository: str, issue_number: int, batch):
+def latest_state_with_timestamp(token: str, repository: str, issue_number: int, batch):
     comments = []
     for page in range(1, 21):
         payload = api(token, "GET", f"/repos/{repository}/issues/{issue_number}/comments?per_page=100&page={page}")
@@ -92,10 +92,17 @@ def latest_state(token: str, repository: str, issue_number: int, batch):
             or state.get("manifest_digest") != batch.manifest_digest
         ):
             raise RuntimeError("Gateway batch state history does not match manifest")
-        states.append(state)
+        created_at = comment.get("created_at")
+        if not isinstance(created_at, str):
+            raise RuntimeError("Gateway batch state comment timestamp is invalid")
+        states.append((state, created_at))
     if not states:
         raise RuntimeError("Gateway batch has no trusted state marker")
     return states[-1]
+
+
+def latest_state(token: str, repository: str, issue_number: int, batch):
+    return latest_state_with_timestamp(token, repository, issue_number, batch)[0]
 
 
 def append_state(token: str, repository: str, issue_number: int, state: dict) -> str:
@@ -178,6 +185,115 @@ def load_worker_artifacts(directory: Path) -> tuple[list[dict], bool]:
     return artifacts, invalid
 
 
+
+
+
+def verify_completed_source_artifacts(
+    state: dict,
+    artifacts: list[dict],
+    invalid_artifact: bool,
+    *,
+    issue_number: int,
+    run_id: int,
+    run_attempt: int,
+) -> dict[str, dict]:
+    """Verify source-run artifacts against an already-terminal durable batch state.
+
+    This path is read-only: it does not lease, record, finalize, or replay target
+    requests. It only reconstructs allowlisted usage telemetry from exact evidence.
+    """
+    if invalid_artifact:
+        raise RuntimeError("source-run artifacts contain invalid JSON or artifact records")
+    if state.get("status") != "completed" or not state.get("finalized_at"):
+        raise RuntimeError("finalization-only recovery requires an already-terminal batch state")
+    expected_items = state.get("subrequests")
+    if not isinstance(expected_items, list) or not expected_items:
+        raise RuntimeError("terminal batch state has no subrequest inventory")
+    expected_by_id = {}
+    for item in expected_items:
+        if not isinstance(item, dict) or not isinstance(item.get("request_id"), str):
+            raise RuntimeError("terminal batch state has an invalid request inventory")
+        if item["request_id"] in expected_by_id:
+            raise RuntimeError("terminal batch state repeats a request identity")
+        if item.get("status") not in {"succeeded", "failed"}:
+            raise RuntimeError("terminal batch state contains a nonterminal request")
+        expected_by_id[item["request_id"]] = item
+
+    by_request: dict[str, list[tuple[dict, dict]]] = {}
+    for artifact in artifacts:
+        if (
+            artifact.get("schema_version") != 1
+            or artifact.get("batch_id") != state.get("batch_id")
+            or artifact.get("manifest_digest") != state.get("manifest_digest")
+            or artifact.get("issue_number") != issue_number
+            or artifact.get("dispatch_run_id") != run_id
+            or artifact.get("dispatch_run_attempt") != run_attempt
+            or not isinstance(artifact.get("repository"), str)
+            or not isinstance(artifact.get("worker_id"), str)
+            or not isinstance(artifact.get("results"), list)
+        ):
+            raise RuntimeError("source-run artifact identity does not match terminal batch state")
+        for result in artifact["results"]:
+            if not isinstance(result, dict) or not isinstance(result.get("request_id"), str):
+                raise RuntimeError("source-run artifact contains an invalid request result")
+            by_request.setdefault(result["request_id"], []).append((artifact, result))
+
+    if set(by_request) != set(expected_by_id):
+        raise RuntimeError("source-run artifacts do not exactly cover terminal batch requests")
+
+    usage_by_request: dict[str, dict] = {}
+    for request_id, expected in expected_by_id.items():
+        matches = by_request[request_id]
+        if len(matches) != 1:
+            raise RuntimeError("source-run artifacts contain a missing or duplicate request result")
+        artifact, result = matches[0]
+        expected_worker_id = expected.get("result_worker_id") or expected.get("worker_id")
+        if (
+            not isinstance(expected_worker_id, str)
+            or not expected_worker_id
+            or artifact.get("repository", "").casefold() != expected.get("repository", "").casefold()
+            or artifact.get("worker_id") != expected_worker_id
+            or result.get("request_digest") != expected.get("request_digest")
+            or result.get("worker_id") != expected_worker_id
+            or result.get("operation") != expected.get("operation")
+            or result.get("status") != expected.get("status")
+            or result.get("result_digest") != expected.get("result_digest")
+            or result.get("completed_at") != expected.get("completed_at")
+        ):
+            raise RuntimeError("source-run request evidence does not match terminal batch state")
+
+        evidence = {
+            key: result.get(key)
+            for key in (
+                "request_id", "request_digest", "operation", "status",
+                "raw_result_digest", "error_code", "api_usage_status", "api_usage_digest",
+            )
+        }
+        if (
+            evidence.get("status") not in {"succeeded", "failed"}
+            or evidence.get("api_usage_status") not in {"present", "missing", "invalid"}
+            or not isinstance(evidence.get("api_usage_digest"), str)
+            or result.get("result_digest") != digest(evidence)
+            or not isinstance(result.get("completed_at"), str)
+        ):
+            raise RuntimeError("source-run request result digest is invalid")
+
+        if evidence["api_usage_status"] == "present":
+            try:
+                normalized_usage = normalize_api_usage_snapshot(
+                    result.get("api_usage"),
+                    expected_operation=expected["operation"],
+                )
+                if usage_digest(normalized_usage) == evidence["api_usage_digest"]:
+                    usage_by_request[request_id] = normalized_usage
+            except (TypeError, ValueError):
+                # Preserve the verified read result, but exclude invalid telemetry
+                # from capacity qualification just as the normal finalizer does.
+                pass
+
+    return usage_by_request
+
+
 def resolve_source_run_identity(
     source_run_id: int | None,
     source_run_attempt: int | None,
@@ -210,9 +326,12 @@ def main() -> int:
     parser.add_argument("--report-file", default="gateway-batch-finalization-report.json")
     parser.add_argument("--source-run-id", type=int)
     parser.add_argument("--source-run-attempt", type=int)
+    parser.add_argument("--finalization-only", action="store_true")
     args = parser.parse_args()
     token = os.environ.get("GH_TOKEN", "")
     repository = os.environ.get("GITHUB_REPOSITORY", "")
+    if args.finalization_only and (args.source_run_id is None or args.source_run_attempt is None):
+        raise SystemExit("finalization-only recovery requires an exact source run ID and attempt")
     try:
         run_id, run_attempt = resolve_source_run_identity(
             args.source_run_id, args.source_run_attempt, os.environ
@@ -226,7 +345,7 @@ def main() -> int:
     batch = parse_batch_body(issue.get("body", "") if isinstance(issue, dict) else "")
     if batch.batch_id != args.batch_id or batch.manifest_digest != args.manifest_digest:
         raise SystemExit("Gateway batch manifest identity changed before finalization")
-    state = latest_state(token, repository, args.issue_number, batch)
+    state, state_comment_created_at = latest_state_with_timestamp(token, repository, args.issue_number, batch)
 
     if state.get("dispatch_outcome") == "authorized" and state.get("status") == "dispatching":
         state = correlate_batch_dispatch(
@@ -419,6 +538,38 @@ def main() -> int:
             run_id=run_id,
             run_attempt=run_attempt,
             terminal_state_readback_at=terminal_state_readback_at,
+        )
+    elif (
+        args.finalization_only
+        and state.get("status") == "completed"
+        and state.get("dispatch_outcome") == "dispatched"
+        and state.get("dispatch_run_id") == str(run_id)
+        and state.get("dispatch_run_attempt") == run_attempt
+    ):
+        try:
+            state = finalize_batch_state(state, finalized_at=state.get("finalized_at", ""))
+            artifacts, invalid_artifact = load_worker_artifacts(Path(args.artifact_dir))
+            usage_by_request = verify_completed_source_artifacts(
+                state,
+                artifacts,
+                invalid_artifact,
+                issue_number=args.issue_number,
+                run_id=run_id,
+                run_attempt=run_attempt,
+            )
+        except (BatchLifecycleError, RuntimeError) as exc:
+            raise SystemExit(str(exc)) from exc
+        usage_summary = aggregate_api_usage(
+            usage_by_request.values(),
+            logical_request_count=len(state["subrequests"]),
+            missing_usage_count=len(state["subrequests"]) - len(usage_by_request),
+        )
+        report = build_finalization_report(
+            state,
+            usage_summary,
+            run_id=run_id,
+            run_attempt=run_attempt,
+            terminal_state_readback_at=state_comment_created_at,
         )
     else:
         raise SystemExit("Gateway batch finalizer run does not match the durable dispatch state")

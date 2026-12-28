@@ -814,3 +814,14 @@ class GatewayBatchTargetConcurrencyWorkflowTests(unittest.TestCase):
         self.assertIn("max_workers=batch.target_concurrency", worker)
         self.assertIn('"target_concurrency": batch.target_concurrency', worker)
         self.assertIn("does not match the immutable manifest", worker)
+
+class GatewayBatchFinalizationOnlyRecoveryWorkflowTests(unittest.TestCase):
+    def test_finalization_only_uses_exact_source_run_without_target_execution(self):
+        workflow = (ROOT / ".github/workflows/gateway-inbox-batch-apply.yml").read_text(encoding="utf-8")
+        finalizer = (ROOT / "scripts/finalize_gateway_batch.py").read_text(encoding="utf-8")
+        self.assertIn("finalization_only_flag=(--finalization-only)", workflow)
+        self.assertIn("run-id: ${{ inputs.finalization_only && inputs.source_run_id || github.run_id }}", workflow)
+        self.assertIn("args.finalization_only", finalizer)
+        self.assertIn("verify_completed_source_artifacts", finalizer)
+        self.assertIn("terminal_state_readback_at=state_comment_created_at", finalizer)
+        self.assertIn("if: inputs.finalization_only != true", workflow)

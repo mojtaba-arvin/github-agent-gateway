@@ -1,10 +1,22 @@
 from __future__ import annotations
 
+import copy
+import subprocess
+import sys
 import unittest
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
-from scripts.finalize_gateway_batch import build_finalization_report, resolve_source_run_identity
+from gateway.batch_observability import canonical_digest as usage_digest, normalize_api_usage_snapshot
+from scripts.finalize_gateway_batch import (
+    build_finalization_report,
+    digest,
+    resolve_source_run_identity,
+    verify_completed_source_artifacts,
+)
 from scripts.verify_gateway_batch_finalization import validate_report
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 class FinalizerSourceRunIdentityTests(unittest.TestCase):
@@ -110,6 +122,164 @@ class FinalizerCapacityReportTests(unittest.TestCase):
         self.assertFalse(report["capacity_qualified"])
         self.assertIn("COHORT_BELOW_100_LOGICAL_REQUESTS", report["capacity_qualification_reasons"])
         validate_report(report)
+
+
+
+
+class FinalizationOnlyRecoveryTests(unittest.TestCase):
+    def make_evidence(self, *, telemetry_status="present"):
+        raw_usage = {
+            "schema_version": 4,
+            "generated_at_epoch": 1798360000,
+            "operation": "rest.repository.metadata.get",
+            "operation_variant": "default",
+            "capability_id": "GH-012",
+            "request_count": 1,
+            "elapsed_ms": 12,
+            "groups": [{
+                "credential_kind": "installation",
+                "api_family": "rest",
+                "method": "GET",
+                "route_family": "repos/{owner}/{repo}",
+                "status_class": "2xx",
+                "rate_limit_resource": "core",
+                "resource_class": "rest_core",
+                "secondary_rate_limit": False,
+                "count": 1,
+                "elapsed_ms": 12,
+                "observed_cost_units": 1,
+                "cost_units_known_count": 1,
+            }],
+            "rate_limits": [{
+                "credential_kind": "installation",
+                "resource_class": "rest_core",
+                "resource": "core",
+                "observed_at_epoch": 1798360000,
+                "remaining_units": 1000,
+                "reset_at_epoch": 1798363600,
+                "secondary_rate_limit": False,
+            }],
+        }
+        normalized = normalize_api_usage_snapshot(
+            raw_usage,
+            expected_operation="rest.repository.metadata.get",
+        )
+        evidence = {
+            "request_id": "gateway-batch-20261228-abcd1234-001",
+            "request_digest": "sha256:" + "a" * 64,
+            "operation": "rest.repository.metadata.get",
+            "status": "succeeded",
+            "raw_result_digest": "sha256:" + "b" * 64,
+            "error_code": "",
+            "api_usage_status": telemetry_status,
+            "api_usage_digest": usage_digest(normalized) if telemetry_status == "present" else "",
+        }
+        result = {
+            **evidence,
+            "worker_id": "batch-worker-001",
+            "result_digest": digest(evidence),
+            "completed_at": "2026-12-28T19:46:31Z",
+            "api_usage": raw_usage if telemetry_status == "present" else None,
+        }
+        state = {
+            "status": "completed",
+            "batch_id": "gateway-batch-20261228-abcd1234",
+            "manifest_digest": "sha256:" + "c" * 64,
+            "finalized_at": "2026-12-28T19:46:31Z",
+            "subrequests": [{
+                "request_id": evidence["request_id"],
+                "repository": "owner/repo-one",
+                "operation": evidence["operation"],
+                "request_digest": evidence["request_digest"],
+                "status": "succeeded",
+                "worker_id": "",
+                "result_worker_id": "batch-worker-001",
+                "result_digest": result["result_digest"],
+                "completed_at": result["completed_at"],
+            }],
+        }
+        artifact = {
+            "schema_version": 1,
+            "batch_id": state["batch_id"],
+            "manifest_digest": state["manifest_digest"],
+            "issue_number": 18831,
+            "dispatch_run_id": 52371334398,
+            "dispatch_run_attempt": 1,
+            "repository": "owner/repo-one",
+            "worker_id": "batch-worker-001",
+            "results": [result],
+        }
+        return state, artifact, normalized
+
+    def test_completed_source_artifacts_are_verified_without_mutating_state(self):
+        state, artifact, normalized = self.make_evidence()
+        before = copy.deepcopy(state)
+        usage = verify_completed_source_artifacts(
+            state,
+            [artifact],
+            False,
+            issue_number=18831,
+            run_id=52371334398,
+            run_attempt=1,
+        )
+        self.assertEqual(usage, {state["subrequests"][0]["request_id"]: normalized})
+        self.assertEqual(state, before)
+
+    def test_finalization_only_recovery_rejects_missing_duplicate_and_wrong_run_artifacts(self):
+        state, artifact, _ = self.make_evidence()
+        cases = (
+            ([], False, 52371334398),
+            ([artifact, artifact], False, 52371334398),
+            ([artifact], False, 52371334399),
+            ([artifact], True, 52371334398),
+        )
+        for artifacts, invalid, run_id in cases:
+            with self.subTest(artifacts=len(artifacts), invalid=invalid, run_id=run_id):
+                with self.assertRaises(RuntimeError):
+                    verify_completed_source_artifacts(
+                        state,
+                        artifacts,
+                        invalid,
+                        issue_number=18831,
+                        run_id=run_id,
+                        run_attempt=1,
+                    )
+
+    def test_finalization_only_recovery_rejects_mismatched_result_digest(self):
+        state, artifact, _ = self.make_evidence()
+        artifact["results"][0]["result_digest"] = "sha256:" + "d" * 64
+        with self.assertRaisesRegex(RuntimeError, "does not match terminal batch state"):
+            verify_completed_source_artifacts(
+                state,
+                [artifact],
+                False,
+                issue_number=18831,
+                run_id=52371334398,
+                run_attempt=1,
+            )
+
+    def test_invalid_usage_telemetry_does_not_invalidate_verified_read_result(self):
+        state, artifact, _ = self.make_evidence(telemetry_status="invalid")
+        usage = verify_completed_source_artifacts(
+            state,
+            [artifact],
+            False,
+            issue_number=18831,
+            run_id=52371334398,
+            run_attempt=1,
+        )
+        self.assertEqual(usage, {})
+
+    def test_finalizer_exposes_explicit_finalization_only_flag(self):
+        completed = subprocess.run(
+            [sys.executable, str(ROOT / "scripts" / "finalize_gateway_batch.py"), "--help"],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assertIn("--finalization-only", completed.stdout)
 
 
 if __name__ == "__main__":
