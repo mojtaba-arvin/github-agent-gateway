@@ -218,6 +218,11 @@ def select_dispatchable_batches(active_entries, pending_entries):
     """
     if any(state.get("status") == "manual_review" for _, state, _ in active_entries):
         return [], "MANUAL_REVIEW"
+    if any(
+        state.get("status") == "dispatching" and state.get("dispatch_outcome") != "authorized"
+        for _, state, _ in active_entries
+    ):
+        return [], "UNRESOLVED_DISPATCH_STATE"
     if active_entries and any(
         batch.concurrency_profile != PARALLEL_EXPERIMENT_PROFILE
         for _, _, batch in active_entries
@@ -225,7 +230,7 @@ def select_dispatchable_batches(active_entries, pending_entries):
         return [], "ACTIVE_SERIAL_BATCH"
 
     if not pending_entries:
-        return [], "NO_PENDING_BATCH"
+        return [], "ACTIVE_BATCHES_IN_PROGRESS" if active_entries else "NO_PENDING_BATCH"
 
     if not active_entries and pending_entries[0][2].concurrency_profile == "serial":
         return [pending_entries[0]], None
