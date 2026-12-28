@@ -59,11 +59,21 @@ def _install_informational_branch_policy_overlay(template_update_module: Any) ->
             return original(repository, entries, cache, *args, **kwargs)
         if "branch-policy.json" in entries or ".github/branch-policy.json" in entries:
             return original(repository, entries, cache, *args, **kwargs)
-        filtered_entries = {
-            path: value
-            for path, value in entries.items()
-            if path not in INFORMATIONAL_BRANCH_POLICY_PATHS
-        }
+        source_entries = kwargs.get("source_entries")
+        if not isinstance(source_entries, dict):
+            return original(repository, entries, cache, *args, **kwargs)
+        filtered_entries = dict(entries)
+        for path in INFORMATIONAL_BRANCH_POLICY_PATHS:
+            actual = entries.get(path)
+            expected = source_entries.get(path)
+            if (
+                isinstance(actual, dict)
+                and isinstance(expected, dict)
+                and actual.get("sha256")
+                and expected.get("sha256")
+                and actual["sha256"] != expected["sha256"]
+            ):
+                filtered_entries.pop(path, None)
         return original(repository, filtered_entries, cache, *args, **kwargs)
 
     load_destination_branch_policy._gateway_informational_overlay = True
