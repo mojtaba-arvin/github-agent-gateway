@@ -80,6 +80,11 @@ class GatewayBatch:
             for name, items in groups.values()
         )
 
+    @property
+    def effective_target_slots(self) -> int:
+        """Return the manifest-bound concurrent target-group ceiling for this batch."""
+        return min(self.worker_count * self.target_concurrency, len(self.target_groups()))
+
 
 def _canonical_json(value: dict[str, Any]) -> bytes:
     return json.dumps(
