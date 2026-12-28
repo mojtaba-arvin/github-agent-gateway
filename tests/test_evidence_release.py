@@ -198,6 +198,14 @@ class EvidenceReleaseTests(unittest.TestCase):
         self.assertEqual(result["data"]["role"], "claim")
         self.assertEqual(result["data"]["tag_name"], tag_name)
 
+    def test_successful_completed_image_run_can_be_reconciled(self):
+        tag_name = tag_for("preflight")
+        client = EvidenceReleaseClient(role="preflight", tag_name=tag_name,
+            run_overrides={"status": "completed", "conclusion": "success"})
+        result = self.execute_request(client)
+        self.assertEqual(result["status"], "ok")
+        self.assertTrue(result["data"]["verified"])
+
     def test_exact_existing_release_is_idempotently_reused_after_asset_upload(self):
         body = evidence_body("preflight", tag_for("preflight"), TARGET_SHA, RUN_ID, ATTEMPT)
         existing = {
@@ -218,7 +226,7 @@ class EvidenceReleaseTests(unittest.TestCase):
         variants = [
             {"event": "push"},
             {"run_attempt": 2},
-            {"status": "completed", "conclusion": "success"},
+            {"status": "completed", "conclusion": "failure"},
         ]
         for override in variants:
             with self.subTest(override=override):
