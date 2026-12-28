@@ -95,6 +95,12 @@
       "minimum": 1,
       "maximum": 5,
       "description": "Optional manifest-bound worker count for controlled read-only batch execution. Omitted values default to four; five is an explicit experiment-only ceiling."
+    },
+    "concurrency_profile": {
+      "type": "string",
+      "enum": ["serial", "parallel-experiment"],
+      "default": "serial",
+      "description": "Optional manifest-bound queue profile. parallel-experiment permits up to four concurrent batches only when target sets are disjoint, with at most twenty aggregate workers; serial remains the default."
     }
   }
 }

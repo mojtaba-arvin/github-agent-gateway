@@ -31,7 +31,7 @@ DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 BATCH_REQUIRED_FIELDS = frozenset({
     "schema_version", "batch_id", "created_at", "manifest_digest", "subrequests"
 })
-BATCH_OPTIONAL_FIELDS = frozenset({"worker_count"})
+BATCH_OPTIONAL_FIELDS = frozenset({"worker_count", "concurrency_profile"})
 BATCH_FIELDS = BATCH_REQUIRED_FIELDS | BATCH_OPTIONAL_FIELDS
 DEFAULT_WORKER_COUNT = 4
 MAX_MANIFEST_WORKER_COUNT = 5
@@ -60,6 +60,7 @@ class GatewayBatch:
     manifest_digest: str
     subrequests: tuple[BatchSubrequest, ...]
     worker_count: int = DEFAULT_WORKER_COUNT
+    concurrency_profile: str = "serial"
 
     def target_groups(self) -> tuple[BatchTargetGroup, ...]:
         """Group same-target work into one worker; the worker must execute serially."""
@@ -131,11 +132,14 @@ def parse_batch_body(
         or set(data) - BATCH_FIELDS
     ):
         raise BatchRequestError(
-            "batch must contain the required schema_version, batch_id, created_at, manifest_digest, and subrequests fields, with only the optional worker_count field"
+            "batch must contain the required schema_version, batch_id, created_at, manifest_digest, and subrequests fields, with only optional worker_count and concurrency_profile fields"
         )
     worker_count = data.get("worker_count", DEFAULT_WORKER_COUNT)
     if type(worker_count) is not int or not 1 <= worker_count <= MAX_MANIFEST_WORKER_COUNT:
         raise BatchRequestError("worker_count must be an integer between 1 and 5")
+    concurrency_profile = data.get("concurrency_profile", "serial")
+    if not isinstance(concurrency_profile, str) or concurrency_profile not in {"serial", "parallel-experiment"}:
+        raise BatchRequestError("concurrency_profile must be serial or parallel-experiment")
     if type(data["schema_version"]) is not int or data["schema_version"] != 1:
         raise BatchRequestError("unsupported batch schema_version")
     batch_id = data["batch_id"]
@@ -215,4 +219,5 @@ def parse_batch_body(
         manifest_digest=supplied_digest,
         subrequests=tuple(subrequests),
         worker_count=worker_count,
+        concurrency_profile=concurrency_profile,
     )

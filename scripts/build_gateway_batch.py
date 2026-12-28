@@ -21,6 +21,7 @@ def build_batch_issue(
     repositories: list[str],
     created_at: str | None = None,
     worker_count: int | None = None,
+    concurrency_profile: str | None = None,
 ) -> tuple[str, str]:
     if not isinstance(repositories, list) or not repositories or len(repositories) > 100:
         raise ValueError("repositories must contain between 1 and 100 entries")
@@ -49,6 +50,8 @@ def build_batch_issue(
     }
     if worker_count is not None:
         manifest["worker_count"] = worker_count
+    if concurrency_profile is not None:
+        manifest["concurrency_profile"] = concurrency_profile
     body = build_batch_body(manifest)
     batch = parse_batch_body(body)
     title = f"[Gateway Batch] {batch.batch_id} — {len(batch.subrequests)} read-only requests"
@@ -66,6 +69,11 @@ def main() -> int:
         choices=range(1, 6),
         help="Manifest-bound worker count (1–5); omitted manifests retain the four-worker default",
     )
+    parser.add_argument(
+        "--concurrency-profile",
+        choices=("serial", "parallel-experiment"),
+        help="Optional queue profile; parallel-experiment is for controlled read-only cohorts only",
+    )
     args = parser.parse_args()
     try:
         raw = strict_json_loads(Path(args.input).read_text(encoding="utf-8"))
@@ -74,7 +82,9 @@ def main() -> int:
     if not isinstance(raw, list):
         raise SystemExit("Input JSON must be an array of repository full names")
     try:
-        title, body = build_batch_issue(args.batch_id, raw, args.created_at, args.worker_count)
+        title, body = build_batch_issue(
+            args.batch_id, raw, args.created_at, args.worker_count, args.concurrency_profile
+        )
     except Exception as exc:
         raise SystemExit(f"Invalid Gateway Batch v1 input: {exc}") from None
     print(title)
