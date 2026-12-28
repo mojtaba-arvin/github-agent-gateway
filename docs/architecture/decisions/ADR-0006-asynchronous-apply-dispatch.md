@@ -50,6 +50,7 @@ A single queued or slow child therefore held the serialized queue scan, even whe
 - If GitHub rejects a dispatch, the dispatcher records the request ID and fails the dispatch job; the continuation still runs, and the durable lease/recovery process handles the unstarted request.
 - If a child workflow fails or expires, its own result and lease-recovery path remain authoritative. No request is marked successful merely because workflow dispatch returned HTTP success.
 - The owner/scheduled unadmitted-request recovery script is directly executable and bootstraps the repository root before importing Gateway modules. Its optional `continue-on-error` result is written to the workflow summary so a skipped recovery scan is visible while stale-run recovery and queue reconciliation continue.
+- The unadmitted-request scan uses a bounded 25-result search page and excludes Issues that already carry queue/preview/inbox/result lifecycle comments. The shared 1 MB queue API response guard is unchanged; the workflow summary records scanned count, matching total, page size, and whether the inventory was complete.
 
 ## Consequences
 

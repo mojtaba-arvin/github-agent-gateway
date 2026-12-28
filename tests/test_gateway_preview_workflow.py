@@ -78,6 +78,9 @@ class GatewayPreviewWorkflowTests(unittest.TestCase):
         self.assertIn("continue-on-error: true", recovery)
         self.assertIn("Record unadmitted recovery outcome", recovery)
         self.assertIn("steps.unadmitted.outcome", recovery)
+        self.assertIn("steps.unadmitted.outputs.inventory_complete", recovery)
+        self.assertIn("steps.unadmitted.outputs.search_total", recovery)
+        self.assertIn("steps.unadmitted.outputs.scanned", recovery)
         self.assertIn("continue-on-error preserved", recovery)
 
     def test_durable_queue_wakeup_dispatches_from_the_admission_runner(self):
