@@ -34,6 +34,7 @@ A v1 manifest contains:
 
 - `schema_version`, `batch_id`, creation timestamp, and canonical manifest digest;
 - an optional manifest-bound `worker_count` integer from 1 to 5; omitted values default to four, and five is reserved for explicit controlled experiments;
+- an optional manifest-bound `concurrency_profile` of `serial` (default) or `parallel-experiment`; the latter is restricted to controlled read-only cohorts and is covered by the canonical digest;
 - at most 100 subrequests;
 - for each subrequest: exact target repository, registered operation, validated parameters, and batch-scoped identity. V1 derives `request_id` as `<batch_id>-<ordinal>` and `idempotency_key` as `<batch_id>:<ordinal>`; admission performs one exact batch-ID duplicate lookup before leasing.
 
@@ -78,7 +79,15 @@ Validation rules:
 - Do not claim the design meets 100/minute until the exact batch flow is measured with no secondary-limit pressure, no runner saturation, no hidden backlog growth, and exact per-subrequest reconciliation.
 - Write-heavy operations remain on the existing single-request path until separately qualified. Do not claim 100 content-generating mutations/minute.
 
-### 7. Migration boundary
+### 7. Opt-in bounded parallel cohort profile
+
+- The default `serial` profile retains the original single-active-batch behavior.
+- The opt-in `parallel-experiment` profile may dispatch up to four batch Issues concurrently, with no more than twenty aggregate worker slots (each batch remains capped at five workers).
+- Parallel batches must have disjoint target-repository sets. Every dispatching/running batch reserves every target in its immutable manifest until terminal reconciliation; overlapping or mixed-profile work remains queued in FIFO order.
+- The queue-state writer remains single-writer. It may authorize multiple independent dispatches in one serialized pass, but an ambiguous dispatch, `manual_review` state, malformed marker, or failed exact read-back blocks further dispatch.
+- This profile is for bounded, read-only capacity experiments only. It does not change the production default, enable write-capable batches, or authorize 100 content-generating mutations/minute.
+
+### 8. Migration boundary
 
 - Keep `gateway-request:v1` behavior and existing single-request Issues unchanged.
 - Introduce `gateway-batch:v1` as a separate protocol and discovery label.
@@ -88,6 +97,7 @@ Validation rules:
 ## Consequences
 
 - One durable Issue and one workflow dispatch can represent many logical read-only operations, reducing content-generation overhead while preserving repository-local state.
+- The opt-in parallel experiment can overlap up to four disjoint batch Issues while preserving one queue-state writer, per-target reservations, and the five-worker per-batch ceiling; serial remains the default.
 - The batch Issue becomes a bounded parent receipt; subrequest identity and terminal outcomes remain individually observable inside the batch manifest/result record.
 - A single writer and per-target exclusion remain mandatory; the matrix parallelizes only independent targets.
 - The batch workflow, artifact schema, and recovery scanner are more complex. Partial completion and cancellation must be tested before any live capacity claim.
