@@ -30,6 +30,47 @@ from .task import TaskError
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 DIGEST_RE = re.compile(r"^[0-9a-f]{64}$")
 
+# These paths describe branch policy for humans and agents; they do not enforce
+# branch names. A customized destination copy must not invalidate an otherwise
+# byte-identical pinned validator, loader, and enforcement workflow/hook.
+INFORMATIONAL_BRANCH_POLICY_PATHS = frozenset({
+    "docs/branch-naming-policy.md",
+    ".agents/skills/branch-naming/SKILL.md",
+    "docs/governance/branch-naming.md",
+    "docs/governance/branch-naming-policy.md",
+    "docs/governance/branch-and-commit-policy.md",
+})
+
+
+def _install_informational_branch_policy_overlay(template_update_module: Any) -> bool:
+    """Ignore only informational docs when resolving the pinned default policy.
+
+    The full destination tree is still supplied to plan generation, so local
+    documentation is preserved. Existing destination attestations are validated
+    by the pinned Bootstrap source unchanged; executable validators, loaders,
+    enforcement workflows/hooks, and unknown policy markers remain fail-closed.
+    """
+    original = getattr(template_update_module, "load_destination_branch_policy", None)
+    if not callable(original) or getattr(original, "_gateway_informational_overlay", False):
+        return False
+
+    def load_destination_branch_policy(repository, entries, cache, *args, **kwargs):
+        if not isinstance(entries, dict):
+            return original(repository, entries, cache, *args, **kwargs)
+        if "branch-policy.json" in entries or ".github/branch-policy.json" in entries:
+            return original(repository, entries, cache, *args, **kwargs)
+        filtered_entries = {
+            path: value
+            for path, value in entries.items()
+            if path not in INFORMATIONAL_BRANCH_POLICY_PATHS
+        }
+        return original(repository, filtered_entries, cache, *args, **kwargs)
+
+    load_destination_branch_policy._gateway_informational_overlay = True
+    load_destination_branch_policy.__wrapped__ = original
+    template_update_module.load_destination_branch_policy = load_destination_branch_policy
+    return True
+
 
 def _reconcile_existing_pr_apply(
     repository: str,
@@ -603,6 +644,8 @@ def execute(
     sys.path.insert(0, str(adoption_scripts))
 
     try:
+        import template_update as bootstrap_template_update
+        _install_informational_branch_policy_overlay(bootstrap_template_update)
         from github_api_client import current_github_api_client
         from template_update_contract import apply_template_update, preview_template_update
     except Exception as exc:
