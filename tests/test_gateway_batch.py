@@ -39,11 +39,13 @@ def batch_body(subrequests, *, batch_id="gateway-batch-20261227-abcd1234", creat
     }
     if worker_count is not None:
         manifest["worker_count"] = worker_count
+    if concurrency_profile is not None:
+        manifest["concurrency_profile"] = concurrency_profile
     return build_batch_body(manifest)
 
 
 
-def raw_batch_body(subrequests, *, batch_id="gateway-batch-20261227-abcd1234", created_at="2026-12-27T06:00:00Z", worker_count=None):
+def raw_batch_body(subrequests, *, batch_id="gateway-batch-20261227-abcd1234", created_at="2026-12-27T06:00:00Z", worker_count=None, concurrency_profile=None):
     manifest = {
         "schema_version": 1,
         "batch_id": batch_id,
@@ -100,10 +102,10 @@ class GatewayBatchRequestTests(unittest.TestCase):
         parallel = batch_body(entries, worker_count=5, concurrency_profile="parallel-experiment")
         parsed = parse_batch_body(parallel)
         self.assertEqual(parsed.concurrency_profile, "parallel-experiment")
-        tampered = json.loads(parallel.split("\\n", 1)[1])
+        tampered = json.loads(parallel.split("\n", 1)[1])
         tampered["concurrency_profile"] = "serial"
         with self.assertRaisesRegex(BatchRequestError, "digest"):
-            parse_batch_body(BATCH_MARKER + "\\n" + json.dumps(tampered))
+            parse_batch_body(BATCH_MARKER + "\n" + json.dumps(tampered))
         _, built = build_batch_issue(
             "gateway-batch-20261227-abcd1234",
             ["mojtaba-arvin/repo-one"],
