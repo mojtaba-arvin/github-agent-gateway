@@ -2809,7 +2809,21 @@ def _create_evidence_release(client: GitHubClient, request: GatewayRequest, targ
     run = client.get(repo + f"/actions/runs/{run_id}")
     run_path = str(run.get("path") or "").split("@", 1)[0] if isinstance(run, dict) else ""
     expected_event = "workflow_run" if role == "claim" else "workflow_dispatch"
-    allowed_statuses = {"in_progress"} if role == "claim" else {"queued", "in_progress"}
+    run_status = run.get("status") if isinstance(run, dict) else None
+    run_conclusion = run.get("conclusion") if isinstance(run, dict) else None
+    status_is_valid = (
+        (role == "claim" and run_status == "in_progress" and run_conclusion is None)
+        or (
+            role in {"preflight", "measured"}
+            and run_status in {"queued", "in_progress"}
+            and run_conclusion is None
+        )
+        or (
+            role in {"preflight", "measured"}
+            and run_status == "completed"
+            and run_conclusion == "success"
+        )
+    )
     if (
         not isinstance(run, dict)
         or run.get("id") != run_id
@@ -2818,8 +2832,7 @@ def _create_evidence_release(client: GitHubClient, request: GatewayRequest, targ
         or run.get("event") != expected_event
         or run.get("head_branch") != default_branch
         or run.get("run_attempt") != attempt
-        or run.get("status") not in allowed_statuses
-        or run.get("conclusion") is not None
+        or not status_is_valid
     ):
         raise TaskError("exact target workflow run is not active with the requested path, event, branch, ID, and attempt")
     run_head_sha = run.get("head_sha")
