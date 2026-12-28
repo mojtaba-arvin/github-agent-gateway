@@ -30,7 +30,7 @@ def request(request_id: str, repository: str, *, operation: str = "rest.reposito
     }
 
 
-def batch_body(subrequests, *, batch_id="gateway-batch-20261227-abcd1234", created_at="2026-12-27T06:00:00Z", worker_count=None):
+def batch_body(subrequests, *, batch_id="gateway-batch-20261227-abcd1234", created_at="2026-12-27T06:00:00Z", worker_count=None, concurrency_profile=None):
     manifest = {
         "schema_version": 1,
         "batch_id": batch_id,
@@ -52,6 +52,8 @@ def raw_batch_body(subrequests, *, batch_id="gateway-batch-20261227-abcd1234", c
     }
     if worker_count is not None:
         manifest["worker_count"] = worker_count
+    if concurrency_profile is not None:
+        manifest["concurrency_profile"] = concurrency_profile
     manifest["manifest_digest"] = compute_batch_digest(manifest)
     return BATCH_MARKER + "\n" + json.dumps(manifest, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
@@ -91,6 +93,32 @@ class GatewayBatchRequestTests(unittest.TestCase):
             worker_count=5,
         )
         self.assertEqual(parse_batch_body(built_body).worker_count, 5)
+
+    def test_concurrency_profile_defaults_to_serial_and_is_digest_bound(self):
+        entries = [item(request("gateway-20261227-0001", "mojtaba-arvin/repo-one"), "idempotency-key-0001")]
+        self.assertEqual(parse_batch_body(batch_body(entries)).concurrency_profile, "serial")
+        parallel = batch_body(entries, worker_count=5, concurrency_profile="parallel-experiment")
+        parsed = parse_batch_body(parallel)
+        self.assertEqual(parsed.concurrency_profile, "parallel-experiment")
+        tampered = json.loads(parallel.split("\\n", 1)[1])
+        tampered["concurrency_profile"] = "serial"
+        with self.assertRaisesRegex(BatchRequestError, "digest"):
+            parse_batch_body(BATCH_MARKER + "\\n" + json.dumps(tampered))
+        _, built = build_batch_issue(
+            "gateway-batch-20261227-abcd1234",
+            ["mojtaba-arvin/repo-one"],
+            "2026-12-27T06:00:00Z",
+            worker_count=5,
+            concurrency_profile="parallel-experiment",
+        )
+        self.assertEqual(parse_batch_body(built).concurrency_profile, "parallel-experiment")
+
+    def test_concurrency_profile_rejects_unknown_and_non_string_values(self):
+        entries = [item(request("gateway-20261227-0001", "mojtaba-arvin/repo-one"), "idempotency-key-0001")]
+        for value in ("parallel", "production", "", True, 5):
+            with self.subTest(concurrency_profile=value):
+                with self.assertRaisesRegex(BatchRequestError, "concurrency_profile"):
+                    parse_batch_body(raw_batch_body(entries, concurrency_profile=value))
 
     def test_worker_count_rejects_boolean_and_out_of_bounds_values(self):
         entries = [item(request("gateway-20261227-0001", "mojtaba-arvin/repo-one"), "idempotency-key-0001")]
