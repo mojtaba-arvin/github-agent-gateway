@@ -255,6 +255,13 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
         self.assertIn("inputs.reconcile_nonce || 'scheduled'", workflow)
         self.assertIn("workflow_dispatch:", workflow)
 
+    def test_workflow_summary_distinguishes_reconciliation_failure_from_no_update(self):
+        workflow = (ROOT / ".github/workflows/bootstrap-release-compatibility.yml").read_text(encoding="utf-8")
+        self.assertIn("RECONCILE_OUTCOME: ${{ steps.reconcile.outcome }}", workflow)
+        self.assertIn('if [[ "$RECONCILE_OUTCOME" != "success" ]]', workflow)
+        self.assertIn("active pins were not changed", workflow)
+        self.assertIn("No newer verified Bootstrap stable release required a compatibility update.", workflow)
+
     def test_release_reconciliation_runs_on_a_fifteen_minute_schedule(self):
         workflow = (ROOT / ".github/workflows/bootstrap-release-compatibility.yml").read_text(encoding="utf-8")
         self.assertIn('cron: "*/15 * * * *"', workflow)
@@ -291,6 +298,27 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
             "version": "1.2.0",
             "error": "Migration base source digest mismatch",
         }])
+
+    def test_discover_records_unqualified_child_release_as_superseded_skip(self):
+        releases = [
+            {"tag_name": "v1.2.0", "draft": False, "prerelease": False, "published_at": "2026-12-27T00:00:00Z", "assets": [{"name": reconciler.DESCRIPTOR_NAME}]},
+            {"tag_name": "v1.2.1", "draft": False, "prerelease": False, "published_at": "2026-12-28T00:00:00Z", "assets": [{"name": reconciler.DESCRIPTOR_NAME}]},
+        ]
+
+        class FakeGitHub:
+            def pages(self, _path):
+                return releases
+
+        def verify(_gh, release):
+            if release["tag_name"] == "v1.2.0":
+                return None
+            return {"tag": "v1.2.1", "version": "1.2.1"}
+
+        with patch.object(reconciler, "verify_release", side_effect=verify):
+            discovered = reconciler.discover(FakeGitHub())
+
+        self.assertEqual(discovered[-1]["version"], "1.2.1")
+        self.assertIn("did not qualify", discovered[-1]["skipped_release_diagnostics"][0]["error"])
 
     def test_discover_fails_closed_when_newest_descriptor_release_is_invalid(self):
         releases = [
