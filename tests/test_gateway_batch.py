@@ -262,6 +262,21 @@ class GatewayBatchRequestTests(unittest.TestCase):
         self.assertIn("max-parallel: 5", workflow)
         self.assertIn("max_workers=admission.batch.worker_count", prepare)
 
+    def test_batch_admission_writer_lock_is_scoped_after_batch_body_filter(self):
+        root = Path(__file__).resolve().parents[1]
+        workflow = (root / ".github" / "workflows" / "gateway-inbox-batch-admission.yml").read_text(encoding="utf-8")
+        self.assertNotIn("\nconcurrency:\n", workflow)
+        self.assertIn(
+            "    if: >-\n"
+            "      github.event.issue.pull_request == null &&\n"
+            "      startsWith(github.event.issue.body, 'gateway-batch:v1')\n"
+            "    concurrency:\n"
+            "      group: gateway-inbox-state-reconciliation\n"
+            "      queue: max\n"
+            "      cancel-in-progress: false",
+            workflow,
+        )
+
     def test_schema_documents_the_same_read_only_bounds(self):
         schema_path = Path(__file__).resolve().parents[1] / "schemas" / "gateway-batch-v1.schema.json"
         schema = json.loads(schema_path.read_text(encoding="utf-8"))
