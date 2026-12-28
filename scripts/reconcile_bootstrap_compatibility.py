@@ -777,12 +777,25 @@ def classify_release_impact(baseline: dict[str, Any], target: dict[str, Any]) ->
     compatibility_contract_break = (
         removed_supported_combination or newly_unsupported_old_support or component_contracts_changed
     )
-    protocol_changed = manifest_schema_break or compatibility_contract_break or bool(schema_paths)
     protocol_migration_ids: set[str] = set()
+    schema_migration_paths = []
     for path in schema_paths:
         source_owner = source_owners.get(path)
         destination = source_owner[0] if source_owner else None
-        migration = new_managed.get(destination, {}).get("reconciliation") if destination else None
+        managed_record = new_managed.get(destination, {}) if destination else {}
+        # A newly introduced schema file is an additive consumer-file addition,
+        # not a migration of an existing schema, but only when the manifest binds
+        # the exact source path and archive digest.
+        if (
+            path not in old_files
+            and managed_record.get("owner") == "bootstrap-managed"
+            and managed_record.get("source_path") == path
+            and managed_record.get("sha256") == new_files.get(path)
+        ):
+            managed_destinations.add(destination)
+            continue
+        schema_migration_paths.append(path)
+        migration = managed_record.get("reconciliation")
         migration_id = migration.get("migration_id") if isinstance(migration, dict) else None
         if migration_id in {"gateway-capabilities-v1", "gateway-capabilities-v2"}:
             protocol_migration_ids.add(migration_id)
@@ -799,7 +812,7 @@ def classify_release_impact(baseline: dict[str, Any], target: dict[str, Any]) ->
                         (
                             "$defs", "managed_path", "properties", "reconciliation",
                             "properties", "migration_id", "enum",
-                        ): {"update-policy-v1", "template-update-three-way-v1"}
+                        ): {"update-policy-v1", "template-update-three-way-v1", "legacy-inspect-preserve-v1"}
                     },
                     allowed_property_additions={
                         ("properties", "update_policy"): {"$ref": "#/$defs/update_policy"},
@@ -848,6 +861,25 @@ def classify_release_impact(baseline: dict[str, Any], target: dict[str, Any]) ->
             migration_id for migration_id in migration_ids
             if migration_id in {"gateway-capabilities-v1", "gateway-capabilities-v2"}
         )
+        # The capability migration can already be registered in the current
+        # manifest even when its destination file did not change in this release.
+        # Count it only when the exact path-bound migration base is present and
+        # its archive digest matches the manifest declaration.
+        for destination, record in new_managed.items():
+            migration = record.get("reconciliation") if isinstance(record, dict) else None
+            if destination != ".github/agent-capabilities.md" or not isinstance(migration, dict):
+                continue
+            migration_id = migration.get("migration_id")
+            base_path = migration.get("base_source_path")
+            base_digest = migration.get("base_sha256")
+            if (
+                migration_id in {"gateway-capabilities-v1", "gateway-capabilities-v2"}
+                and isinstance(base_path, str)
+                and isinstance(base_digest, str)
+                and target.get("archive_file_hashes", {}).get(base_path) == base_digest
+            ):
+                protocol_migration_ids.add(migration_id)
+                migration_ids.add(migration_id)
         if not protocol_migration_ids:
             unsafe.append({"code": "COMPATIBILITY_CONTRACT_CHANGED_WITHOUT_REGISTERED_MIGRATION", "path": "component-compatibility.json"})
     if manifest_schema_break:
