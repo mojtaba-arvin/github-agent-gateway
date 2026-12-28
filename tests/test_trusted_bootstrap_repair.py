@@ -21,7 +21,7 @@ def payload(**overrides):
         "repository": "mojtaba-arvin/resilient-delivery", "default_branch": "main",
         "base_sha": BASE, "head_sha": HEAD, "profile": "compare-api-head-sha-v1",
         "actor": {"id": 6056661, "login": "mojtaba-arvin"},
-        "installation_id": 123456, "source_issue_number": 358,
+        "source_issue_number": 358,
         "changes": [{"path": RESILIENT_PATH, "expected_current_sha256": BEFORE, "proposed_sha256": AFTER}],
     }
     value.update(overrides)
@@ -111,7 +111,11 @@ class TrustedBootstrapRepairTests(unittest.TestCase):
         with self.assertRaisesRegex(TrustedBootstrapRepairError, "actor"):
             validate(request, authenticated_actor_id=7)
         with self.assertRaisesRegex(TrustedBootstrapRepairError, "installation"):
-            validate(request, authenticated_installation_id=7)
+            validate(request, authenticated_installation_id=0)
+        self.assertNotEqual(
+            validate(request),
+            validate(request, authenticated_installation_id=123457),
+        )
 
     def test_rejects_changed_repository_base_or_head(self):
         request = parse_trusted_bootstrap_repair(body(payload()))
