@@ -149,6 +149,115 @@ class BootstrapReleaseImpactTests(unittest.TestCase):
         with self.assertRaisesRegex(reconciler.ReconcileError, "archive_sha256 is malformed"):
             impact.rollout_baseline(fake)
 
+    def rollout_baseline_fixture(self):
+        return {
+            "version": "1.0.0",
+            "tag": "v1.0.0",
+            "release_commit": "a" * 40,
+            "functional_source_commit": "b" * 40,
+            "descriptor_sha256": "c" * 64,
+            "release_manifest_sha256": "d" * 64,
+            "archive_sha256": "e" * 64,
+        }
+
+    def test_classifier_uses_shared_verified_discovery_and_preserves_skipped_release_diagnostics(self):
+        baseline_pin = self.rollout_baseline_fixture()
+        skipped = [{
+            "tag": "v1.2.0",
+            "version": "1.2.0",
+            "error": "Migration base source digest mismatch",
+        }]
+        baseline = {**baseline_pin, "skipped_release_diagnostics": skipped}
+        target = {
+            "version": "1.2.1",
+            "tag": "v1.2.1",
+            "release_commit": "f" * 40,
+            "functional_source_commit": "1" * 40,
+            "descriptor_sha256": "2" * 64,
+            "release_manifest_sha256": "3" * 64,
+            "archive_sha256": "4" * 64,
+            "skipped_release_diagnostics": skipped,
+        }
+        fake = FakeStateGitHub(json.dumps({"schema_version": 1, "baseline_release": baseline_pin}))
+        classified = {
+            "classification": "CONSUMER_PROTOCOL_SCHEMA_MIGRATION",
+            "consumer_update_required": True,
+            "blocked": False,
+            "baseline": {"version": "1.0.0", "tag": "v1.0.0"},
+            "target": {"version": "1.2.1", "tag": "v1.2.1"},
+            "changed_archive_paths": [],
+            "managed_destination_paths": [],
+            "migration_ids": [],
+            "internal_changed_paths": [],
+            "diagnostics": [],
+        }
+        with (
+            mock.patch.object(impact, "discover", return_value=[baseline, target]) as discover,
+            mock.patch.object(impact, "classify_release_impact", return_value=classified),
+        ):
+            result = impact.classify_latest(fake)
+        discover.assert_called_once_with(fake)
+        self.assertEqual(result["target"]["version"], "1.2.1")
+        self.assertEqual(result["release_discovery_diagnostics"], skipped)
+        self.assertEqual(result["rollout_baseline_version"], "1.0.0")
+
+    def test_classifier_returns_no_newer_release_from_verified_discovery(self):
+        baseline_pin = self.rollout_baseline_fixture()
+        skipped = [{"tag": "v0.2.22", "version": "0.2.22", "error": "Gateway Child pin below minimum"}]
+        baseline = {**baseline_pin, "skipped_release_diagnostics": skipped}
+        fake = FakeStateGitHub(json.dumps({"schema_version": 1, "baseline_release": baseline_pin}))
+        with mock.patch.object(impact, "discover", return_value=[baseline]):
+            result = impact.classify_latest(fake)
+        self.assertEqual(result["classification"], "NO_NEWER_VERIFIED_RELEASE")
+        self.assertFalse(result["consumer_update_required"])
+        self.assertEqual(result["release_discovery_diagnostics"], skipped)
+
+    def test_classifier_fails_closed_when_shared_discovery_rejects_newest_release(self):
+        baseline_pin = self.rollout_baseline_fixture()
+        fake = FakeStateGitHub(json.dumps({"schema_version": 1, "baseline_release": baseline_pin}))
+        with mock.patch.object(
+            impact,
+            "discover",
+            side_effect=reconciler.ReconcileError(
+                "Newest published descriptor-bearing release v1.2.2 failed verification: archive digest mismatch"
+            ),
+        ):
+            with self.assertRaisesRegex(reconciler.ReconcileError, "v1.2.2"):
+                impact.classify_latest(fake)
+
+    def test_classifier_does_not_hide_transient_shared_discovery_errors(self):
+        baseline_pin = self.rollout_baseline_fixture()
+        fake = FakeStateGitHub(json.dumps({"schema_version": 1, "baseline_release": baseline_pin}))
+        with mock.patch.object(
+            impact,
+            "discover",
+            side_effect=urllib.error.URLError("temporary GitHub API failure"),
+        ):
+            with self.assertRaises(urllib.error.URLError):
+                impact.classify_latest(fake)
+
+    def test_classifier_rejects_rollout_baseline_provenance_mismatch_after_discovery(self):
+        baseline_pin = self.rollout_baseline_fixture()
+        mismatched = {**baseline_pin, "archive_sha256": "9" * 64}
+        fake = FakeStateGitHub(json.dumps({"schema_version": 1, "baseline_release": baseline_pin}))
+        with mock.patch.object(impact, "discover", return_value=[mismatched]):
+            with self.assertRaisesRegex(reconciler.ReconcileError, "provenance mismatch: archive_sha256"):
+                impact.classify_latest(fake)
+
+    def test_classifier_writes_skipped_release_diagnostics_to_workflow_summary(self):
+        diagnostics = [{
+            "tag": "v1.2.0",
+            "version": "1.2.0",
+            "error": "Migration base source digest mismatch",
+        }]
+        with tempfile.TemporaryDirectory() as directory:
+            summary = Path(directory) / "summary.md"
+            with mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(summary)}):
+                impact.write_release_discovery_summary({"release_discovery_diagnostics": diagnostics})
+            rendered = summary.read_text(encoding="utf-8")
+        self.assertIn("v1.2.0", rendered)
+        self.assertIn("Migration base source digest mismatch", rendered)
+
     def test_internal_only_changes_do_not_trigger_consumer_updates(self):
         baseline = release_fixture("1.0.0", files={"README.md": b"old"})
         target = release_fixture("1.0.3", files={"README.md": b"new"})
