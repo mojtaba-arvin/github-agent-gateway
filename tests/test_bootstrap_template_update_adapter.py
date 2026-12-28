@@ -15,7 +15,12 @@ from gateway.api_contract import (
     BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS,
     BOOTSTRAP_TEMPLATE_UPDATE_THREE_VALUE_SOURCE_COMMITS,
 )
-from gateway.bootstrap_template_update import execute, _call_with_template_update_source_compat, _reconcile_prewrite_apply_failure
+from gateway.bootstrap_template_update import (
+    execute,
+    _call_with_template_update_source_compat,
+    _install_informational_branch_policy_overlay,
+    _reconcile_prewrite_apply_failure,
+)
 from gateway.result_rendering import render_result_json, render_result_summary
 from gateway.task import TaskError
 
@@ -28,6 +33,90 @@ CHILD_TOKEN = "separate-read-only-child-token"
 
 
 class BootstrapTemplateUpdateAdapterTests(unittest.TestCase):
+    def test_informational_policy_documents_are_filtered_without_mutating_destination_entries(self):
+        module = types.ModuleType("template_update")
+        observed = {}
+
+        def loader(repository, entries, cache, *, source_entries=None):
+            observed["repository"] = repository
+            observed["entries"] = entries
+            observed["cache"] = cache
+            observed["source_entries"] = source_entries
+            return {"contract": "bootstrap-default"}
+
+        module.load_destination_branch_policy = loader
+        original_entries = {
+            "scripts/check_branch_name.py": {"sha256": "validator"},
+            "scripts/branch_name_policy.py": {"sha256": "loader"},
+            ".github/workflows/branch-name-enforcement.yml": {"sha256": "workflow"},
+            ".github/hooks/branch-name-enforcement.json": {"sha256": "hook"},
+            "docs/branch-naming-policy.md": {"sha256": "custom-doc"},
+            ".agents/skills/branch-naming/SKILL.md": {"sha256": "custom-skill"},
+        }
+        original_snapshot = dict(original_entries)
+        cache = {"scripts/check_branch_name.py": b"validator"}
+        source_entries = {"scripts/check_branch_name.py": {"sha256": "validator"}}
+
+        self.assertTrue(_install_informational_branch_policy_overlay(module))
+        result = module.load_destination_branch_policy(
+            REPOSITORY, original_entries, cache, source_entries=source_entries
+        )
+
+        self.assertEqual(result, {"contract": "bootstrap-default"})
+        self.assertEqual(observed["repository"], REPOSITORY)
+        self.assertEqual(
+            set(observed["entries"]),
+            {
+                "scripts/check_branch_name.py",
+                "scripts/branch_name_policy.py",
+                ".github/workflows/branch-name-enforcement.yml",
+                ".github/hooks/branch-name-enforcement.json",
+            },
+        )
+        self.assertEqual(original_entries, original_snapshot)
+        self.assertIs(observed["cache"], cache)
+        self.assertIs(observed["source_entries"], source_entries)
+
+    def test_existing_attestation_is_passed_through_unchanged(self):
+        module = types.ModuleType("template_update")
+        observed = {}
+
+        def loader(repository, entries, cache, *, source_entries=None):
+            observed["entries"] = entries
+            return {"contract": "destination-branch-attestation-v1"}
+
+        module.load_destination_branch_policy = loader
+        entries = {
+            ".github/branch-policy.json": {"sha256": "attestation"},
+            "docs/branch-naming-policy.md": {"sha256": "custom-doc"},
+        }
+        _install_informational_branch_policy_overlay(module)
+        result = module.load_destination_branch_policy(REPOSITORY, entries, {})
+
+        self.assertEqual(result, {"contract": "destination-branch-attestation-v1"})
+        self.assertIs(observed["entries"], entries)
+
+    def test_custom_enforcement_files_remain_visible_to_pinned_policy_loader(self):
+        module = types.ModuleType("template_update")
+        observed = {}
+
+        def loader(repository, entries, cache, *, source_entries=None):
+            observed["entries"] = entries
+            if entries.get(".github/workflows/branch-name-enforcement.yml", {}).get("sha256") != "pinned":
+                raise ValueError("DESTINATION_BRANCH_POLICY_UNSUPPORTED")
+            return {"contract": "bootstrap-default"}
+
+        module.load_destination_branch_policy = loader
+        entries = {
+            ".github/workflows/branch-name-enforcement.yml": {"sha256": "custom-enforcement"},
+            "docs/branch-naming-policy.md": {"sha256": "custom-doc"},
+        }
+        _install_informational_branch_policy_overlay(module)
+        with self.assertRaisesRegex(ValueError, "DESTINATION_BRANCH_POLICY_UNSUPPORTED"):
+            module.load_destination_branch_policy(REPOSITORY, entries, {})
+        self.assertIn(".github/workflows/branch-name-enforcement.yml", observed["entries"])
+        self.assertNotIn("docs/branch-naming-policy.md", observed["entries"])
+
     def test_three_value_contract_is_preserved_for_current_source_and_restored(self):
         adoption = types.ModuleType("adoption")
         source = {"repository": "mojtaba-arvin/github-agent-gateway"}
