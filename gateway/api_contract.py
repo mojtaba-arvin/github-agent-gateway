@@ -1440,8 +1440,12 @@ def parse_request(body: str) -> GatewayRequest:
         selected = [name for name in selectors if name in params]
         if selected and len(selected) != len(selectors):
             raise TaskError("authenticated source Issue, actor ID, and actor login input selectors must be supplied together")
+        if "installation_id_input" in params and len(selected) != len(selectors):
+            raise TaskError("installation_id_input requires authenticated source Issue and actor selectors")
         names = [params["request_id_input"]]
-        for selector in selected:
+        for selector in (*selectors, "installation_id_input"):
+            if selector not in params:
+                continue
             name = params[selector]
             if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{0,63}", name):
                 raise TaskError(f"invalid {selector}")
