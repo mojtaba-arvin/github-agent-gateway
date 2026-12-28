@@ -81,11 +81,14 @@ jobs:
         env:
           PR_URL: ${{ steps.reconcile.outputs.pull_request_url }}
           RECONCILE_NONCE: ${{ inputs.reconcile_nonce || 'scheduled' }}
+          RECONCILE_OUTCOME: ${{ steps.reconcile.outcome }}
         run: |
           {
             echo "## Bootstrap compatibility reconciliation"
             echo "Dispatch nonce: $RECONCILE_NONCE"
-            if [[ -n "$PR_URL" ]]; then
+            if [[ "$RECONCILE_OUTCOME" != "success" ]]; then
+              echo "Reconciliation did not complete successfully; active pins were not changed. See the reconciliation step diagnostics above."
+            elif [[ -n "$PR_URL" ]]; then
               echo "Generated or reused compatibility PR: $PR_URL"
               echo "Auto-merge is enabled and remains subject to the normal Gateway PR gate."
             else
