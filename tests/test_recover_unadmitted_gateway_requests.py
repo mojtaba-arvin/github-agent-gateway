@@ -119,7 +119,7 @@ class UnadmittedGatewayRequestRecoveryTests(unittest.TestCase):
             if path.endswith("/actions/workflows/gateway-inbox-preview.yml/runs?status=queued&per_page=25"):
                 return {"total_count": 0, "workflow_runs": []}, {}
             if path.endswith("/actions/workflows/gateway-inbox-preview.yml/runs?status=in_progress&per_page=25"):
-                return {"workflow_runs": []}, {}
+                return {"total_count": 0, "workflow_runs": []}, {}
             if path.endswith("/actions/workflows/gateway-inbox-preview.yml/dispatches"):
                 return None, {}
             if path.endswith("/issues/10/comments"):
@@ -162,9 +162,9 @@ class UnadmittedGatewayRequestRecoveryTests(unittest.TestCase):
                 number = int(path.rsplit("/", 1)[1])
                 return sources[number], {}
             if path.endswith("/actions/workflows/gateway-inbox-preview.yml/runs?status=queued&per_page=25"):
-                return {"workflow_runs": []}, {}
+                return {"total_count": 0, "workflow_runs": []}, {}
             if path.endswith("/actions/workflows/gateway-inbox-preview.yml/runs?status=in_progress&per_page=25"):
-                return {"workflow_runs": []}, {}
+                return {"total_count": 0, "workflow_runs": []}, {}
             if path.endswith("/actions/workflows/gateway-inbox-preview.yml/dispatches"):
                 return None, {}
             if path.endswith("/comments"):
@@ -193,9 +193,9 @@ class UnadmittedGatewayRequestRecoveryTests(unittest.TestCase):
             if path == "/repos/owner/gateway/issues/10":
                 return source, {}
             if path.endswith("/actions/workflows/gateway-inbox-preview.yml/runs?status=queued&per_page=25"):
-                return {"workflow_runs": []}, {}
+                return {"total_count": 0, "workflow_runs": []}, {}
             if path.endswith("/actions/workflows/gateway-inbox-preview.yml/runs?status=in_progress&per_page=25"):
-                return {"workflow_runs": []}, {}
+                return {"total_count": 0, "workflow_runs": []}, {}
             raise AssertionError(path)
 
         with patch.object(recovery.queue, "api", side_effect=fake_api), patch.object(
@@ -245,7 +245,7 @@ class UnadmittedGatewayRequestRecoveryTests(unittest.TestCase):
             if path == "/repos/owner/gateway/issues/10":
                 return source, {}
             if path.endswith("/actions/workflows/gateway-inbox-preview.yml/runs?status=queued&per_page=25"):
-                return {"workflow_runs": []}, {}
+                return {"total_count": 0, "workflow_runs": []}, {}
             if path.endswith("/actions/workflows/gateway-inbox-preview.yml/runs?status=in_progress&per_page=25"):
                 return {"total_count": 1, "workflow_runs": [{
                     "event": "workflow_dispatch", "status": "in_progress",
