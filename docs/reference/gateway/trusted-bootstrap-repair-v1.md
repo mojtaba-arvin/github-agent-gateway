@@ -5,7 +5,7 @@ The trusted-bootstrap-repair:v1 contract represents a narrowly scoped proposal f
 ## Security boundary
 
 - The validator in gateway/trusted_bootstrap_repair.py is independent of the target repository and accepts only a code-owned repair profile.
-- The request binds the target repository, default branch, exact base and PR head SHAs, authenticated actor, App installation, source Issue, current file digest, and proposed file digest.
+- The request binds the target repository, default branch, exact base and PR head SHAs, authenticated actor, source Issue, current file digest, and proposed file digest. The App installation ID is injected by Gateway from its authenticated target-installation context and is included in the canonical request digest; callers cannot choose it.
 - The only initial profile is compare-api-head-sha-v1, restricted to scripts/check_commit_identity.py in resilient-delivery.
 - Unknown fields, duplicate JSON keys, arbitrary paths, arbitrary commands, stale refs, actor or installation mismatches, and content digest mismatches fail closed.
 - The validator returns a canonical request digest. It does not execute proposed code or perform GitHub writes.
