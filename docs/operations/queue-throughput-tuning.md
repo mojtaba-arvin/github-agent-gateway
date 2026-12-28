@@ -157,11 +157,11 @@ The repair remains pending exact-head CI and a controlled read-only artifact rea
 
 The latest cohorts establish safe completion of 100 read-only logical requests per batch, not a sustained 100/minute service rate. Keep production admission disabled/fail-closed, retain four workers as the default and five as an explicit experiment, and do not infer write-heavy capacity from these metadata-read cohorts.
 
-### Runner-allocation reduction — PR #18845
+### Runner-allocation reduction — Issue #18845
 
 The four-batch cohort above used 20 matrix target jobs (five per batch). The exact job timeline shows runner wait dominating the 274-second wall-clock window: the first inspected run had a 30-second prepare wait, 22–85-second waits across five target jobs, and a 47-second finalizer wait. This is not a REST Core bottleneck.
 
-PR [#18845](https://github.com/mojtaba-arvin/github-agent-gateway/pull/18845) adds manifest-bound `target_concurrency`. `worker_count` now controls runner shard count; `target_concurrency` controls independent repository groups executed concurrently inside each shard. Each value is 1–5 and their product is capped at twenty per batch; the parallel-experiment queue also caps aggregate target slots at twenty. A four-batch 100-target cohort can use `worker_count=1,target_concurrency=5` per batch, reducing target runner jobs from twenty to four while preserving twenty concurrent target groups. Requests for the same repository remain sequential.
+Issue [#18845](https://github.com/mojtaba-arvin/github-agent-gateway/issues/18845) adds manifest-bound `target_concurrency`. `worker_count` now controls runner shard count; `target_concurrency` controls independent repository groups executed concurrently inside each shard. Each value is 1–5 and their product is capped at twenty per batch; the parallel-experiment queue also caps aggregate target slots at twenty. A four-batch 100-target cohort can use `worker_count=1,target_concurrency=5` per batch, reducing target runner jobs from twenty to four while preserving twenty concurrent target groups. Requests for the same repository remain sequential.
 
 The default remains four shards and `target_concurrency=1`. The new topology is experimental until the exact-head CI gate and a controlled four-batch live cohort verify per-target order, no lost/duplicated results, finalization artifact read-back, runner wait, backlog slope, and the 100/minute end-to-end threshold. No production admission setting changes are implied.
 
