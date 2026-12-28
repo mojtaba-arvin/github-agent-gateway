@@ -107,10 +107,10 @@ class GatewayBatchRequestTests(unittest.TestCase):
         parsed = parse_batch_body(configured)
         self.assertEqual(parsed.target_concurrency, 5)
         self.assertEqual(parsed.effective_target_slots, 1)
-        tampered = json.loads(configured.split("\\n", 1)[1])
+        tampered = json.loads(configured.split("\n", 1)[1])
         tampered["target_concurrency"] = 4
         with self.assertRaisesRegex(BatchRequestError, "digest"):
-            parse_batch_body(BATCH_MARKER + "\\n" + json.dumps(tampered))
+            parse_batch_body(BATCH_MARKER + "\n" + json.dumps(tampered))
         _, built = build_batch_issue(
             "gateway-batch-20261227-abcd1234",
             ["mojtaba-arvin/repo-one", "mojtaba-arvin/repo-two"],
