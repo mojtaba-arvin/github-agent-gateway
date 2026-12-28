@@ -1,0 +1,160 @@
+name: Gateway agent-native GHCR package bootstrap
+run-name: Gateway GHCR bootstrap / ${{ inputs.gateway_request_id }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      gateway_request_id:
+        description: Required correlation ID injected by Gateway
+        required: true
+        type: string
+      gateway_source_issue_number:
+        description: Gateway workflow.dispatch request issue number
+        required: true
+        type: string
+      gateway_requester_id:
+        description: Trusted owner actor ID injected by Gateway
+        required: true
+        type: string
+      gateway_requester_login:
+        description: Trusted owner login injected by Gateway
+        required: true
+        type: string
+      gateway_target_issue_number:
+        description: Fixed target issue in agent-native; must be 1192
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: gateway-agent-native-ghcr-bootstrap
+  cancel-in-progress: false
+
+jobs:
+  gateway-dispatch-auth:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Validate trusted Gateway dispatch and fixed target
+        shell: bash
+        env:
+          GATEWAY_ACTOR: ${{ github.actor }}
+          GATEWAY_ACTOR_ID: ${{ github.actor_id }}
+          GATEWAY_REQUEST_ID: ${{ inputs.gateway_request_id }}
+          GATEWAY_SOURCE_ISSUE_NUMBER: ${{ inputs.gateway_source_issue_number }}
+          GATEWAY_REQUESTER_ID: ${{ inputs.gateway_requester_id }}
+          GATEWAY_REQUESTER_LOGIN: ${{ inputs.gateway_requester_login }}
+          GATEWAY_TARGET_ISSUE_NUMBER: ${{ inputs.gateway_target_issue_number }}
+          DISPATCH_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          [[ "$GATEWAY_ACTOR" == "mojtaba-repository-automation[bot]" ]]
+          [[ "$GATEWAY_ACTOR_ID" == "365439602" ]]
+          [[ "$DISPATCH_REF" == "refs/heads/main" ]]
+          [[ "$GATEWAY_REQUEST_ID" =~ ^agent-native-ghcr-bootstrap-[A-Za-z0-9._-]{8,100}$ ]]
+          [[ "$GATEWAY_SOURCE_ISSUE_NUMBER" =~ ^[1-9][0-9]*$ ]]
+          [[ "$GATEWAY_REQUESTER_ID" == "6056661" ]]
+          [[ "$GATEWAY_REQUESTER_LOGIN" == "mojtaba-arvin" ]]
+          [[ "$GATEWAY_TARGET_ISSUE_NUMBER" == "1192" ]]
+
+  bootstrap-private-packages:
+    needs: [gateway-dispatch-auth]
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && needs.gateway-dispatch-auth.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: write
+    env:
+      GATEWAY_REQUEST_ID: ${{ inputs.gateway_request_id }}
+      GATEWAY_SOURCE_ISSUE_NUMBER: ${{ inputs.gateway_source_issue_number }}
+      GATEWAY_REQUESTER_ID: ${{ inputs.gateway_requester_id }}
+      GATEWAY_REQUESTER_LOGIN: ${{ inputs.gateway_requester_login }}
+      GATEWAY_TARGET_ISSUE_NUMBER: ${{ inputs.gateway_target_issue_number }}
+    steps:
+      - name: Mint fixed-repository Gateway App token with package write permission
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.GATEWAY_APP_ID }}
+          private-key: ${{ secrets.GATEWAY_APP_PRIVATE_KEY }}
+          owner: mojtaba-arvin
+          repositories: agent-native
+          permission-contents: read
+          permission-packages: write
+
+      - name: Authenticate to GHCR with the scoped installation token
+        env:
+          GHCR_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "mojtaba-repository-automation[bot]" --password-stdin
+
+      - name: Create and verify only the two fixed private package names
+        env:
+          GHCR_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          set -euo pipefail
+          context="$RUNNER_TEMP/agent-native-ghcr-bootstrap"
+          mkdir -p "$context"
+          printf 'non-sensitive private-package bootstrap for agent-native issue #1192\n' > "$context/marker.txt"
+          cat > "$context/Dockerfile" <<'EOF'
+          FROM scratch
+          LABEL org.opencontainers.image.source="https://github.com/mojtaba-arvin/agent-native"
+          LABEL org.opencontainers.image.description="Non-sensitive package bootstrap marker; contains no evaluator key or evidence"
+          COPY marker.txt /marker.txt
+          EOF
+          packages=(
+            "agent-native-m3-evaluator-hidden-preflight-v2"
+            "agent-native-m3-evaluator-evidence-hidden-preflight-v2"
+          )
+          mkdir -p "$RUNNER_TEMP/agent-native-ghcr-bootstrap-results"
+          printf '{"schema_version":1,"target_repository":"mojtaba-arvin/agent-native","target_issue_number":1192,"gateway_request_id":"%s","gateway_source_issue_number":%s,"packages":[' "$GATEWAY_REQUEST_ID" "$GATEWAY_SOURCE_ISSUE_NUMBER" > "$RUNNER_TEMP/agent-native-ghcr-bootstrap-results/summary.json"
+          separator=""
+          for package in "${packages[@]}"; do
+            tag="ghcr.io/mojtaba-arvin/$package:gateway-bootstrap-$GITHUB_RUN_ID"
+            docker build --tag "$tag" "$context"
+            docker push "$tag"
+            digest="$(docker image inspect "$tag" --format '{{index .RepoDigests 0}}')"
+            [[ "$digest" =~ ^ghcr\.io/mojtaba-arvin/${package}@sha256:[a-f0-9]{64}$ ]]
+            docker image rm "$tag" >/dev/null 2>&1 || true
+            docker logout ghcr.io >/dev/null 2>&1 || true
+            if docker pull "$tag" >"$RUNNER_TEMP/agent-native-ghcr-bootstrap-results/anonymous-pull.log" 2>&1; then
+              echo "Package unexpectedly allows anonymous pull: $package" >&2
+              exit 1
+            fi
+            if ! grep -Eqi 'unauthorized|denied|authentication required' "$RUNNER_TEMP/agent-native-ghcr-bootstrap-results/anonymous-pull.log"; then
+              echo "Could not prove package privacy for $package" >&2
+              cat "$RUNNER_TEMP/agent-native-ghcr-bootstrap-results/anonymous-pull.log" >&2
+              exit 1
+            fi
+            printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "mojtaba-repository-automation[bot]" --password-stdin
+            docker pull "$digest" >/dev/null
+            printf '%s{"name":"%s","digest":"%s","anonymous_pull_denied":true,"authenticated_pull_verified":true}' "$separator" "$package" "$digest" >> "$RUNNER_TEMP/agent-native-ghcr-bootstrap-results/summary.json"
+            separator=","
+            printf 'Verified private package %s at %s\n' "$package" "$digest"
+          done
+          printf ']}\n' >> "$RUNNER_TEMP/agent-native-ghcr-bootstrap-results/summary.json"
+          docker logout ghcr.io >/dev/null 2>&1 || true
+          {
+            echo "## Agent-native private GHCR package bootstrap"
+            echo "- Target: \`mojtaba-arvin/agent-native#1192\`"
+            echo "- Gateway request: \`$GATEWAY_REQUEST_ID\`"
+            echo "- Both fixed packages passed authenticated pull and anonymous-pull-denied checks."
+            echo "- No package visibility mutation or PAT was used."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload redacted package bootstrap summary
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: agent-native-ghcr-package-bootstrap-${{ github.run_id }}
+          path: ${{ runner.temp }}/agent-native-ghcr-bootstrap-results/summary.json
+          if-no-files-found: ignore
+          retention-days: 90
