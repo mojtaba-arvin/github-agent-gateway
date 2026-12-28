@@ -159,7 +159,7 @@ The latest cohorts establish safe completion of 100 read-only logical requests p
 
 ### Runner-allocation reduction — Issue #18845
 
-The four-batch cohort above used 20 matrix target jobs (five per batch). The exact job timeline shows runner wait dominating the 274-second wall-clock window: the first inspected run had a 30-second prepare wait, 22–85-second waits across five target jobs, and a 47-second finalizer wait. This is not a REST Core bottleneck.
+The 2026-12-28 four-batch cohort used 20 matrix target jobs (five per batch). The exact job timeline shows runner wait dominating the 274-second wall-clock window: the first inspected run had a 30-second prepare wait, 22–85-second waits across five target jobs, and a 47-second finalizer wait. This is not a REST Core bottleneck.
 
 Issue [#18845](https://github.com/mojtaba-arvin/github-agent-gateway/issues/18845) adds manifest-bound `target_concurrency`. `worker_count` now controls runner shard count; `target_concurrency` controls independent repository groups executed concurrently inside each shard. Each value is 1–5 and their product is capped at twenty per batch; the parallel-experiment queue also caps aggregate target slots at twenty. A four-batch 100-target cohort can use `worker_count=1,target_concurrency=5` per batch, reducing target runner jobs from twenty to four while preserving twenty concurrent target groups. Requests for the same repository remain sequential.
 
