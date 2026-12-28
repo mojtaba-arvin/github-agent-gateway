@@ -94,7 +94,13 @@
       "type": "integer",
       "minimum": 1,
       "maximum": 5,
-      "description": "Optional manifest-bound worker count for controlled read-only batch execution. Omitted values default to four; five is an explicit experiment-only ceiling."
+      "description": "Optional manifest-bound matrix shard count. Omitted values default to four; five is an explicit experiment-only ceiling."
+    },
+    "target_concurrency": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 5,
+      "description": "Optional manifest-bound maximum independent repository groups executed concurrently inside each shard. Omitted values default to one; worker_count multiplied by target_concurrency must not exceed twenty."
     },
     "concurrency_profile": {
       "type": "string",
