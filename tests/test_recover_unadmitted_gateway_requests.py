@@ -117,7 +117,7 @@ class UnadmittedGatewayRequestRecoveryTests(unittest.TestCase):
             if path == "/repos/owner/gateway/issues/10":
                 return source, {}
             if path.endswith("/actions/workflows/gateway-inbox-preview.yml/runs?status=queued&per_page=25"):
-                return {"workflow_runs": []}, {}
+                return {"total_count": 0, "workflow_runs": []}, {}
             if path.endswith("/actions/workflows/gateway-inbox-preview.yml/runs?status=in_progress&per_page=25"):
                 return {"workflow_runs": []}, {}
             if path.endswith("/actions/workflows/gateway-inbox-preview.yml/dispatches"):
@@ -205,7 +205,8 @@ class UnadmittedGatewayRequestRecoveryTests(unittest.TestCase):
 
         self.assertEqual(result["dispatched_issue_numbers"], [])
         self.assertEqual(result["skipped"]["comment_inventory_unavailable"], 1)
-        self.assertTrue(result["inventory_complete"])
+        self.assertFalse(result["comment_inventory_complete"])
+        self.assertFalse(result["inventory_complete"])
 
     def test_main_exports_bounded_inventory_metadata(self):
         result = {
@@ -214,6 +215,7 @@ class UnadmittedGatewayRequestRecoveryTests(unittest.TestCase):
             "search_total": 26,
             "search_page_size": 25,
             "search_has_next_page": True,
+            "comment_inventory_complete": False,
             "inventory_complete": False,
             "skipped": {},
         }
@@ -229,6 +231,7 @@ class UnadmittedGatewayRequestRecoveryTests(unittest.TestCase):
         self.assertIn("search_total=26", rendered)
         self.assertIn("search_page_size=25", rendered)
         self.assertIn("search_has_next_page=true", rendered)
+        self.assertIn("comment_inventory_complete=false", rendered)
         self.assertIn("inventory_complete=false", rendered)
 
     def test_active_preview_run_prevents_duplicate_dispatch(self):
@@ -244,7 +247,7 @@ class UnadmittedGatewayRequestRecoveryTests(unittest.TestCase):
             if path.endswith("/actions/workflows/gateway-inbox-preview.yml/runs?status=queued&per_page=25"):
                 return {"workflow_runs": []}, {}
             if path.endswith("/actions/workflows/gateway-inbox-preview.yml/runs?status=in_progress&per_page=25"):
-                return {"workflow_runs": [{
+                return {"total_count": 1, "workflow_runs": [{
                     "event": "workflow_dispatch", "status": "in_progress",
                     "name": "Gateway Issue Inbox preview / issue-10",
                 }]}, {}
