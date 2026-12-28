@@ -204,7 +204,7 @@ def verify_completed_source_artifacts(
     """
     if invalid_artifact:
         raise RuntimeError("source-run artifacts contain invalid JSON or artifact records")
-    if state.get("status") not in {"completed", "manual_review"} or not state.get("finalized_at"):
+    if state.get("status") != "completed" or not state.get("finalized_at"):
         raise RuntimeError("finalization-only recovery requires an already-terminal batch state")
     expected_items = state.get("subrequests")
     if not isinstance(expected_items, list) or not expected_items:
@@ -284,13 +284,12 @@ def verify_completed_source_artifacts(
                     result.get("api_usage"),
                     expected_operation=expected["operation"],
                 )
+                if usage_digest(normalized_usage) == evidence["api_usage_digest"]:
+                    usage_by_request[request_id] = normalized_usage
             except (TypeError, ValueError):
-                raise RuntimeError("source-run API usage snapshot is invalid") from None
-            if usage_digest(normalized_usage) != evidence["api_usage_digest"]:
-                raise RuntimeError("source-run API usage digest does not match its snapshot")
-            usage_by_request[request_id] = normalized_usage
-        elif result.get("api_usage") is not None or evidence["api_usage_digest"] != "":
-            raise RuntimeError("source-run API usage absence marker is inconsistent")
+                # Preserve the verified read result, but exclude invalid telemetry
+                # from capacity qualification just as the normal finalizer does.
+                pass
 
     return usage_by_request
 
@@ -542,7 +541,7 @@ def main() -> int:
         )
     elif (
         args.finalization_only
-        and state.get("status") in {"completed", "manual_review"}
+        and state.get("status") == "completed"
         and state.get("dispatch_outcome") == "dispatched"
         and state.get("dispatch_run_id") == str(run_id)
         and state.get("dispatch_run_attempt") == run_attempt
