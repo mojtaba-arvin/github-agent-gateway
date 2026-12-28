@@ -377,6 +377,31 @@ def main() -> int:
             raise SystemExit("Gateway batch target concurrency does not match the immutable manifest")
     state = latest_state(gateway_token, gateway_repository, args.issue_number, batch)
 
+    def execute_group(group):
+        output_path = (
+            Path(args.output_file)
+            if args.output_file
+            else Path(f"target-results-{group['target_index']}.json")
+        )
+        return execute_target_group(
+            batch=batch,
+            state=state,
+            target_token=target_token,
+            issue_number=args.issue_number,
+            actor_id=actor_id,
+            actor_login=actor_login,
+            run_id=run_id,
+            run_attempt=run_attempt,
+            group=group,
+            output_path=output_path,
+        )
+
+    summaries = execute_target_groups_concurrently(
+        groups,
+        max_workers=batch.target_concurrency,
+        execute_group=execute_group,
+    )
+
     print(json.dumps({
         "status": "TARGET_SHARD_COMPLETED",
         "batch_id": batch.batch_id,
