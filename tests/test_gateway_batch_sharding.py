@@ -90,6 +90,18 @@ class BatchWorkerShardingTests(unittest.TestCase):
         self.assertEqual(results, [item["repository"] for item in groups])
         self.assertEqual(maximum_active, 2)
 
+    def test_target_group_executor_rejects_duplicate_repository_groups(self):
+        groups = [group(1), group(2)]
+        groups[1]["repository"] = groups[0]["repository"]
+        groups[1]["owner"] = groups[0]["owner"]
+        groups[1]["repository_name"] = groups[0]["repository_name"]
+        with self.assertRaises(BatchShardingError):
+            execute_target_groups_concurrently(
+                groups,
+                max_workers=2,
+                execute_group=lambda target_group: target_group["repository"],
+            )
+
     def test_target_group_executor_rejects_concurrency_above_five(self):
         with self.assertRaisesRegex(BatchShardingError, "between 1 and 5"):
             execute_target_groups_concurrently(
