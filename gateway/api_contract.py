@@ -233,6 +233,11 @@ def workflow_dispatch_idempotency_key(request: dict[str, Any]) -> str:
         "workflow": workflow,
         "ref": ref,
         "inputs": inputs,
+        "request_id_input": params.get("request_id_input"),
+        "source_issue_number_input": params.get("source_issue_number_input"),
+        "actor_id_input": params.get("actor_id_input"),
+        "actor_login_input": params.get("actor_login_input"),
+        "installation_id_input": params.get("installation_id_input"),
     }
     canonical = json.dumps(
         semantic_request, sort_keys=True, separators=(",", ":"), ensure_ascii=False
@@ -320,7 +325,7 @@ OPERATIONS: dict[str, Operation] = {
     "bootstrap.self_adoption": Operation("GH-021", {"contents":"read"}, frozenset({"contract_version","operation","source_commit","candidate_commit"}), frozenset({"destination_base_sha","plan_digest","idempotency_key"})),
     "gateway.instance.qualify": Operation("GH-022", {"metadata":"read"}, frozenset({"instance_config","required_permissions"})),
     "rest.installation.repositories.list": Operation("GH-023", {"metadata":"read"}, frozenset({"owner_id","owner_login","observation_id"})),
-    "workflow.dispatch": Operation("GH-001", {"actions":"write","contents":"read"}, frozenset({"workflow","ref","inputs","request_id_input"}), frozenset({"source_issue_number_input","actor_id_input","actor_login_input","idempotency_key"})),
+    "workflow.dispatch": Operation("GH-001", {"actions":"write","contents":"read"}, frozenset({"workflow","ref","inputs","request_id_input"}), frozenset({"source_issue_number_input","actor_id_input","actor_login_input","installation_id_input","idempotency_key"})),
     "workflow.run.get": Operation("GH-002", {"actions":"read"}, frozenset({"run_id"})),
     "workflow.run.cancel": Operation("GH-002", {"actions":"write"}, frozenset({"run_id"}), high_risk=True),
     "workflow.run.delete_orphaned": Operation("GH-002", {"actions":"write","pull_requests":"read","contents":"read"}, frozenset({"run_id","expected_head_branch","expected_head_sha","source_pull_request_number"}), high_risk=True),
