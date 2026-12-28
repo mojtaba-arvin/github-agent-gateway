@@ -63,7 +63,7 @@ The telemetry allowlist excludes repository names, URLs, request/response bodies
 
 ## Batch worker concurrency
 
-The Batch Apply matrix retains **four workers by default**. The immutable `gateway-batch:v1` manifest accepts an optional `worker_count` field (integer 1–5); omission means four, and the field is covered by the canonical manifest digest. Five workers remain an explicit, bounded experiment only—not a production default or capacity claim. The workflow hard-caps matrix parallelism at five, while the prepare job creates only the exact manifest-requested number of shards. Keep same-target requests sequential inside one worker and each shard token scoped to its exact repository set. The first five-worker cohort #18272 completed all 100 read-only requests but failed the end-to-end capacity gate; a second post-PR-18298 cohort is required. Never infer capacity from the GitHub-hosted plan's theoretical maximum.
+The Batch Apply matrix retains **four runner shards by default**. The immutable `gateway-batch:v1` manifest accepts optional `worker_count` (matrix shard count, integer 1–5; default four) and `target_concurrency` (independent target groups executed concurrently inside each shard, integer 1–5; default one). Both fields are covered by the canonical manifest digest, and their product must not exceed twenty. Same-target requests remain sequential inside one target group; independent groups may run concurrently within a shard. Each shard token remains scoped to its exact repository set. The first five-worker cohort #18272 completed all 100 read-only requests but failed the end-to-end capacity gate; a second post-PR-18298 cohort is required. Never infer capacity from the GitHub-hosted plan's theoretical maximum.
 
 ## Provider content-generation boundary
 
@@ -156,6 +156,14 @@ Regression repair is tracked by [#18837](https://github.com/mojtaba-arvin/github
 The repair remains pending exact-head CI and a controlled read-only artifact read-back run. The retry delay is bounded; it is not counted as target API execution time.
 
 The latest cohorts establish safe completion of 100 read-only logical requests per batch, not a sustained 100/minute service rate. Keep production admission disabled/fail-closed, retain four workers as the default and five as an explicit experiment, and do not infer write-heavy capacity from these metadata-read cohorts.
+
+### Runner-allocation reduction — PR #18845
+
+The four-batch cohort above used 20 matrix target jobs (five per batch). The exact job timeline shows runner wait dominating the 274-second wall-clock window: the first inspected run had a 30-second prepare wait, 22–85-second waits across five target jobs, and a 47-second finalizer wait. This is not a REST Core bottleneck.
+
+PR [#18845](https://github.com/mojtaba-arvin/github-agent-gateway/pull/18845) adds manifest-bound `target_concurrency`. `worker_count` now controls runner shard count; `target_concurrency` controls independent repository groups executed concurrently inside each shard. Each value is 1–5 and their product is capped at twenty per batch; the parallel-experiment queue also caps aggregate target slots at twenty. A four-batch 100-target cohort can use `worker_count=1,target_concurrency=5` per batch, reducing target runner jobs from twenty to four while preserving twenty concurrent target groups. Requests for the same repository remain sequential.
+
+The default remains four shards and `target_concurrency=1`. The new topology is experimental until the exact-head CI gate and a controlled four-batch live cohort verify per-target order, no lost/duplicated results, finalization artifact read-back, runner wait, backlog slope, and the 100/minute end-to-end threshold. No production admission setting changes are implied.
 
 ### Four-batch parallel experiment — 2026-12-28
 
