@@ -196,7 +196,7 @@ class GatewayRequestContractTests(unittest.TestCase):
         )
         self.assertIn("0087d4d27000462a629447723c21c00166fb8b38", source_comment)
         self.assertIn("prior v1.0.15 release remains compatibility-only", source_comment)
-        self.assertIn("Gateway child v0.4.0 at e2735e19014b2be88633d346fc465056b153a3f2", source_comment)
+        self.assertIn("Gateway child v0.8.3 at e2735e19014b2be88633d346fc465056b153a3f2", source_comment)
         capability_catalog = json.loads((root / "docs/reference/gateway/github-app-capabilities.json").read_text(encoding="utf-8"))
         capability = next(item for item in capability_catalog["capabilities"] if item["id"] == "GH-021")
         implementation_notes = capability["implementation_notes"]
