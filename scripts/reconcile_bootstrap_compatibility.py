@@ -562,7 +562,7 @@ def _is_additive_optional_schema_extension(
 
     def compatible(old_value: Any, new_value: Any, path: tuple[str, ...] = ()) -> bool:
         replacement = allowed_schema_replacements.get(path)
-        if replacement is not None:
+        if replacement is not None and old_value != new_value:
             expected_old, expected_new = replacement
             return old_value == expected_old and new_value == expected_new
         if isinstance(old_value, dict) and isinstance(new_value, dict):
