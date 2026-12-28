@@ -115,6 +115,13 @@ The Batch Admission workflow receives repository-wide `issues: opened/reopened` 
 
 This change is forward-looking: workflow runs already queued under the previous workflow-level concurrency declaration are not rewritten or cancelled. The 100-target five-worker batch #18272 remains pending until its existing serialized admission event is processed.
 
+### Observed queue wait while the fix is pending
+
+- Queue-drain run #52227682486 was created at 04:55:39Z; its runner log began at 05:03:27Z, a 468-second runner wait, followed by about 15 seconds of execution. This is a completed queue-scan sample, not target-worker time.
+- Ordinary GH-005 request #18271 generated no-op Batch Admission run #52227963013 at 04:58:10Z because the old workflow-level lock was acquired before the job body-prefix filter.
+- The real 100-target five-worker Batch Admission run #52228030759 remains pending with no jobs. Its issue-open-to-admission delay is right-censored and must be reported separately from admission-to-terminal throughput.
+
+
 ## 2026-12-28 clean distinct-target batch and immediate-wake optimization
 
 Batch [#18229](https://github.com/mojtaba-arvin/github-agent-gateway/issues/18229) completed 100/100 read-only metadata requests with complete telemetry and verified finalization artifact #18002307071. Admission-to-terminal-readback was 130,259 ms, or **46.06 logical requests/minute**; capacity qualification remained false. The first worker started 66 seconds after admission; worker-start-to-readback was 64.260 seconds (about 93.37/minute). The earlier 100-distinct cohort's 910-second delay was primarily same-target overlap; this clean cohort had no active overlapping batch reservation.
