@@ -2354,7 +2354,7 @@
           "branch_enforcement": {
             "bootstrap_policy_source": {
               "repository": "mojtaba-arvin/github-repository-bootstrap",
-              "commit": "b1fe300e15876651e47d5302eb70f2abca2c988c",
+              "commit": "b00b2acac7c59a15b074aa71c5a049b4d317ac7b",
               "ruleset_name": "canonical-branch-naming",
               "pattern": "^(main|(feat|fix|test|docs|refactor|perf|ci|build|chore|audit|quality)/issue-[1-9][0-9]*(?:-recovery-[1-9][0-9]*)?)\\n?$"
             },
@@ -2391,7 +2391,7 @@
             "values": {
               "contract_version": 1,
               "operation": "preview",
-              "source_commit": "b1fe300e15876651e47d5302eb70f2abca2c988c"
+              "source_commit": "b00b2acac7c59a15b074aa71c5a049b4d317ac7b"
             },
             "constraints": {
               "candidate_commit": "distinct full lowercase SHA descended from source_commit and created after the immutable Release publication timestamp"
@@ -2413,7 +2413,7 @@
             "values": {
               "contract_version": 1,
               "operation": "apply",
-              "source_commit": "b1fe300e15876651e47d5302eb70f2abca2c988c"
+              "source_commit": "b00b2acac7c59a15b074aa71c5a049b4d317ac7b"
             },
             "constraints": {
               "destination_base_sha": "exact destination default-branch SHA returned by READY Preview; independently re-read before Apply",
@@ -2437,7 +2437,7 @@
             "values": {
               "contract_version": 1,
               "operation": "template_update_preview",
-              "source_commit": "b1fe300e15876651e47d5302eb70f2abca2c988c"
+              "source_commit": "b00b2acac7c59a15b074aa71c5a049b4d317ac7b"
             },
             "permissions": {
               "contents": "read"
@@ -2470,7 +2470,7 @@
             "values": {
               "contract_version": 1,
               "operation": "template_update_apply",
-              "source_commit": "b1fe300e15876651e47d5302eb70f2abca2c988c"
+              "source_commit": "b00b2acac7c59a15b074aa71c5a049b4d317ac7b"
             },
             "constraints": {
               "destination_base_sha": "exact 40-character SHA returned by READY Preview",
@@ -2502,6 +2502,7 @@
             "existing_pr_apply_behavior": "Update the exact existing PR branch in place using a non-force ref update. If the destination base is already an ancestor of the PR head, create a single-parent commit with the original PR head as its only parent. Use a two-parent commit only when active target rules permit it; fail Preview before writes when rebase-only/linear-history constraints make a two-parent update incompatible. Reconcile branch ref, PR, linked Issue, commit marker, parent list, destination base, and planned tree with bounded read-only retries; never replay Apply. Do not create a new Issue, branch, or PR."
           },
           "accepted_source_commits": [
+            "b00b2acac7c59a15b074aa71c5a049b4d317ac7b",
             "b1fe300e15876651e47d5302eb70f2abca2c988c",
             "b4832535dfa02725f0585025fc3cc428d3c0d104",
             "944e2a687ca46dd47eab3f801056e1f9c04024bc",
@@ -2562,11 +2563,11 @@
             "d353cfce18f9e16836dd86541a3119de4c73392a",
             "e6bae7a2be0bb20ce78536e1da6869564685a3db"
           ],
-          "release_version": "1.1.5",
-          "release_tag": "v1.1.5",
-          "release_commit": "b1fe300e15876651e47d5302eb70f2abca2c988c",
-          "functional_source_commit": "8d2d61883782b08f3e6011856df5f5b8c05d4405",
-          "descriptor_sha256": "54be12fd958da39943e5484cde0ae4fc14a0037bcc84aabbe278bd0a1fe7b5c2",
+          "release_version": "1.2.1",
+          "release_tag": "v1.2.1",
+          "release_commit": "b00b2acac7c59a15b074aa71c5a049b4d317ac7b",
+          "functional_source_commit": "e8b8ff7f4d19c1ea401363f61c4b3795cb24588b",
+          "descriptor_sha256": "1b4b2d800c6bacb867460bfc6b9157ce41fdfc4e83edb14325e7084f4c64d1be",
           "release_manifest_sha256": "d86934c943122fe3b97e11bb6e09114947e1ae8736216c38385731b3a2c25bad",
           "gateway_child": {
             "gateway_version": "0.4.0",
