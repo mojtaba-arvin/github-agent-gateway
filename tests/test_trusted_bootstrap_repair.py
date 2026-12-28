@@ -29,15 +29,15 @@ def payload(**overrides):
 
 
 def bootstrap_payload(**overrides):
-    return payload(
+    value = payload(
         request_id="bootstrap-self-test-20261228-01",
         repository="mojtaba-arvin/github-repository-bootstrap",
         profile="bootstrap-protected-self-test-v1",
         source_issue_number=1170,
         changes=[{"path": BOOTSTRAP_PATH, "expected_current_sha256": BEFORE, "proposed_sha256": AFTER}],
-        **overrides,
     )
-
+    value.update(overrides)
+    return value
 
 def body(value):
     return MARKER + "\n" + json.dumps(value)
