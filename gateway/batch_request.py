@@ -132,7 +132,7 @@ def parse_batch_body(
         or set(data) - BATCH_FIELDS
     ):
         raise BatchRequestError(
-            "batch must contain the required schema_version, batch_id, created_at, manifest_digest, and subrequests fields, with only the optional worker_count field"
+            "batch must contain the required schema_version, batch_id, created_at, manifest_digest, and subrequests fields, with only optional worker_count and concurrency_profile fields"
         )
     worker_count = data.get("worker_count", DEFAULT_WORKER_COUNT)
     if type(worker_count) is not int or not 1 <= worker_count <= MAX_MANIFEST_WORKER_COUNT:
