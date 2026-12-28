@@ -2304,7 +2304,7 @@
           "values": {
             "contract_version": 1,
             "operation": "preview",
-            "source_commit": "876d8c1164c120be2a3c0fba8c6c67045ab32bc2",
+            "source_commit": "b00b2acac7c59a15b074aa71c5a049b4d317ac7b",
             "profile": "standard-agent"
           },
           "permissions": {
@@ -2326,7 +2326,7 @@
           "values": {
             "contract_version": 1,
             "operation": "apply",
-            "source_commit": "876d8c1164c120be2a3c0fba8c6c67045ab32bc2",
+            "source_commit": "b00b2acac7c59a15b074aa71c5a049b4d317ac7b",
             "profile": "standard-agent"
           },
           "constraints": {
@@ -2343,6 +2343,7 @@
             "checks": "read"
           },
           "compatibility_source_commits": [
+            "876d8c1164c120be2a3c0fba8c6c67045ab32bc2",
             "052716a23467266e4e081dc3482a72f58100dde3",
             "ff348abf385b83321c51c683806499839613e701",
             "f15d9003f51495a3998a972b7306a77f71852492",
