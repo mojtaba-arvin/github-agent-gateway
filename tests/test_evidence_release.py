@@ -212,7 +212,7 @@ class EvidenceReleaseTests(unittest.TestCase):
         existing = {
             "id": 77, "html_url": "https://example.invalid/release",
             "tag_name": tag_name, "name": tag_name,
-            "body": body + "Asset: preflight.tar.gz\\nRead-back: verified\\n",
+            "body": body + "Asset: preflight.tar.gz\nRead-back: verified\n",
             "draft": False, "prerelease": False,
             "published_at": "2026-12-28T17:00:00Z",
             "assets": [{"name": "preflight.tar.gz"}],
