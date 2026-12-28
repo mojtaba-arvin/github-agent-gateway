@@ -133,7 +133,7 @@ class CanonicalContractTests(unittest.TestCase):
         self.assertIn("gateway_reconcile_issue_number:", recovery)
         self.assertIn('default: ""', recovery)
         self.assertIn("GATEWAY_RECONCILE_ISSUE_NUMBER: ${{ github.event_name == 'workflow_dispatch' && inputs.gateway_reconcile_issue_number || '' }}", recovery)
-        self.assertIn("GATEWAY_RECOVERY_REQUEST_ID: ${{ inputs.gateway_recovery_request_id }}", recovery)
+        self.assertIn("GATEWAY_RECOVERY_REQUEST_ID: ${{ github.event_name == 'workflow_dispatch' && inputs.gateway_recovery_request_id || '' }}", recovery)
         self.assertIn('if scan_mode=="targeted_reconcile":', processor)
         self.assertIn("targeted_reconciliation_issue(", processor)
         self.assertIn("GATEWAY_RECONCILE_ISSUE_NUMBER", processor)
