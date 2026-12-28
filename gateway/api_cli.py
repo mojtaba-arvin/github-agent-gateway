@@ -376,7 +376,7 @@ def run_execute(args: argparse.Namespace) -> int:
         raise TaskError("authenticated Gateway source Issue context is malformed") from exc
     target_app_id = None
     target_installation_id = None
-    if request.operation in {"gateway.instance.qualify", "bootstrap.adoption", "bootstrap.self_adoption", "rest.installation.repositories.list"}:
+    if request.operation in {"gateway.instance.qualify", "bootstrap.adoption", "bootstrap.self_adoption", "rest.installation.repositories.list", "workflow.dispatch"}:
         try:
             target_app_id = int(os.environ.get("GATEWAY_APP_ID", ""))
             target_installation_id = int(os.environ.get("GATEWAY_INSTALLATION_ID", ""))
