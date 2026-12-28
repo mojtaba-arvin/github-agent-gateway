@@ -2881,6 +2881,11 @@ def _create_evidence_release(client: GitHubClient, request: GatewayRequest, targ
     ]
     if len(existing) > 1:
         raise TaskError("multiple Releases already reference the evidence tag")
+    if role in {"preflight", "measured"} and run_status == "completed" and not existing:
+        raise TaskError(
+            "a completed image workflow may only reconcile an exact existing evidence Release; "
+            "new evidence Releases must be created while the run is active"
+        )
     if existing:
         release = existing[0]
         release_id = release.get("id")
