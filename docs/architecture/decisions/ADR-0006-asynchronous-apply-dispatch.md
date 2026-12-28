@@ -49,6 +49,7 @@ A single queued or slow child therefore held the serialized queue scan, even whe
 - If a child workflow is queued or slow, the queue parent still completes after dispatch acceptance and releases the serialized queue scan.
 - If GitHub rejects a dispatch, the dispatcher records the request ID and fails the dispatch job; the continuation still runs, and the durable lease/recovery process handles the unstarted request.
 - If a child workflow fails or expires, its own result and lease-recovery path remain authoritative. No request is marked successful merely because workflow dispatch returned HTTP success.
+- The owner/scheduled unadmitted-request recovery script is directly executable and bootstraps the repository root before importing Gateway modules. Its optional `continue-on-error` result is written to the workflow summary so a skipped recovery scan is visible while stale-run recovery and queue reconciliation continue.
 
 ## Consequences
 
@@ -63,3 +64,4 @@ A single queued or slow child therefore held the serialized queue scan, even whe
 - Unit tests cover exact dispatch-envelope preservation, invalid digest/SHA rejection, one child workflow dispatch per admitted request, and partial dispatch failure.
 - Workflow-contract tests assert that the queue uses asynchronous child dispatch, carries the admitted attempt and Gateway SHA, and dispatches the lifecycle observer from the continuation job.
 - Integration validation must confirm that a queued child Apply does not prevent the next queue scan from starting, while a second request for the same target remains unadmitted until the first lease is terminal or recovered.
+- Direct-execution regression tests run the unadmitted-request recovery script with `PYTHONPATH` unset and confirm that it reaches normal token/repository validation rather than failing to import the `scripts` package.
