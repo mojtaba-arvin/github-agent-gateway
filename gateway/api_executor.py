@@ -2746,7 +2746,7 @@ def _actions_policy_preserves_existing(current: dict[str, Any], desired_body: di
 
 
 def _create_evidence_release(client: GitHubClient, request: GatewayRequest, target_info: dict[str, Any]) -> dict[str, Any]:
-    """Publish a run-bound T02 evidence Release without product VERSION/CHANGELOG metadata."""
+    """Publish a T02 evidence Release bound to the exact workflow run and annotated tag."""
     p = request.params
     repo = _repo_path(request)
     role = p["role"]
