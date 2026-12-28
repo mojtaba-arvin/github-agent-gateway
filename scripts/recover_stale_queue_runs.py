@@ -375,6 +375,156 @@ def parse_exact_stale_run_ids(value: str) -> list[int]:
     return parsed
 
 
+def cancel_pending_noop_batch_admission(
+    token: str, owner: str, name: str, run: dict[str, Any], now: int
+) -> dict[str, Any]:
+    """Cancel only an exact pending no-op Batch Admission event for a Gateway Request Issue.
+
+    The request Issue remains durable and is processed by the normal Apply queue. This
+    helper never cancels a gateway-batch:v1 Issue and never deletes workflow-run records.
+    """
+    run_id = run.get("id")
+    display_title = run.get("display_title")
+    if (
+        type(run_id) is not int
+        or run_id <= 0
+        or run.get("status") != "pending"
+        or run.get("event") != "issues"
+        or run.get("name") != "Gateway Batch admission"
+        or run.get("path") != ".github/workflows/gateway-inbox-batch-admission.yml"
+        or run.get("head_branch") != "main"
+        or not isinstance(display_title, str)
+        or not display_title.startswith("[Gateway Request]")
+    ):
+        return {"run_id": run_id, "outcome": "not_exact_noop_batch_admission"}
+
+    created_at = run.get("created_at")
+    if not isinstance(created_at, str) or now - queue.epoch(created_at) < queue.STALE_QUEUED_RUN_AGE_SECONDS:
+        return {"run_id": run_id, "outcome": "recent_or_unknown_age"}
+
+    title_query = urllib.parse.quote_plus(
+        f'repo:{owner}/{name} is:issue in:title "{display_title}"'
+    )
+    issue_payload, _ = queue.api(token, "GET", f"/search/issues?q={title_query}&per_page=10")
+    items = issue_payload.get("items") if isinstance(issue_payload, dict) else None
+    if not isinstance(items, list):
+        raise ValueError("pending Batch Admission source Issue search is malformed")
+    exact_issues = [
+        item for item in items
+        if isinstance(item, dict) and item.get("title") == display_title
+    ]
+    if len(exact_issues) != 1:
+        return {"run_id": run_id, "outcome": "source_issue_unverified"}
+    source_issue = exact_issues[0]
+    body = source_issue.get("body")
+    if (
+        isinstance(source_issue.get("pull_request"), dict)
+        or not isinstance(body, str)
+        or not body.startswith("gateway-request:v1")
+    ):
+        return {
+            "run_id": run_id,
+            "outcome": "source_issue_not_gateway_request",
+            "source_issue_number": source_issue.get("number"),
+        }
+
+    cancel_query = urllib.parse.quote_plus(
+        f'repo:{owner}/{name} is:issue "workflow.run.cancel" "{run_id}"'
+    )
+    cancel_payload, _ = queue.api(token, "GET", f"/search/issues?q={cancel_query}&per_page=10")
+    cancel_items = cancel_payload.get("items") if isinstance(cancel_payload, dict) else None
+    if not isinstance(cancel_items, list):
+        raise ValueError("pending Batch Admission cancellation-request search is malformed")
+    prior_cancels = [
+        item for item in cancel_items
+        if isinstance(item, dict) and queue.is_gateway_request_issue(item)
+    ]
+    if len(prior_cancels) > 1 or any(item.get("state") != "closed" for item in prior_cancels):
+        return {
+            "run_id": run_id,
+            "outcome": "manual_review_required",
+            "source_issue_number": source_issue.get("number"),
+            "prior_cancel_request_numbers": [item.get("number") for item in prior_cancels],
+        }
+
+    identity = (
+        "workflow_id", "path", "event", "head_branch", "created_at",
+        "display_title", "head_sha", "name",
+    )
+
+    def read_zero_jobs() -> bool:
+        jobs_payload, _ = queue.api(
+            token, "GET", f"/repos/{owner}/{name}/actions/runs/{run_id}/jobs?per_page=100"
+        )
+        jobs = jobs_payload.get("jobs") if isinstance(jobs_payload, dict) else None
+        total = jobs_payload.get("total_count") if isinstance(jobs_payload, dict) else None
+        if not isinstance(jobs, list) or type(total) is not int or total != len(jobs):
+            raise ValueError("pending Batch Admission job inventory is incomplete")
+        return not jobs
+
+    def read_unchanged_pending() -> bool:
+        live, _ = queue.api(token, "GET", f"/repos/{owner}/{name}/actions/runs/{run_id}")
+        return (
+            live.get("status") == "pending"
+            and all(live.get(key) == run.get(key) for key in identity)
+            and now - queue.epoch(str(live.get("created_at") or "")) >= queue.STALE_QUEUED_RUN_AGE_SECONDS
+        )
+
+    if not read_zero_jobs():
+        return {"run_id": run_id, "outcome": "assigned_jobs"}
+    if not read_unchanged_pending():
+        return {"run_id": run_id, "outcome": "state_changed"}
+
+    force_cancel = False
+    try:
+        queue.api(token, "POST", f"/repos/{owner}/{name}/actions/runs/{run_id}/cancel")
+    except queue.QueueAPIError as exc:
+        if exc.status != 409:
+            raise
+        latest, _ = queue.api(token, "GET", f"/repos/{owner}/{name}/actions/runs/{run_id}")
+        if latest.get("status") == "completed":
+            return {"run_id": run_id, "outcome": "terminal_race"}
+        if latest.get("status") != "pending" or any(latest.get(key) != run.get(key) for key in identity):
+            return {"run_id": run_id, "outcome": "state_changed"}
+        if not read_zero_jobs():
+            return {"run_id": run_id, "outcome": "assigned_jobs"}
+        force_cancel = True
+
+    if force_cancel:
+        try:
+            queue.api(token, "POST", f"/repos/{owner}/{name}/actions/runs/{run_id}/force-cancel")
+        except queue.QueueAPIError as exc:
+            if exc.status != 409:
+                raise
+            latest, _ = queue.api(token, "GET", f"/repos/{owner}/{name}/actions/runs/{run_id}")
+            if latest.get("status") == "completed":
+                return {"run_id": run_id, "outcome": "terminal_race"}
+            if latest.get("status") != "pending" or any(latest.get(key) != run.get(key) for key in identity):
+                return {"run_id": run_id, "outcome": "state_changed"}
+            if not read_zero_jobs():
+                return {"run_id": run_id, "outcome": "assigned_jobs"}
+            return {
+                "run_id": run_id,
+                "outcome": "force_cancel_conflict_manual_review",
+                "source_issue_number": source_issue.get("number"),
+            }
+
+    for _ in range(8):
+        latest, _ = queue.api(token, "GET", f"/repos/{owner}/{name}/actions/runs/{run_id}")
+        if latest.get("status") == "completed":
+            return {
+                "run_id": run_id,
+                "outcome": "cancelled_verified" if latest.get("conclusion") == "cancelled" else "terminal_race",
+                "source_issue_number": source_issue.get("number"),
+                "source_issue_state": source_issue.get("state"),
+                "prior_cancel_request_numbers": [item.get("number") for item in prior_cancels],
+            }
+        if latest.get("status") != "pending" or any(latest.get(key) != run.get(key) for key in identity):
+            return {"run_id": run_id, "outcome": "state_changed"}
+        queue.time.sleep(1)
+    raise ValueError("pending no-op Batch Admission cancellation was not verified")
+
+
 def recover_exact_stale_run(
     token: str, owner: str, name: str, run_id: int, now: int
 ) -> dict[str, Any]:
@@ -390,6 +540,8 @@ def recover_exact_stale_run(
     run, _ = queue.api(token, "GET", base)
     if not isinstance(run, dict) or run.get("id") != run_id:
         return {"run_id": run_id, "outcome": "run_identity_mismatch"}
+    if run.get("status") == "pending" and run.get("event") == "issues":
+        return cancel_pending_noop_batch_admission(token, owner, name, run, now)
     if run.get("status") != "queued":
         return {"run_id": run_id, "outcome": "not_queued"}
     if run.get("event") != "pull_request":
