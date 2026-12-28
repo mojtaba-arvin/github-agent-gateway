@@ -597,12 +597,88 @@ def recover_exact_stale_run(
     }
 
 
+MAX_PENDING_NOOP_BATCH_ADMISSION_RECOVERIES = 5
+MAX_PENDING_NOOP_BATCH_ADMISSION_ATTEMPTS = 10
+
+
+def repository_pending_noop_batch_admission_inventory(
+    token: str, owner: str, name: str, now: int
+) -> dict[str, Any]:
+    """Cancel a bounded number of exact pending Batch Admission no-op events."""
+    try:
+        payload, headers = queue.api_with_workflow_job_token(
+            token,
+            "GET",
+            f"/repos/{owner}/{name}/actions/runs?status=pending&per_page=100",
+        )
+        runs = payload.get("workflow_runs") if isinstance(payload, dict) else None
+        total_count = payload.get("total_count") if isinstance(payload, dict) else None
+        if not isinstance(runs, list):
+            raise ValueError("pending workflow-run inventory is malformed")
+        sample_limited = (
+            (type(total_count) is int and total_count > len(runs))
+            or "rel=\"next\"" in str((headers or {}).get("Link", ""))
+        )
+        candidates = [
+            run for run in runs
+            if isinstance(run, dict)
+            and run.get("status") == "pending"
+            and run.get("event") == "issues"
+            and run.get("name") == "Gateway Batch admission"
+            and run.get("path") == ".github/workflows/gateway-inbox-batch-admission.yml"
+            and run.get("head_branch") == "main"
+            and isinstance(run.get("display_title"), str)
+            and run["display_title"].startswith("[Gateway Request]")
+            and isinstance(run.get("created_at"), str)
+            and now - queue.epoch(run["created_at"]) >= queue.STALE_QUEUED_RUN_AGE_SECONDS
+        ]
+        candidates.sort(key=lambda item: (item.get("created_at", ""), item.get("id", 0)))
+        outcomes = []
+        cancelled = []
+        for run in candidates[:MAX_PENDING_NOOP_BATCH_ADMISSION_ATTEMPTS]:
+            outcome = cancel_pending_noop_batch_admission(token, owner, name, run, now)
+            outcomes.append(outcome)
+            if outcome.get("outcome") == "cancelled_verified" and type(outcome.get("run_id")) is int:
+                cancelled.append(outcome["run_id"])
+            if len(cancelled) >= MAX_PENDING_NOOP_BATCH_ADMISSION_RECOVERIES:
+                break
+        return {
+            "available": True,
+            "pending_total_count": total_count if type(total_count) is int else None,
+            "candidate_count": len(candidates),
+            "attempted_count": len(outcomes),
+            "cancelled_run_ids": cancelled,
+            "outcomes": outcomes,
+            "sample_limited": sample_limited or len(candidates) > len(outcomes),
+        }
+    except queue.QueueAPIError as exc:
+        return {
+            "available": False,
+            "error_type": "QueueAPIError",
+            "http_status": exc.status,
+            "cancelled_run_ids": [],
+            "outcomes": [],
+            "sample_limited": True,
+        }
+    except (ValueError, TypeError, KeyError) as exc:
+        return {
+            "available": False,
+            "error_type": type(exc).__name__,
+            "cancelled_run_ids": [],
+            "outcomes": [],
+            "sample_limited": True,
+        }
+
+
 def reconcile_recovery(
     token: str, owner: str, name: str, now: int, exact_run_ids: list[int] | None = None
 ) -> dict[str, Any]:
-    """Reconcile broad stale inventory, exact run recoveries, and the durable queue worker."""
+    """Reconcile stale runs, pending no-op admissions, exact run recoveries, and the queue worker."""
     repository_inventory = queue.repository_queued_run_inventory(
         token, owner, name, now, cancel_stale=True
+    )
+    pending_noop_batch_admission = repository_pending_noop_batch_admission_inventory(
+        token, owner, name, now
     )
     exact_run_recovery = [
         recover_exact_stale_run(token, owner, name, run_id, now)
@@ -611,10 +687,15 @@ def reconcile_recovery(
     queue_worker = recover_queue_worker(token, owner, name, now)
     return {
         "repository_stale_inventory": repository_inventory,
+        "pending_noop_batch_admission_recovery": pending_noop_batch_admission,
         "exact_run_recovery": exact_run_recovery,
         "repository_inventory_deferred": (
             repository_inventory.get("available") is not True
             or repository_inventory.get("sample_limited") is True
+        ),
+        "pending_noop_batch_admission_deferred": (
+            pending_noop_batch_admission.get("available") is not True
+            or pending_noop_batch_admission.get("sample_limited") is True
         ),
         "queue_worker_recovery": queue_worker,
     }
@@ -641,6 +722,7 @@ def main() -> int:
         if usage_path:
             write_usage_artifact(usage, usage_path)
     repository_inventory = summary["repository_stale_inventory"]
+    pending_noop_batch_admission = summary.get("pending_noop_batch_admission_recovery", {})
     queue_worker = summary["queue_worker_recovery"]
     exact_run_recovery = summary.get("exact_run_recovery", [])
     output_path = os.environ.get("GITHUB_OUTPUT")
@@ -652,7 +734,14 @@ def main() -> int:
             output.write(f"repository_inventory_deferred={'true' if summary['repository_inventory_deferred'] else 'false'}\n")
             output.write("cancelled_run_ids=" + ",".join(
                 str(item) for item in repository_inventory.get("cancelled_run_ids", [])
+                + pending_noop_batch_admission.get("cancelled_run_ids", [])
                 + queue_worker["cancelled_run_ids"]
+            ) + "\n")
+            output.write("pending_noop_batch_admission_cancelled_ids=" + ",".join(
+                str(item) for item in pending_noop_batch_admission.get("cancelled_run_ids", [])
+            ) + "\n")
+            output.write("pending_noop_batch_admission_deferred=" + (
+                "true" if summary.get("pending_noop_batch_admission_deferred") else "false"
             ) + "\n")
             output.write("deleted_run_ids=" + ",".join(
                 str(item) for item in repository_inventory.get("deleted_run_ids", [])
@@ -681,6 +770,14 @@ def main() -> int:
             if repository_inventory.get("error_type"):
                 summary_file.write(f"- Repository-wide inventory error type: {repository_inventory['error_type']}\n")
             summary_file.write(f"- Repository-wide stale runs cancelled and verified: {len(repository_inventory.get('cancelled_run_ids', []))}\n")
+            pending_cancelled_count = len(pending_noop_batch_admission.get("cancelled_run_ids", []))
+            pending_recovery_deferred = summary.get("pending_noop_batch_admission_deferred")
+            summary_file.write(
+                f"- Pending no-op Batch Admission runs cancelled and verified: {pending_cancelled_count}\n"
+            )
+            summary_file.write(
+                f"- Pending no-op Batch Admission recovery deferred: {pending_recovery_deferred}\n"
+            )
             summary_file.write(f"- Durable queue runs cancelled and verified: {len(queue_worker['cancelled_run_ids'])}\n")
             summary_file.write(f"- Repository-wide orphaned runs deleted and verified: {len(repository_inventory.get('deleted_run_ids', []))}\n")
             summary_file.write(f"- Durable queue runs deleted and verified: {len(queue_worker.get('deleted_run_ids', []))}\n")
