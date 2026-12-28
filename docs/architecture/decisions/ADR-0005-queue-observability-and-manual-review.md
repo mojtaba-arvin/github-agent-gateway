@@ -177,3 +177,20 @@ the open Issue/title/body marker, and the bounded unique ID list. This trigger
 runs under the separate `gateway-stale-run-recovery` concurrency group; it
 does not depend on or acquire the blocked Apply queue group. Ordinary Issues
 and untrusted recovery requests are skipped.
+
+
+Generic pending queue-drain scans are also coalescible because each scan reads
+the durable queue at execution time and, when more work remains, dispatches
+its own continuation. The recovery inventory matches only
+`.github/workflows/gateway-inbox-queue.yml`, `workflow_dispatch`, branch
+`main`, and the exact run-name prefix
+`Gateway Issue Inbox Apply queue / queue-drain-`. It keeps the newest pending
+scan and considers only older duplicates at least 120 seconds old. Each
+candidate must have a complete zero-job inventory and an unchanged exact run
+identity immediately before normal cancellation; force-cancel is permitted
+only after a 409 and a second zero-job read-back. The inventory attempts at
+most twenty candidates and verifies at most ten cancellations per invocation.
+It never deletes run records. Targeted `queue-target-terminal-` runs,
+operation-specific recovery scans, Apply runs, and all other workflow names
+are excluded. The retained scan re-reads live queue state and continues the
+normal bounded dispatch chain if work remains.
