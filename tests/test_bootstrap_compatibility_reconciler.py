@@ -477,8 +477,8 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
         current_template_source = baseline_template["preview"]["values"]["source_commit"]
         current_self_source = baseline_capability["parameters"]["self_adoption"]["preview"]["values"]["source_commit"]
         self.assertEqual(baseline_template["gateway_child"], {
-            "gateway_version": "0.4.0",
-            "gateway_ref": "1adf15e1a814099b07c9430b4a83ce0162de8e26",
+            "gateway_version": "0.8.3",
+            "gateway_ref": "e2735e19014b2be88633d346fc465056b153a3f2",
         })
         baseline_template["release_version"] = "0.2.23"
         baseline_template["release_tag"] = "v0.2.23"
