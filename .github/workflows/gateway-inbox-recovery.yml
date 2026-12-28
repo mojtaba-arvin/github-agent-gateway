@@ -105,13 +105,14 @@ jobs:
           SEARCH_TOTAL: ${{ steps.unadmitted.outputs.search_total || '0' }}
           SEARCH_PAGE_SIZE: ${{ steps.unadmitted.outputs.search_page_size || '0' }}
           SEARCH_HAS_NEXT_PAGE: ${{ steps.unadmitted.outputs.search_has_next_page || 'false' }}
+          COMMENT_INVENTORY_COMPLETE: ${{ steps.unadmitted.outputs.comment_inventory_complete || 'false' }}
           INVENTORY_COMPLETE: ${{ steps.unadmitted.outputs.inventory_complete || 'false' }}
         run: |
           {
             echo "## Unadmitted Gateway request recovery"
             if [[ "$OUTCOME" == "success" ]]; then
               echo "Recovery scan completed; accepted Preview dispatches: $DISPATCH_COUNT."
-              echo "Scanned issues: $SCANNED; matching unadmitted requests: $SEARCH_TOTAL; bounded metadata page size: $SEARCH_PAGE_SIZE; more pages: $SEARCH_HAS_NEXT_PAGE; inventory complete: $INVENTORY_COMPLETE."
+              echo "Scanned issues: $SCANNED; matching unadmitted requests: $SEARCH_TOTAL; bounded metadata page size: $SEARCH_PAGE_SIZE; more pages: $SEARCH_HAS_NEXT_PAGE; comment inventory complete: $COMMENT_INVENTORY_COMPLETE; overall inventory complete: $INVENTORY_COMPLETE."
             else
               echo "Recovery scan failed (continue-on-error preserved); see step logs. Stale-run recovery and queue reconciliation continue."
             fi
