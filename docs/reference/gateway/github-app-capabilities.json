@@ -113,9 +113,9 @@
       ],
       "api_surface": "POST /repos/{owner}/{repo}/actions/workflows/{workflow_id}/dispatches",
       "required_behavior": "Dispatch only a named workflow at an explicit ref with schema-validated inputs; return a correlation record and verify the resulting run/ref.",
-      "safety_constraints": "No arbitrary workflow URL, no untrusted ref escalation, no implicit environment approval, and no claim that dispatch acceptance means success.",
-      "acceptance_criteria": "Dispatch an allowed workflow at a known SHA; reject unknown workflow/ref/input; correlate the exact run and terminal result.",
-      "implementation_notes": "Requires target workflow to expose gateway_request_id in run-name for exact run correlation.",
+      "safety_constraints": "No arbitrary workflow URL, no untrusted ref escalation, no implicit environment approval, no caller-supplied Gateway-reserved inputs, and no claim that dispatch acceptance means success. When requested, inject the exact target App installation ID from Gateway's authenticated installation context; never accept it from caller input.",
+      "acceptance_criteria": "Dispatch an allowed workflow at a known ref; reject unknown workflow/ref/input and selector collisions; inject and read back the exact target installation ID when selected; correlate the exact run and terminal result.",
+      "implementation_notes": "Requires target workflow to expose gateway_request_id in run-name for exact run correlation. Optional authenticated source Issue/actor selectors bind dispatch provenance. Optional installation_id_input receives the exact target_installation_id resolved by the protected Gateway App-token context; its name is included in idempotency identity.",
       "live_e2e_evidence": {
         "verified_operations": [
           "workflow.dispatch"
