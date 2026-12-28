@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import io
 import json
+import os
+import tempfile
 import re
 import sys
 import unittest
@@ -16,11 +18,24 @@ import reconcile_bootstrap_compatibility as reconciler
 
 
 class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
-    def test_generated_compatibility_pr_body_carries_exact_release_marker(self):
-        source = (ROOT / "scripts/reconcile_bootstrap_compatibility.py").read_text(encoding="utf-8")
-        self.assertIn("release_marker = (", source)
-        self.assertIn('f"{MARKER_PREFIX}tag={release[\'tag\']} "', source)
-        self.assertIn('"body": f"{release_marker}', source)
+    def test_generated_compatibility_pr_body_carries_exact_release_marker_and_skipped_release_diagnostics(self):
+        release = {
+            "tag": "v1.2.1",
+            "version": "1.2.1",
+            "release_commit": "a" * 40,
+            "functional_source_commit": "b" * 40,
+            "descriptor_sha256": "c" * 64,
+            "skipped_release_diagnostics": [{
+                "tag": "v1.2.0",
+                "version": "1.2.0",
+                "error": "Migration base source digest mismatch",
+            }],
+        }
+        body = reconciler.build_compatibility_pr_body(release, 17441)
+        self.assertIn(f"{reconciler.MARKER_PREFIX}tag=v1.2.1 sha={'a' * 40} descriptor={'c' * 64} -->", body)
+        self.assertIn("Closes #17441", body)
+        self.assertIn("Superseded invalid Bootstrap releases skipped", body)
+        self.assertIn("v1.2.0", body)
 
     def test_open_compatibility_pr_is_reused_only_for_exact_release_descriptor(self):
         release = {
@@ -245,6 +260,96 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
         self.assertIn('cron: "*/15 * * * *"', workflow)
         self.assertNotIn('23 */6 * * *', workflow)
         self.assertIn("workflow_dispatch:", workflow)
+
+    def test_discover_skips_invalid_superseded_release_and_reports_diagnostic(self):
+        releases = [
+            {"tag_name": "v1.2.0", "draft": False, "prerelease": False, "published_at": "2026-12-27T00:00:00Z", "assets": [{"name": reconciler.DESCRIPTOR_NAME}]},
+            {"tag_name": "v1.2.1", "draft": False, "prerelease": False, "published_at": "2026-12-28T00:00:00Z", "assets": [{"name": reconciler.DESCRIPTOR_NAME}]},
+        ]
+
+        class FakeGitHub:
+            def pages(self, _path):
+                return releases
+
+        def verify(_gh, release):
+            if release["tag_name"] == "v1.2.0":
+                raise reconciler.ReconcileError("Migration base source digest mismatch")
+            return {
+                "tag": "v1.2.1",
+                "version": "1.2.1",
+                "release_commit": "a" * 40,
+                "functional_source_commit": "b" * 40,
+                "descriptor_sha256": "c" * 64,
+            }
+
+        with patch.object(reconciler, "verify_release", side_effect=verify):
+            discovered = reconciler.discover(FakeGitHub())
+
+        self.assertEqual([item["version"] for item in discovered], ["1.2.1"])
+        self.assertEqual(discovered[-1]["skipped_release_diagnostics"], [{
+            "tag": "v1.2.0",
+            "version": "1.2.0",
+            "error": "Migration base source digest mismatch",
+        }])
+
+    def test_discover_fails_closed_when_newest_descriptor_release_is_invalid(self):
+        releases = [
+            {"tag_name": "v1.2.2", "draft": False, "prerelease": False, "published_at": "2026-12-29T00:00:00Z", "assets": [{"name": reconciler.DESCRIPTOR_NAME}]},
+            {"tag_name": "v1.2.1", "draft": False, "prerelease": False, "published_at": "2026-12-28T00:00:00Z", "assets": [{"name": reconciler.DESCRIPTOR_NAME}]},
+        ]
+
+        class FakeGitHub:
+            def pages(self, _path):
+                return releases
+
+        def verify(_gh, release):
+            if release["tag_name"] == "v1.2.2":
+                raise reconciler.ReconcileError("archive digest mismatch")
+            return {"tag": "v1.2.1", "version": "1.2.1"}
+
+        with patch.object(reconciler, "verify_release", side_effect=verify):
+            with self.assertRaisesRegex(reconciler.ReconcileError, "Newest published descriptor-bearing release v1.2.2"):
+                reconciler.discover(FakeGitHub())
+
+    def test_discover_fails_closed_for_unorderable_descriptor_release(self):
+        releases = [
+            {"tag_name": "v1.2.1", "draft": False, "prerelease": False, "published_at": "2026-12-28T00:00:00Z", "assets": [{"name": reconciler.DESCRIPTOR_NAME}]},
+            {"tag_name": "v1.2.x", "draft": False, "prerelease": False, "published_at": "2026-12-28T01:00:00Z", "assets": [{"name": reconciler.DESCRIPTOR_NAME}]},
+        ]
+
+        class FakeGitHub:
+            def pages(self, _path):
+                return releases
+
+        with patch.object(reconciler, "verify_release", return_value={"tag": "v1.2.1", "version": "1.2.1"}):
+            with self.assertRaisesRegex(reconciler.ReconcileError, "v1.2.x"):
+                reconciler.discover(FakeGitHub())
+
+    def test_discover_does_not_hide_transient_release_download_errors(self):
+        releases = [
+            {"tag_name": "v1.2.1", "draft": False, "prerelease": False, "published_at": "2026-12-28T00:00:00Z", "assets": [{"name": reconciler.DESCRIPTOR_NAME}]},
+        ]
+
+        class FakeGitHub:
+            def pages(self, _path):
+                return releases
+
+        with patch.object(reconciler, "verify_release", side_effect=urllib.error.URLError("temporary network failure")):
+            with self.assertRaises(urllib.error.URLError):
+                reconciler.discover(FakeGitHub())
+
+    def test_skipped_release_diagnostics_are_written_to_workflow_summary(self):
+        diagnostics = [{
+            "tag": "v1.2.0",
+            "version": "1.2.0",
+            "error": "Migration base source digest mismatch",
+        }]
+        with tempfile.TemporaryDirectory() as directory:
+            summary = Path(directory) / "summary.md"
+            with patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(summary)}):
+                reconciler.write_discovery_summary(diagnostics)
+            self.assertIn("v1.2.0", summary.read_text(encoding="utf-8"))
+            self.assertIn("Migration base source digest mismatch", summary.read_text(encoding="utf-8"))
 
     def test_semver_is_stable_and_numeric(self):
         self.assertEqual(reconciler.semver("0.2.20"), (0, 2, 20))
