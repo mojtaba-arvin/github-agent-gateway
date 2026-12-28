@@ -143,11 +143,25 @@ Both reports record complete per-subrequest telemetry and no secondary-rate-limi
 
 The 100-distinct cohort's first worker shard waited 23 seconds after the Apply workflow was created; its admission job waited 91 seconds for a hosted runner. In the repeated-target cohort, the batch was admitted at 06:49:53Z, the Apply run was created at 06:50:35Z, the first shard runner began at approximately 06:51:14Z, and terminal state was read back at 06:51:52.665Z. Runner scheduling and the multi-job workflow topology remain material parts of the end-to-end window.
 
-### Finalization runner-hop reduction
+### Finalization artifact read-back regression and repair
 
-Issue [#18629](https://github.com/mojtaba-arvin/github-agent-gateway/issues/18629) tracks moving finalization-artifact download and SHA-256 verification into the existing finalizer job, then waking the durable queue only after successful read-back. This removes one redundant runner allocation and setup without weakening artifact verification or changing worker defaults. The separate verification job remains in place until the change merges with passing CI.
+Issue [#18629](https://github.com/mojtaba-arvin/github-agent-gateway/issues/18629) and PR [#18630](https://github.com/mojtaba-arvin/github-agent-gateway/pull/18630) moved finalization-artifact verification into the existing finalizer job to avoid a second runner allocation. The 2026-12-28 four-batch experiment exposed a same-job artifact-visibility race:
+
+- Run [#52371334398](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/52371334398) uploaded artifact #18080614070, then the immediate same-job download returned `No artifacts found for ID`.
+- Run [#52371339853](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/52371339853) uploaded artifact #18081102965, then the immediate same-job download returned `Artifact not found for name`.
+- All five target shards in each run succeeded, and both durable batch markers were later read back as 25/25 succeeded, 0 failed, and 0 unresolved. The workflow nevertheless failed before the verified-completion queue wake.
+
+Regression repair is tracked by [#18837](https://github.com/mojtaba-arvin/github-agent-gateway/issues/18837). The finalizer now uses the upload action's exact `artifact-id` output, downloads the artifact ZIP through the fixed GitHub API endpoint with six bounded exponential-backoff attempts, and verifies the downloaded report against the exact report SHA before queue wake. A missing artifact, invalid archive, or digest mismatch remains fail-closed. This preserves the single-runner topology without treating an upload response as read-back evidence.
+
+The repair remains pending exact-head CI and a controlled read-only artifact read-back run. The retry delay is bounded; it is not counted as target API execution time.
 
 The latest cohorts establish safe completion of 100 read-only logical requests per batch, not a sustained 100/minute service rate. Keep production admission disabled/fail-closed, retain four workers as the default and five as an explicit experiment, and do not infer write-heavy capacity from these metadata-read cohorts.
+
+### Four-batch parallel experiment — 2026-12-28
+
+Four disjoint batch Issues (#18831–#18834) carried 25 read-only metadata requests each with five workers per batch. Their durable state markers record 100/100 subrequests succeeded, 0 failed, and 0 unresolved. The first admission was 19:42:16Z and the latest terminal state read-back was 19:46:50Z: 274 seconds for 100 logical reads, or approximately 21.9 logical requests/minute across the aggregate cohort.
+
+Two of the four Apply workflow runs succeeded end-to-end; the other two failed only at finalization-artifact read-back as described above. Therefore this is useful parallel-execution evidence, but not a fully qualified capacity sample and not a 100/minute pass. No production admission setting was changed.
 
 
 ## 2026-12-28 post-finalizer 100-distinct cohort
