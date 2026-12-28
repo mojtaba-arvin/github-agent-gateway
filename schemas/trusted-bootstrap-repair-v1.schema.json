@@ -12,7 +12,7 @@
     "default_branch": {"type": "string", "minLength": 1, "maxLength": 200, "pattern": "^[A-Za-z0-9._/-]+$"},
     "base_sha": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
     "head_sha": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
-    "profile": {"const": "compare-api-head-sha-v1"},
+    "profile": {"enum": ["compare-api-head-sha-v1", "bootstrap-protected-self-test-v1"]},
     "actor": {
       "type": "object", "additionalProperties": false, "required": ["id", "login"],
       "properties": {
@@ -28,11 +28,31 @@
         "type": "object", "additionalProperties": false,
         "required": ["path", "expected_current_sha256", "proposed_sha256"],
         "properties": {
-          "path": {"const": "scripts/check_commit_identity.py"},
+          "path": {"type": "string"},
           "expected_current_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
           "proposed_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
         }
       }
     }
-  }
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"profile": {"const": "compare-api-head-sha-v1"}}, "required": ["profile"]},
+      "then": {
+        "properties": {
+          "repository": {"const": "mojtaba-arvin/resilient-delivery"},
+          "changes": {"items": {"properties": {"path": {"const": "scripts/check_commit_identity.py"}}}}
+        }
+      }
+    },
+    {
+      "if": {"properties": {"profile": {"const": "bootstrap-protected-self-test-v1"}}, "required": ["profile"]},
+      "then": {
+        "properties": {
+          "repository": {"const": "mojtaba-arvin/github-repository-bootstrap"},
+          "changes": {"items": {"properties": {"path": {"const": "tests/fixtures/trusted-bootstrap-repair-test.txt"}}}}
+        }
+      }
+    }
+  ]
 }

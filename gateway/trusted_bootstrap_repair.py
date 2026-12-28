@@ -17,8 +17,15 @@ SHA40_RE = re.compile(r"^[0-9a-f]{40}$")
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$")
 REPOSITORY_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
-REPAIR_PROFILES: dict[str, frozenset[str]] = {
-    "compare-api-head-sha-v1": frozenset({"scripts/check_commit_identity.py"}),
+REPAIR_PROFILES: dict[str, tuple[str, frozenset[str]]] = {
+    "compare-api-head-sha-v1": (
+        "mojtaba-arvin/resilient-delivery",
+        frozenset({"scripts/check_commit_identity.py"}),
+    ),
+    "bootstrap-protected-self-test-v1": (
+        "mojtaba-arvin/github-repository-bootstrap",
+        frozenset({"tests/fixtures/trusted-bootstrap-repair-test.txt"}),
+    ),
 }
 
 class TrustedBootstrapRepairError(ValueError):
@@ -92,6 +99,9 @@ def parse_trusted_bootstrap_repair(body: str) -> TrustedBootstrapRepair:
         raise TrustedBootstrapRepairError("head_sha must be a distinct full lowercase commit SHA")
     if not isinstance(profile, str) or profile not in REPAIR_PROFILES:
         raise TrustedBootstrapRepairError("unsupported repair profile")
+    expected_repository, allowed_paths = REPAIR_PROFILES[profile]
+    if repository != expected_repository:
+        raise TrustedBootstrapRepairError("repository is not authorized for this repair profile")
     actor = _exact_keys(root["actor"], {"id", "login"}, "actor")
     actor_id = _positive_int(actor["id"], "actor.id")
     actor_login = actor["login"]
@@ -100,9 +110,8 @@ def parse_trusted_bootstrap_repair(body: str) -> TrustedBootstrapRepair:
     installation_id = _positive_int(root["installation_id"], "installation_id")
     source_issue_number = _positive_int(root["source_issue_number"], "source_issue_number")
     raw_changes = root["changes"]
-    if not isinstance(raw_changes, list) or not 1 <= len(raw_changes) <= MAX_CHANGES:
-        raise TrustedBootstrapRepairError("changes must be a non-empty bounded array")
-    allowed_paths = REPAIR_PROFILES[profile]
+    if not isinstance(raw_changes, list) or len(raw_changes) != len(allowed_paths):
+        raise TrustedBootstrapRepairError("changes must contain the complete exact repair profile path set")
     changes, seen = [], set()
     for raw in raw_changes:
         item = _exact_keys(raw, {"path", "expected_current_sha256", "proposed_sha256"}, "change")
