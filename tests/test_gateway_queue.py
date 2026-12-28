@@ -3201,7 +3201,6 @@ class QueueAPIGraphQLTransportTests(unittest.TestCase):
         self.assertEqual(captured["method"], "POST")
         self.assertTrue(captured["url"].endswith("/graphql"))
         self.assertEqual(captured["data"], json.dumps(payload, separators=(",", ":")).encode())
-        self.assertNotIn(b": ", captured["data"])
         self.assertEqual(json.loads(captured["data"])["variables"]["first"], 25)
 
     def test_queue_api_retains_one_megabyte_response_guard(self):
