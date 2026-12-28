@@ -1007,3 +1007,31 @@ class PendingNoopBatchAdmissionRecoveryTests(unittest.TestCase):
 
         self.assertEqual(result["outcome"], "cancelled_verified")
         handler.assert_called_once_with("token", "owner", "repo", self.run, self.now)
+
+    def test_force_cancel_conflict_requires_manual_review_without_delete(self):
+        calls = []
+        live_run = dict(self.run)
+
+        def fake_api(token, method, path, payload=None):
+            calls.append((method, path))
+            if method == "GET" and path.startswith("/search/issues?q="):
+                if "workflow.run.cancel" in path:
+                    return {"items": []}, {}
+                return {"items": [self.issue]}, {}
+            if method == "GET" and path.endswith("/actions/runs/9002/jobs?per_page=100"):
+                return {"total_count": 0, "jobs": []}, {}
+            if method == "GET" and path.endswith("/actions/runs/9002"):
+                return dict(live_run), {}
+            if method == "POST" and path.endswith("/actions/runs/9002/cancel"):
+                raise queue.QueueAPIError(409, {}, "cancel conflict")
+            if method == "POST" and path.endswith("/actions/runs/9002/force-cancel"):
+                raise queue.QueueAPIError(409, {}, "force-cancel conflict")
+            raise AssertionError(f"Unexpected GitHub API call: {method} {path}")
+
+        with patch.object(queue, "api", side_effect=fake_api):
+            result = cancel_pending_noop_batch_admission(
+                "token", "owner", "repo", self.run, self.now
+            )
+
+        self.assertEqual(result["outcome"], "force_cancel_conflict_manual_review")
+        self.assertFalse(any(method == "DELETE" for method, _ in calls))
