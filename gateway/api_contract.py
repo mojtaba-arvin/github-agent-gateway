@@ -15,8 +15,9 @@ from .task import REQUEST_ID_RE, SHA_RE, TaskError, strict_json_loads
 
 MARKER = "gateway-request:v1"
 BOOTSTRAP_SOURCE_REPOSITORY = "mojtaba-arvin/github-repository-bootstrap"
-# GH-021 initial adoption stays on v1.0.13; existing-adopter Template Update uses v1.0.15.
-BOOTSTRAP_SOURCE_COMMIT = "876d8c1164c120be2a3c0fba8c6c67045ab32bc2"
+# GH-021 initial adoption uses immutable Bootstrap v1.2.1; older sources remain Apply-only.
+BOOTSTRAP_SOURCE_COMMIT = "b00b2acac7c59a15b074aa71c5a049b4d317ac7b"
+BOOTSTRAP_INITIAL_ADOPTION_PREVIOUS_V1_0_13_SOURCE_COMMIT = "876d8c1164c120be2a3c0fba8c6c67045ab32bc2"
 # Previous immutable Bootstrap v1.0.12 release; Apply-only for already-bound plans.
 BOOTSTRAP_INITIAL_ADOPTION_PREVIOUS_V1_0_12_SOURCE_COMMIT = "052716a23467266e4e081dc3482a72f58100dde3"
 # Previous immutable Bootstrap v0.2.18 release; Apply-only for already-bound plans.
@@ -31,6 +32,7 @@ BOOTSTRAP_THIRD_RELEASE_SOURCE_COMMIT = "9c9ee1d4e5d7c2e9502c37b5c2a2d93808f3cc4
 BOOTSTRAP_LEGACY_SOURCE_COMMIT = "5a970416f0ad503f5f91aca231ab87ec5e30e6cb"
 BOOTSTRAP_INITIAL_ADOPTION_APPLY_SOURCE_COMMITS = frozenset({
     BOOTSTRAP_SOURCE_COMMIT,
+    BOOTSTRAP_INITIAL_ADOPTION_PREVIOUS_V1_0_13_SOURCE_COMMIT,
     BOOTSTRAP_INITIAL_ADOPTION_PREVIOUS_V1_0_12_SOURCE_COMMIT,
     "ff348abf385b83321c51c683806499839613e701",  # Previous Bootstrap v1.0.8; Apply-only for already-bound plans.
     BOOTSTRAP_INITIAL_ADOPTION_PREVIOUS_SOURCE_COMMIT,
@@ -1204,7 +1206,7 @@ def parse_request(body: str) -> GatewayRequest:
             source_commit = params.get("source_commit")
             if mode == "preview":
                 if source_commit != BOOTSTRAP_SOURCE_COMMIT:
-                    raise TaskError("new initial-adoption Preview must use the immutable Bootstrap v1.0.12 release commit")
+                    raise TaskError("new initial-adoption Preview must use the immutable Bootstrap v1.2.1 release commit")
             elif source_commit not in BOOTSTRAP_INITIAL_ADOPTION_APPLY_SOURCE_COMMITS:
                 raise TaskError("initial-adoption Apply source must be the current release or an exact prior release retained for an already-bound plan")
             if mode == "preview":
