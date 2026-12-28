@@ -119,8 +119,9 @@ jobs:
     timeout-minutes: 20
     strategy:
       fail-fast: false
-      # Keep the measured four-worker ceiling; sharding reduces job count, not safety.
-      max-parallel: 4
+      # Five is the hard experimental ceiling; each manifest defaults to four.
+      # The digest-bound worker_count determines the actual matrix size.
+      max-parallel: 5
       matrix:
         include: ${{ fromJSON(needs.prepare.outputs.matrix) }}
     permissions:

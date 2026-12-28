@@ -171,9 +171,11 @@ def main() -> int:
     ]
     if not target_groups:
         raise SystemExit("Gateway batch has no pending target groups")
-    # Four shards are the first measured-safe profile. Every shard token is
-    # restricted to its own repositories; each target group remains indivisible.
-    shards = build_worker_shards(target_groups, max_workers=4)
+    # The worker count is part of the immutable batch manifest digest. Existing
+    # manifests default to four; five is an explicit, bounded experiment only.
+    # Every shard token remains restricted to its own repositories, and target
+    # groups remain indivisible and sequential within each worker.
+    shards = build_worker_shards(target_groups, max_workers=admission.batch.worker_count)
     output = os.environ.get("GITHUB_OUTPUT")
     if not output:
         raise SystemExit("GITHUB_OUTPUT is unavailable")
@@ -189,6 +191,7 @@ def main() -> int:
         "run_attempt": run_attempt,
         "target_count": len(target_groups),
         "shard_count": len(shards),
+        "worker_count": admission.batch.worker_count,
         "subrequest_count": sum(len(group["request_ids"]) for group in target_groups),
     }, sort_keys=True))
     return 0

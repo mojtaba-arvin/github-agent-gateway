@@ -1,6 +1,6 @@
 # ADR-0010: Durable batch envelopes for high-throughput read-only operations
 
-- Status: Proposed
+- Status: Accepted for read-only batch v1; 100/minute capacity acceptance pending
 - Date: 2026-12-27
 - Owners: Gateway maintainers
 - Tracking: [#17702](https://github.com/mojtaba-arvin/github-agent-gateway/issues/17702), [#13643](https://github.com/mojtaba-arvin/github-agent-gateway/issues/13643), [#9898](https://github.com/mojtaba-arvin/github-agent-gateway/issues/9898)
@@ -14,9 +14,9 @@ GitHub's published [secondary rate limits](https://docs.github.com/en/rest/using
 
 The current App installation has observed primary Core and GraphQL budgets of 12,300/hour, but those primary budgets do not override the secondary content-generation limit. A different durable envelope is required if the 100/minute target is to mean logical read-only subrequests rather than 100 separate GitHub Issues or 100 content-generating target mutations.
 
-This ADR is a proposal only. It does not change the existing Issue Inbox protocol or authorize production concurrency changes.
+The read-only batch v1 protocol and recovery path are implemented and used for controlled cohorts. Acceptance of this architecture does not qualify the 100/minute throughput target or authorize changes to production concurrency defaults.
 
-## Decision proposed
+## Decision
 
 ### 1. Keep the Gateway repository as the durable control plane
 
@@ -26,13 +26,14 @@ This ADR is a proposal only. It does not change the existing Issue Inbox protoco
 - The Issue label is only a discovery index. The manifest digest and marker identity remain authoritative.
 - The batch receipt follows ADR-0009: the Gateway Issue is finalized when the exact batch workflow dispatch is confirmed. Child execution outcomes are recorded separately and do not reopen the Gateway receipt.
 
-The proposed transport discriminator is the exact body prefix `gateway-batch:v1` and the reserved machine title prefix `[Gateway Batch]`. Before implementation, the issue-title policy, label policy, validator, tests, and workflows must be updated together. Do not emit this prefix or label before that policy PR is merged.
+The transport discriminator is the exact body prefix `gateway-batch:v1` and the reserved machine title prefix `[Gateway Batch]`; the issue-title policy, label policy, validator, tests, and workflows are implemented together.
 
 ### 2. Bound and validate the immutable manifest
 
 A v1 manifest contains:
 
 - `schema_version`, `batch_id`, creation timestamp, and canonical manifest digest;
+- an optional manifest-bound `worker_count` integer from 1 to 5; omitted values default to four, and five is reserved for explicit controlled experiments;
 - at most 100 subrequests;
 - for each subrequest: exact target repository, registered operation, validated parameters, and batch-scoped identity. V1 derives `request_id` as `<batch_id>-<ordinal>` and `idempotency_key` as `<batch_id>:<ordinal>`; admission performs one exact batch-ID duplicate lookup before leasing.
 
@@ -55,7 +56,7 @@ Validation rules:
 
 - The queue scanner dispatches one `gateway-batch-apply.yml` workflow per batch Issue, not one workflow per subrequest.
 - Dispatch inputs contain only the batch Issue number, batch ID, manifest digest, and pinned Gateway SHA. The worker fetches and verifies the exact manifest from the Issue; do not pass the full manifest through workflow inputs.
-- The batch workflow creates one matrix job per unique target group, with a bounded `max-parallel` derived from measured runner capacity. Each target worker processes its subrequests sequentially. A 100-item matrix does not imply 100 simultaneous runners.
+- The batch workflow creates one matrix job per unique target group, with a hard `max-parallel` ceiling of five. The exact shard count is derived from the immutable manifest's `worker_count` (default four); every target worker processes its subrequests sequentially. A 100-item matrix does not imply 100 simultaneous runners.
 - Each worker receives an exact target-scoped least-privilege App token and executes only the registered read-only operation.
 - Workers do not write Gateway queue state. They emit sanitized, immutable per-subrequest result records bound to the exact batch run, batch digest, request ID, target hash, and operation.
 - The finalizer runs even when some matrix jobs fail. It validates every result artifact and publishes one bounded batch result comment containing all subrequest terminal outcomes. Do not create one result comment or one workflow dispatch per subrequest.
@@ -126,7 +127,7 @@ Before a batch worker workflow is dispatched, the queue writer persists a unique
 
 ### Initial execution topology and capacity boundary
 
-The worker topology dispatches one batch at a time from the serialized durable queue. Before workers start, one prepare job correlates the exact workflow run and atomically leases all pending distinct-target groups. The initial 10/2 and 20/4 live cohorts qualified the read-only path. The current matrix ceiling is four workers; PR #17822 implements deterministic sharding of multiple independent target groups across those workers while keeping every target's subrequests sequential and each worker token scoped only to that shard's repositories. This reduces job scheduling overhead without increasing matrix concurrency or weakening per-target exclusion.
+The worker topology dispatches one batch at a time from the serialized durable queue. Before workers start, one prepare job correlates the exact workflow run and atomically leases all pending distinct-target groups. The initial 10/2 and 20/4 live cohorts completed with exact terminal reconciliation and no secondary-limit signal; they do not establish 100/minute capacity. The default matrix is four workers; an optional manifest-bound `worker_count=5` enables a controlled five-shard experiment without changing the default. PR #17822 implements deterministic sharding of multiple independent target groups while keeping every target's subrequests sequential and each worker token scoped only to that shard's repositories. The five-worker override is an experiment-only ceiling and does not change production concurrency defaults or weaken per-target exclusion.
 
 Each worker uploads only sanitized per-request evidence and a digest of its raw API result. The finalizer downloads the artifacts, verifies batch/request/target/worker/run identities and canonical digests, records every terminal result, and writes one append-only final state marker. A separate verification job downloads the finalization artifact again and checks its SHA-256 read-back. Missing artifacts, expired leases, uncertain dispatches, or identity mismatches become unresolved/manual-review outcomes and are never replayed automatically.
 
@@ -156,3 +157,10 @@ The scheduled batch queue scan also runs `scripts/recover_gateway_batch_admissio
 The 100-target cohort exposed that a single JSON state comment can exceed the 60 KB GitHub Issue comment budget even when every target shard succeeds. The state marker keeps its existing `gateway-batch-state:v1` identity and schema, but large canonical JSON payloads use a bounded `zlib+base64` encoding. The parser remains backward compatible with existing plain-JSON markers, rejects unknown encodings and invalid compressed streams, and caps decompressed payloads at 512 KB. The 60 KB comment limit is unchanged.
 
 The Batch Apply workflow supports a finalization-only mode that downloads the immutable shard artifacts from an explicitly supplied source workflow run ID and attempt. In this mode, prepare and target-shard jobs are skipped; only artifact reconciliation, durable state finalization, report upload, and read-back execute. The finalizer receives the source run identity separately from the recovery workflow's own run identity and continues to validate the batch ID, manifest digest, dispatch run ID/attempt, worker identities, and result digests. This permits recovery from finalizer/reporting failures without replaying target operations.
+
+
+### Immediate admission wake and clean 100-target evidence (2026-12-28)
+
+PR #18233 moved immediate queue draining inline into the serialized batch-admission workflow. Newly admitted batches no longer require a separate batch-queue workflow hop; scheduled/manual queue recovery remains available and uses the same durable writer lock.
+
+Clean distinct-target batch #18229 completed 100/100 read-only metadata requests with complete telemetry and verified finalization artifact read-back. Admission-to-terminal-readback was 130,259 ms (46.06 logical requests/minute), so the 100/minute end-to-end gate remains unmet. The worker-start-to-readback interval was 64.260 seconds (about 93.37/minute), and admission-to-first-worker-start was 66 seconds. The next controlled step is an explicit manifest-bound five-worker experiment; omitted worker_count continues to use four.
