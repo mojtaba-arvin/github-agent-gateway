@@ -33,7 +33,8 @@ The transport discriminator is the exact body prefix `gateway-batch:v1` and the 
 A v1 manifest contains:
 
 - `schema_version`, `batch_id`, creation timestamp, and canonical manifest digest;
-- an optional manifest-bound `worker_count` integer from 1 to 5; omitted values default to four, and five is reserved for explicit controlled experiments;
+- an optional manifest-bound `worker_count` integer from 1 to 5; it controls matrix shard count and defaults to four;
+- an optional manifest-bound `target_concurrency` integer from 1 to 5; it controls independent target groups executed concurrently inside each shard and defaults to one. The product `worker_count × target_concurrency` must not exceed twenty;
 - an optional manifest-bound `concurrency_profile` of `serial` (default) or `parallel-experiment`; the latter is restricted to controlled read-only cohorts and is covered by the canonical digest;
 - at most 100 subrequests;
 - for each subrequest: exact target repository, registered operation, validated parameters, and batch-scoped identity. V1 derives `request_id` as `<batch_id>-<ordinal>` and `idempotency_key` as `<batch_id>:<ordinal>`; admission performs one exact batch-ID duplicate lookup before leasing.
@@ -43,7 +44,7 @@ Validation rules:
 - Enforce a strict serialized-size ceiling below GitHub's Issue body limit (proposed maximum 60,000 bytes).
 - Reject duplicate request IDs, duplicate idempotency keys, identities not scoped to the batch ID, reused batch IDs, malformed operations, unknown parameters, and digest mismatches.
 - V1 is restricted to public target repositories and registered read-only operations such as repository metadata reads. Private target names must not be placed in a public batch Issue.
-- Allow repeated targets in a batch, but group all subrequests for the same repository into one matrix worker and execute them sequentially within that worker. Across batches, retain one active mutation reservation per target. This makes repeated-target cohorts measurable without permitting overlap; the 100/minute performance target applies to the distinct-target read-only cohort, while repeated-target acceptance proves serialization and bounded backlog rather than requiring 100/minute.
+- Allow repeated targets in a batch, but group all subrequests for the same repository into one indivisible target group and execute them sequentially. Independent target groups may execute concurrently inside a shard up to the manifest-bound `target_concurrency`. Across batches, retain one active mutation reservation per target. This makes repeated-target cohorts measurable without permitting overlap; the 100/minute performance target applies to the distinct-target read-only cohort, while repeated-target acceptance proves serialization and bounded backlog rather than requiring 100/minute.
 - Do not put request/response bodies, tokens, raw URLs, or arbitrary target metadata into telemetry or result comments.
 
 ### 3. Preserve one queue-state writer
@@ -57,7 +58,7 @@ Validation rules:
 
 - The queue scanner dispatches one `gateway-batch-apply.yml` workflow per batch Issue, not one workflow per subrequest.
 - Dispatch inputs contain only the batch Issue number, batch ID, manifest digest, and pinned Gateway SHA. The worker fetches and verifies the exact manifest from the Issue; do not pass the full manifest through workflow inputs.
-- The batch workflow creates one matrix job per unique target group, with a hard `max-parallel` ceiling of five. The exact shard count is derived from the immutable manifest's `worker_count` (default four); every target worker processes its subrequests sequentially. A 100-item matrix does not imply 100 simultaneous runners.
+- The batch workflow creates one matrix job per worker shard, with a hard `max-parallel` ceiling of five. The exact shard count is derived from the immutable manifest's `worker_count` (default four). Each shard may execute up to `target_concurrency` independent target groups concurrently; each target group's subrequests remain sequential. The product `worker_count × target_concurrency` is capped at twenty, so a 100-item batch does not imply 100 simultaneous runners.
 - Each worker receives an exact target-scoped least-privilege App token and executes only the registered read-only operation.
 - Workers do not write Gateway queue state. They emit sanitized, immutable per-subrequest result records bound to the exact batch run, batch digest, request ID, target hash, and operation.
 - The finalizer runs even when some matrix jobs fail. It validates every result artifact and publishes one bounded batch result comment containing all subrequest terminal outcomes. Do not create one result comment or one workflow dispatch per subrequest.
@@ -82,7 +83,7 @@ Validation rules:
 ### 7. Opt-in bounded parallel cohort profile
 
 - The default `serial` profile retains the original single-active-batch behavior.
-- The opt-in `parallel-experiment` profile may dispatch up to four batch Issues concurrently, with no more than twenty aggregate worker slots (each batch remains capped at five workers).
+- The opt-in `parallel-experiment` profile may dispatch up to four batch Issues concurrently, with no more than twenty aggregate target slots, calculated as `worker_count × target_concurrency` per batch.
 - Parallel batches must have disjoint target-repository sets. Every dispatching/running batch reserves every target in its immutable manifest until terminal reconciliation; overlapping or mixed-profile work remains queued in FIFO order.
 - The queue-state writer remains single-writer. It may authorize multiple independent dispatches in one serialized pass, but an ambiguous dispatch, `manual_review` state, malformed marker, or failed exact read-back blocks further dispatch.
 - This profile is for bounded, read-only capacity experiments only. It does not change the production default, enable write-capable batches, or authorize 100 content-generating mutations/minute.
@@ -97,11 +98,11 @@ Validation rules:
 ## Consequences
 
 - One durable Issue and one workflow dispatch can represent many logical read-only operations, reducing content-generation overhead while preserving repository-local state.
-- The opt-in parallel experiment can overlap up to four disjoint batch Issues while preserving one queue-state writer, per-target reservations, and the five-worker per-batch ceiling; serial remains the default.
+- The opt-in parallel experiment can overlap up to four disjoint batch Issues while preserving one queue-state writer, per-target reservations, and the twenty-target-slot aggregate ceiling; serial remains the default.
 - The batch Issue becomes a bounded parent receipt; subrequest identity and terminal outcomes remain individually observable inside the batch manifest/result record.
-- A single writer and per-target exclusion remain mandatory; the matrix parallelizes only independent targets.
+- A single writer and per-target exclusion remain mandatory; matrix shards and their bounded in-process executors parallelize only independent target groups.
 - The batch workflow, artifact schema, and recovery scanner are more complex. Partial completion and cancellation must be tested before any live capacity claim.
-- GitHub Actions runner capacity may still be the limiting resource. A 100-item batch with 20 workers requires measured per-job latency and runner headroom; it is not automatically 100 operations/minute.
+- GitHub Actions runner capacity may still be the limiting resource. A 100-item batch with twenty target slots requires measured per-job latency and runner headroom; it is not automatically 100 operations/minute.
 
 ## Validation required before acceptance
 
@@ -137,7 +138,7 @@ Before a batch worker workflow is dispatched, the queue writer persists a unique
 
 ### Initial execution topology and capacity boundary
 
-The worker topology dispatches one batch at a time from the serialized durable queue. Before workers start, one prepare job correlates the exact workflow run and atomically leases all pending distinct-target groups. The initial 10/2 and 20/4 live cohorts completed with exact terminal reconciliation and no secondary-limit signal; they do not establish 100/minute capacity. The default matrix is four workers; an optional manifest-bound `worker_count=5` enables a controlled five-shard experiment without changing the default. PR #17822 implements deterministic sharding of multiple independent target groups while keeping every target's subrequests sequential and each worker token scoped only to that shard's repositories. The five-worker override is an experiment-only ceiling and does not change production concurrency defaults or weaken per-target exclusion.
+The worker topology dispatches one batch at a time from the serialized durable queue. Before workers start, one prepare job correlates the exact workflow run and atomically leases all pending distinct-target groups. The initial 10/2 and 20/4 live cohorts completed with exact terminal reconciliation and no secondary-limit signal; they do not establish 100/minute capacity. The default matrix remains four shards with `target_concurrency=1`. The optional manifest-bound `target_concurrency` (1–5) allows each shard to execute independent target groups concurrently; `worker_count × target_concurrency` remains capped at twenty. PR #17822 implements deterministic sharding, and PR #18845 adds bounded in-shard execution while keeping each target's subrequests sequential and each worker token scoped only to that shard's repositories. This is an experiment-only scheduling control and does not change production concurrency defaults or weaken per-target exclusion.
 
 Each worker uploads only sanitized per-request evidence and a digest of its raw API result. The finalizer downloads the artifacts, verifies batch/request/target/worker/run identities and canonical digests, records every terminal result, and writes one append-only final state marker. A separate verification job downloads the finalization artifact again and checks its SHA-256 read-back. Missing artifacts, expired leases, uncertain dispatches, or identity mismatches become unresolved/manual-review outcomes and are never replayed automatically.
 
@@ -154,8 +155,18 @@ PR #17822 implements the next topology: multiple independent target repositories
 - processes each target group's requests sequentially;
 - uploads one immutable, sanitized artifact per target group, preserving the finalizer's existing artifact contract.
 
-The shard builder is deterministic, bounded to 100 target groups, rejects duplicate repository/worker/index/request identities, and fails closed if groups do not belong to one App installation owner. Worker-side validation independently rechecks the shard inventory and exact durable leases. This is a scheduling optimization, not a capacity claim: after CI and read-back pass, a new controlled live cohort must measure 100 logical reads/minute and exact terminal reconciliation before the target can be considered met.
+The shard builder is deterministic, bounded to 100 target groups, rejects duplicate repository/worker/index/request identities, and fails closed if groups do not belong to one App installation owner. Worker-side validation independently rechecks the shard inventory and exact durable leases. PR #18845 adds a manifest-bound in-shard target-group executor: independent repositories run concurrently up to five per shard, while every same-repository request sequence remains serial. This is a scheduling optimization, not a capacity claim; a controlled four-batch cohort must verify the reduced runner count, complete artifact read-back, and 100 logical reads/minute before the target can be considered met.
 
+
+
+
+### Runner allocation and in-shard target concurrency
+
+The 2026-12-28 four-batch experiment (#18831–#18834) completed all 100 read-only metadata requests but took 274 seconds end-to-end. Run #52371334398 recorded 30 seconds of prepare runner wait, target-shard waits of 22–85 seconds, and 47 seconds of finalizer runner wait. The 20 matrix target jobs were competing for hosted runners; summed target API time was not the wall-clock bottleneck.
+
+PR #18845 separates runner shard count from target-group concurrency. `worker_count` controls the number of matrix runner jobs; `target_concurrency` controls independent repository groups executed concurrently within each shard. Both are manifest-digest-bound, each is capped at five, and their product is capped at twenty per batch. The parallel-experiment queue also caps aggregate target slots at twenty. Four disjoint 25-target batches can therefore use `worker_count=1,target_concurrency=5` each: four target runners instead of twenty, while preserving twenty concurrent target groups and serial execution within each repository.
+
+Existing manifests omit `target_concurrency` and retain the prior sequential per-shard behavior. Production defaults remain unchanged until exact CI, artifact read-back, and controlled live capacity evidence pass.
 
 ### Durable scheduled admission recovery
 
