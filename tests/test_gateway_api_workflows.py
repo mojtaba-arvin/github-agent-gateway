@@ -784,8 +784,8 @@ class GatewayBatchFinalizationRecoveryWorkflowTests(unittest.TestCase):
 
     def test_finalization_artifact_is_verified_inside_finalize_job_before_queue_wake(self):
         workflow = (ROOT / ".github/workflows/gateway-inbox-batch-apply.yml").read_text(encoding="utf-8")
-        self.assertNotIn("\\n  verify:\\n", workflow)
-        finalize = workflow.split("\\n  finalize:\\n", 1)[1]
+        self.assertNotIn("\n  verify:\n", workflow)
+        finalize = workflow.split("\n  finalize:\n", 1)[1]
         self.assertIn("Download persisted finalization report", finalize)
         self.assertIn("actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093", finalize)
         self.assertIn("EXPECTED_REPORT_SHA: ${{ steps.finalize.outputs.report_sha }}", finalize)
