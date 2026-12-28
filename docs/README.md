@@ -46,6 +46,10 @@ For implementers who need exact capability and permission inventories:
 - [ADR-0004: Target workflow lifecycle](architecture/decisions/ADR-0004-target-workflow-lifecycle.md) — independent target-run state, exact correlation, target-scoped observation, and no-blind-replay.
 - [ADR-0005: Queue observability and manual review](architecture/decisions/ADR-0005-queue-observability-and-manual-review.md) — scan-cost metrics, a durable manual-review index, and evidence-first optimization.
 - [ADR-0006: Product release lifecycle](architecture/decisions/ADR-0006-gateway-product-release-lifecycle.md) — SemVer, user-facing changelog, deliberate GitHub Releases, and separation from software completion.
+- [ADR-0007: App API capacity efficiency](architecture/decisions/ADR-0007-app-api-capacity-efficiency.md) — reduce GitHub API demand while preserving complete queue and recovery diagnostics.
+- [ADR-0008: API and Actions capacity management](architecture/decisions/ADR-0008-api-and-actions-capacity-management.md) — keep provider resource budgets separate and production admission fail-closed until measured.
+- [ADR-0009: Gateway delivery finalization boundary](architecture/decisions/ADR-0009-gateway-delivery-finalization-boundary.md) — define the durable handoff and terminal evidence boundary for Gateway work.
+- [ADR-0010: Durable batch envelopes](architecture/decisions/ADR-0010-durable-batch-envelopes.md) — represent bounded read-only subrequests in one digest-bound, recoverable batch envelope.
 
 ## Contributing and maintaining
 
