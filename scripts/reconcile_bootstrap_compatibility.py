@@ -930,7 +930,7 @@ def verify_release(gh: GitHub, release: dict[str, Any]) -> dict[str, Any] | None
     verify_release_checksums(found, payloads, names, checksums)
     gateway_child = qualify_gateway_child_for_release(payloads["archive"], version)
     if gateway_child is None:
-        return None
+        raise ReconcileError(f"{tag} has no qualified Gateway Child locator/Skill lock")
     impact_data = inspect_bootstrap_archive(payloads["archive"], version)
     descriptor = json.loads(payloads["descriptor"].decode("utf-8"))
     manifest = json.loads(payloads["manifest"].decode("utf-8"))
@@ -984,13 +984,141 @@ def verify_release(gh: GitHub, release: dict[str, Any]) -> dict[str, Any] | None
 
 
 def discover(gh: GitHub) -> list[dict[str, Any]]:
+    """Verify each published descriptor release independently.
+
+    An invalid release is skippable only when a strictly newer descriptor-bearing
+    stable release has been fully verified. An unorderable or newest invalid
+    release remains a fail-closed condition.
+    """
     releases = list(gh.pages(f"/repos/{BOOTSTRAP_REPOSITORY}/releases"))
-    verified = []
+    verified: list[dict[str, Any]] = []
+    rejected: list[dict[str, Any]] = []
+
     for release in releases:
-        result = verify_release(gh, release)
-        if result:
+        if release.get("draft") or release.get("prerelease") or not release.get("published_at"):
+            continue
+        if asset(release, DESCRIPTOR_NAME) is None:
+            # Pre-descriptor historical releases are not candidates.
+            continue
+
+        tag_value = release.get("tag_name")
+        tag = tag_value if isinstance(tag_value, str) else "<missing-tag>"
+        if not isinstance(tag_value, str) or not tag_value.startswith("v"):
+            rejected.append({
+                "tag": tag,
+                "version": None,
+                "error": "descriptor-bearing release tag is not vMAJOR.MINOR.PATCH",
+            })
+            continue
+
+        version = tag_value[1:]
+        try:
+            semver(version)
+        except ReconcileError as error:
+            rejected.append({
+                "tag": tag,
+                "version": None,
+                "error": " ".join(str(error).split()),
+            })
+            continue
+
+        try:
+            result = verify_release(gh, release)
+            if result is None:
+                raise ReconcileError(
+                    "descriptor-bearing release did not qualify for Gateway compatibility"
+                )
             verified.append(result)
-    return sorted(verified, key=lambda item: semver(item["version"]))
+        except (ReconcileError, ValueError, KeyError, TypeError, zipfile.BadZipFile) as error:
+            rejected.append({
+                "tag": tag,
+                "version": version,
+                "error": " ".join(str(error).split()),
+            })
+
+    if rejected:
+        unorderable = [item for item in rejected if item["version"] is None]
+        newest_verified = max(
+            (semver(item["version"]) for item in verified),
+            default=None,
+        )
+        newest_rejected = max(
+            (semver(item["version"]) for item in rejected if item["version"] is not None),
+            default=None,
+        )
+        if unorderable or newest_verified is None or newest_rejected >= newest_verified:
+            failed = unorderable[0] if unorderable else max(
+                (item for item in rejected if item["version"] is not None),
+                key=lambda item: semver(item["version"]),
+            )
+            raise ReconcileError(
+                f"Newest published descriptor-bearing release {failed['tag']} "
+                f"failed verification: {failed['error']}"
+            )
+        diagnostics = sorted(rejected, key=lambda item: semver(item["version"]))
+    else:
+        diagnostics = []
+
+    verified.sort(key=lambda item: semver(item["version"]))
+    for item in verified:
+        item["skipped_release_diagnostics"] = diagnostics
+    return verified
+
+def format_skipped_release_diagnostics(diagnostics: list[dict[str, Any]]) -> str:
+    if not diagnostics:
+        return ""
+    lines = [
+        "## Superseded invalid Bootstrap releases skipped",
+        "",
+        "These immutable releases were rejected because a strictly newer stable release passed all provenance checks:",
+    ]
+    for item in diagnostics:
+        version = item.get("version") or "unorderable"
+        tag = item.get("tag") or "unknown tag"
+        reason = " ".join(str(item.get("error") or "release failed qualification").split())
+        lines.append(f"- **{tag}** (version **{version}**): {reason}")
+    return "\n".join(lines)
+
+
+def write_discovery_summary(diagnostics: list[dict[str, Any]]) -> None:
+    rendered = format_skipped_release_diagnostics(diagnostics)
+    if not rendered:
+        return
+    print(rendered)
+    summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary_path:
+        try:
+            with open(summary_path, "a", encoding="utf-8") as handle:
+                handle.write(rendered + "\n")
+        except OSError as error:
+            print(f"Could not append skipped-release diagnostics to the workflow summary: {error}", file=sys.stderr)
+
+
+def build_compatibility_pr_body(release: dict[str, Any], issue_number: int) -> str:
+    marker = (
+        f"{MARKER_PREFIX}tag={release['tag']} "
+        f"sha={release['release_commit']} "
+        f"descriptor={release['descriptor_sha256']} -->"
+    )
+    sections = [
+        marker,
+        (
+            "## Summary\n\n"
+            f"- Advance existing-consumer Template Update and GH-021 self-adoption to verified Bootstrap {release['version']}.\n"
+            "- Preserve previous immutable Template Update sources only for already-bound work.\n"
+            "- Keep the immutable self-adoption engine and separate initial-adoption source pins unchanged.\n"
+            "- Update executable pins, strict schemas, capability catalog, branch-enforcement and product documentation, and regression fixtures.\n"
+            "- Do not bump Gateway VERSION or its product release; Bootstrap and Gateway release lifecycles remain independent."
+        ),
+        format_skipped_release_diagnostics(release.get("skipped_release_diagnostics", [])),
+        (
+            f"Closes #{issue_number}\n\n"
+            f"Descriptor SHA-256: {release['descriptor_sha256']}\n"
+            f"Tag commit: {release['release_commit']}\n"
+            f"Functional source commit: {release['functional_source_commit']}"
+        ),
+    ]
+    return "\n\n".join(section for section in sections if section)
 
 
 def find_capability(catalog: dict[str, Any]) -> dict[str, Any]:
@@ -1619,7 +1747,7 @@ def find_open_compatibility_pr(gh: GitHub, release: dict[str, Any]) -> str | Non
             return url
     return None
 
-def reconcile(gh: GitHub, release: dict[str, Any]) -> str:
+def reconcile(gh: GitHub, release: dict[str, Any], verified_releases: list[dict[str, Any]] | None = None) -> str:
     replacement = find_open_compatibility_pr(gh, release)
     if replacement is not None:
         return replacement
@@ -1654,7 +1782,7 @@ def reconcile(gh: GitHub, release: dict[str, Any]) -> str:
     for path in paths:
         files[path], main_shas[path] = gh.get_file(path, "main")
     original_files = dict(files)
-    rendered = render_updates(files, discover(gh))
+    rendered = render_updates(files, verified_releases if verified_releases is not None else discover(gh))
     if not rendered:
         return ""
     changed = changed_files(original_files, rendered)
@@ -1664,16 +1792,11 @@ def reconcile(gh: GitHub, release: dict[str, Any]) -> str:
         branch_content, branch_sha = gh.get_file(path, branch)
         if branch_content != content:
             gh.put_file(path, branch, content, branch_sha, "fix(bootstrap): reconcile verified Bootstrap source pins")
-    release_marker = (
-        f"{MARKER_PREFIX}tag={release['tag']} "
-        f"sha={release['release_commit']} "
-        f"descriptor={release['descriptor_sha256']} -->"
-    )
     pr = gh.api("POST", f"/repos/{GATEWAY_REPOSITORY}/pulls", {
         "title": f"fix(bootstrap): reconcile Bootstrap source pins v{release['version'].replace('.', '-')}",
         "head": branch,
         "base": "main",
-        "body": f"{release_marker}\\n\\n## Summary\\n\\n- Advance existing-consumer Template Update and GH-021 self-adoption to verified Bootstrap {release['version']}.\\n- Preserve previous immutable Template Update sources only for already-bound work.\\n- Keep the immutable self-adoption engine and separate initial-adoption source pins unchanged.\\n- Update executable pins, strict schemas, capability catalog, branch-enforcement and product documentation, and regression fixtures.\\n- Do not bump Gateway VERSION or its product release; Bootstrap and Gateway release lifecycles remain independent.\\n\\nCloses #{issue_number}\\n\\nDescriptor SHA-256: {release['descriptor_sha256']}\\nTag commit: {release['release_commit']}\\nFunctional source commit: {release['functional_source_commit']}",
+        "body": build_compatibility_pr_body(release, issue_number),
     })
     return pr["html_url"]
 
@@ -1684,6 +1807,8 @@ def main() -> int:
     try:
         gh = GitHub(bootstrap_read_token or "", gateway_write_token or "")
         releases = discover(gh)
+        diagnostics = releases[-1].get("skipped_release_diagnostics", []) if releases else []
+        write_discovery_summary(diagnostics)
         if not releases:
             print("No Bootstrap release with a verified compatibility descriptor is available.")
             return 0
@@ -1699,7 +1824,7 @@ def main() -> int:
             print(f"Gateway already advertises Bootstrap {current}; no update is required.")
             return 0
         latest = candidates[-1]
-        url = reconcile(gh, latest)
+        url = reconcile(gh, latest, releases)
         if url:
             output = os.environ.get("GITHUB_OUTPUT")
             if output:

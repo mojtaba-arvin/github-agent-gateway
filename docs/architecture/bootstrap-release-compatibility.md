@@ -29,7 +29,7 @@ The scheduled/manual workflow paginates all public stable Bootstrap releases and
 
 The tag/release commit and functional source commit are different fields and are never substituted for each other. Unsupported or contradictory metadata fails closed.
 
-A release with a valid descriptor but an invalid Gateway Child locator/Skill lock is not eligible. The pinned Gateway Child source must be at least stable version 0.3.3, the first source whose post-publication self-pin and GH-021 Template Update contract are aligned. Each stable release is evaluated independently; a rejected historical release is skipped and cannot prevent a newer valid release from being considered. The reconciler inspects the verified source ZIP, checks the locator, lock, and manifest tuple, then reads VERSION from the exact immutable Gateway ref. A child-pin mismatch is recorded as a skipped release, not a global discovery failure, so an older invalid historical release cannot prevent a newer valid release from being considered.
+A release with a valid descriptor but an invalid Gateway Child locator/Skill lock is not eligible. The pinned Gateway Child source must be at least stable version 0.3.3, the first source whose post-publication self-pin and GH-021 Template Update contract are aligned. Each published stable descriptor-bearing release is evaluated independently. A deterministic validation rejection (including a child-pin, descriptor, archive, or digest mismatch) may be skipped only when a strictly newer stable descriptor-bearing release has fully verified. The skipped tag, version, and exact reason are written to the workflow summary and included in the generated compatibility PR. An unorderable descriptor-bearing tag, or an invalid newest descriptor-bearing stable release, fails closed without changing active pins. Transient API/network failures are never treated as skippable release-invalidity. The reconciler inspects each candidate's verified source ZIP, checks the locator, lock, and manifest tuple, then reads VERSION from the exact immutable Gateway ref.
 
 ## Reconciliation transaction
 
@@ -55,7 +55,9 @@ Consumer Preview replay is a separate, bounded rollout step. It must not be coup
 ## Failure and retry semantics
 
 - Missing descriptor: historical release; skip.
-- Malformed descriptor, incomplete pagination, digest mismatch, tag/source mismatch, unsupported protocol, or missing manifest evidence: fail the run without changing active pins.
+- Invalid superseded descriptor-bearing release: skip only when a strictly newer stable release is fully verified; record tag/version/reason in the workflow summary and generated PR.
+- Invalid newest descriptor-bearing release, unorderable tag, incomplete pagination, or missing manifest evidence: fail the run without changing active pins.
+- Transient API/network failure: fail the run; never reinterpret unavailable evidence as an invalid superseded release.
 - Duplicate discovery: no duplicate issue, branch, or PR.
 - Out-of-order release: never downgrade the catalog primary.
 - Partial branch/PR creation: deterministic retry resumes the exact branch and content.
@@ -64,4 +66,4 @@ Consumer Preview replay is a separate, bounded rollout step. It must not be coup
 
 ## Acceptance
 
-Tests cover numeric SemVer ordering, strict checksum parsing, immutable provenance, preservation of old sources, separation from initial adoption, deterministic generation, and retry-safe issue/branch/PR behavior. A live acceptance run must verify a new descriptor, produce one PR, re-run as a no-op, pass the full Gateway PR gate, merge, publish a compatible Gateway release, and independently read back the release before any consumer Preview replay is eligible.
+Tests cover numeric SemVer ordering, strict checksum parsing, immutable provenance, invalid-superseded versus invalid-newest release handling, unorderable tags, transient download failures, workflow/PR diagnostics, preservation of old sources, separation from initial adoption, deterministic generation, and retry-safe issue/branch/PR behavior. A live acceptance run must verify a new descriptor, produce one PR, re-run as a no-op, pass the full Gateway PR gate, merge, publish a compatible Gateway release, and independently read back the release before any consumer Preview replay is eligible.
