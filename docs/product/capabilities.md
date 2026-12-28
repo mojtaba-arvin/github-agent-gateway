@@ -114,6 +114,8 @@ The GH-021 Fleet report records all 11 adopters as NOT_CONFIGURED (desired=null)
 
 Gateway does not expose a package-visibility mutation for user-owned GitHub Container Registry packages. GitHub's documented REST package-management authentication contract requires a classic personal access token for package management; the endpoint list supported by GitHub App user access tokens includes package reads but does not include a package-visibility update endpoint. The GitHub App `packages` permission is not evidence that this user-owned visibility mutation is available to an installation token.
 
+A fixed-purpose operational exception is documented in [the agent-native GHCR bootstrap runbook](../operator/agent-native-ghcr-package-bootstrap.md): it may publish non-sensitive bootstrap tags to two hardcoded packages for agent-native #1192 using the existing Gateway App installation token. It does not expose a general Packages API, does not mutate package visibility, accepts no arbitrary target, and fails closed unless anonymous pulls are denied. This exception does not change the Packages capability matrix.
+
 Do not add a PAT, OAuth token, or alternate credential path to Gateway. Do not substitute repository visibility or package workflow permissions for package visibility. The requested `mojtaba-arvin/resilient-delivery-workstation` change must remain outside Gateway until GitHub exposes a supported, least-privilege App-authenticated mutation with independent read-back. The documented GitHub UI path is the only supported owner-operated route currently identified; public visibility is irreversible, so any UI change remains an explicit owner action.
 
 References:
