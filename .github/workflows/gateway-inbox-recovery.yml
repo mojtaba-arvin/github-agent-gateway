@@ -101,11 +101,16 @@ jobs:
         env:
           OUTCOME: ${{ steps.unadmitted.outcome }}
           DISPATCH_COUNT: ${{ steps.unadmitted.outputs.dispatch_count || '0' }}
+          SCANNED: ${{ steps.unadmitted.outputs.scanned || '0' }}
+          SEARCH_TOTAL: ${{ steps.unadmitted.outputs.search_total || '0' }}
+          SEARCH_PAGE_SIZE: ${{ steps.unadmitted.outputs.search_page_size || '0' }}
+          INVENTORY_COMPLETE: ${{ steps.unadmitted.outputs.inventory_complete || 'false' }}
         run: |
           {
             echo "## Unadmitted Gateway request recovery"
             if [[ "$OUTCOME" == "success" ]]; then
               echo "Recovery scan completed; accepted Preview dispatches: $DISPATCH_COUNT."
+              echo "Scanned issues: $SCANNED; matching unadmitted requests: $SEARCH_TOTAL; bounded page size: $SEARCH_PAGE_SIZE; inventory complete: $INVENTORY_COMPLETE."
             else
               echo "Recovery scan failed (continue-on-error preserved); see step logs. Stale-run recovery and queue reconciliation continue."
             fi
