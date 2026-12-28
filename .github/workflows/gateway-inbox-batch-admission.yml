@@ -7,19 +7,19 @@ on:
 permissions:
   contents: read
 
-# Batch-ID uniqueness and state-marker writes share the existing single-writer
-# reconciliation lock. The durable Issue remains the recovery source if a
-# pending Actions event is coalesced by GitHub concurrency.
-concurrency:
-  group: gateway-inbox-state-reconciliation
-  queue: max
-  cancel-in-progress: false
-
+# The durable Issue remains the recovery source if a pending Actions event is
+# coalesced by GitHub concurrency. The writer lock belongs on the filtered job,
+# not the whole workflow: ordinary Gateway request Issues must not queue as
+# no-op Batch Admission runs.
 jobs:
   admit:
     if: >-
       github.event.issue.pull_request == null &&
       startsWith(github.event.issue.body, 'gateway-batch:v1')
+    concurrency:
+      group: gateway-inbox-state-reconciliation
+      queue: max
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 8
     permissions:
