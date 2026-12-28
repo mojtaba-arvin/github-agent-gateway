@@ -216,7 +216,7 @@ jobs:
           github-token: ${{ github.token }}
           repository: ${{ github.repository }}
 
-      - name: Reconcile every leased request and persist final state
+      - name: Reconcile source-run evidence and produce finalization report
         id: finalize
         env:
           GH_TOKEN: ${{ github.token }}
@@ -224,13 +224,18 @@ jobs:
           GITHUB_RUN_ID: ${{ github.run_id }}
           GITHUB_RUN_ATTEMPT: ${{ github.run_attempt }}
         run: |
+          finalization_only_flag=()
+          if [[ "${{ inputs.finalization_only }}" == "true" ]]; then
+            finalization_only_flag=(--finalization-only)
+          fi
           python scripts/finalize_gateway_batch.py \
             --issue-number "${{ inputs.issue_number }}" \
             --batch-id "${{ inputs.batch_id }}" \
             --manifest-digest "${{ inputs.manifest_digest }}" \
             --artifact-dir gateway-batch-artifacts \
             --source-run-id "${{ inputs.finalization_only && inputs.source_run_id || github.run_id }}" \
-            --source-run-attempt "${{ inputs.finalization_only && inputs.source_run_attempt || github.run_attempt }}"
+            --source-run-attempt "${{ inputs.finalization_only && inputs.source_run_attempt || github.run_attempt }}" \
+            "${finalization_only_flag[@]}"
           python - <<'PY'
           import hashlib, json, os
           path = "gateway-batch-finalization-report.json"
