@@ -159,6 +159,10 @@ The 100-target cohort exposed that a single JSON state comment can exceed the 60
 The Batch Apply workflow supports a finalization-only mode that downloads the immutable shard artifacts from an explicitly supplied source workflow run ID and attempt. In this mode, prepare and target-shard jobs are skipped; only artifact reconciliation, durable state finalization, report upload, and read-back execute. The finalizer receives the source run identity separately from the recovery workflow's own run identity and continues to validate the batch ID, manifest digest, dispatch run ID/attempt, worker identities, and result digests. This permits recovery from finalizer/reporting failures without replaying target operations.
 
 
+### Batch admission concurrency scope (2026-12-28)
+
+The Batch Admission workflow may receive events for every new or reopened Issue. Its eligibility check is the exact `gateway-batch:v1` body prefix, so the shared `gateway-inbox-state-reconciliation` concurrency group belongs on the filtered admission job, not the entire workflow. Non-batch Issues must not enqueue no-op Batch Admission runs; valid batch Issues still serialize with the same durable queue writer using `queue: max` and `cancel-in-progress: false`. Existing workflow runs queued under the former workflow-level declaration remain in the provider queue and are not cancelled or rewritten.
+
 ### Immediate admission wake and clean 100-target evidence (2026-12-28)
 
 PR #18233 moved immediate queue draining inline into the serialized batch-admission workflow. Newly admitted batches no longer require a separate batch-queue workflow hop; scheduled/manual queue recovery remains available and uses the same durable writer lock.
