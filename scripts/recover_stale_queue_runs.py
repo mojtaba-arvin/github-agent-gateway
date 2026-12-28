@@ -528,11 +528,11 @@ def cancel_pending_noop_batch_admission(
 def recover_exact_stale_run(
     token: str, owner: str, name: str, run_id: int, now: int
 ) -> dict[str, Any]:
-    """Recover one caller-selected PR workflow run outside the bounded broad inventory.
+    """Recover one exact stale PR run or pending no-op Batch Admission issue event.
 
-    Deletion is allowed only after the exact run is stale and queued, every associated
-    PR is closed, the head branch is absent, and the exact job inventory is empty.
-    The shared cancellation helper repeats run/job checks immediately before mutation.
+    PR-run deletion retains its closed-PR/absent-branch/zero-job gate. Pending issue
+    events are eligible only for the exact Batch Admission workflow when the unique
+    source Issue is a gateway-request:v1 request; that path never deletes run records.
     """
     if type(run_id) is not int or run_id <= 0:
         raise ValueError("exact stale run ID must be a positive integer")
@@ -600,7 +600,7 @@ def recover_exact_stale_run(
 def reconcile_recovery(
     token: str, owner: str, name: str, now: int, exact_run_ids: list[int] | None = None
 ) -> dict[str, Any]:
-    """Treat broad repository inventory as best-effort; exact queue-worker state gates wake-up."""
+    """Reconcile broad stale inventory, exact run recoveries, and the durable queue worker."""
     repository_inventory = queue.repository_queued_run_inventory(
         token, owner, name, now, cancel_stale=True
     )
