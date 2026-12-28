@@ -109,6 +109,12 @@ The 100/minute acceptance is an **end-to-end admission-to-terminal-readback** ga
 Use the clean #18229 100-distinct-target cohort as the four-worker baseline, then run a new manifest-bound `worker_count=5` cohort with no active overlapping batch reservations. Record admission time, queue/lease wait, each job's created/started/completed timestamps and runner ID, terminal state read-back, API telemetry, backlog slope, and exact finalization-artifact digest. Compare end-to-end admission-to-terminal-readback, not worker-only throughput. Keep the 100/minute claim open until the controlled cohort meets the full end-to-end window with no hidden backlog growth or unresolved requests.
 
 
+## Batch admission lock scope — 2026-12-28
+
+The Batch Admission workflow receives repository-wide `issues: opened/reopened` events, but only issues whose body starts with `gateway-batch:v1` are eligible. Its writer concurrency group is now scoped to the filtered `admit` job rather than the whole workflow. Ordinary Gateway request Issues therefore skip before acquiring `gateway-inbox-state-reconciliation`; actual batch Issues still share the same single-writer group, FIFO queue, and non-cancelling `queue: max` behavior. This removes no-op admission runs without bypassing or weakening queue-state serialization.
+
+This change is forward-looking: workflow runs already queued under the previous workflow-level concurrency declaration are not rewritten or cancelled. The 100-target five-worker batch #18272 remains pending until its existing serialized admission event is processed.
+
 ## 2026-12-28 clean distinct-target batch and immediate-wake optimization
 
 Batch [#18229](https://github.com/mojtaba-arvin/github-agent-gateway/issues/18229) completed 100/100 read-only metadata requests with complete telemetry and verified finalization artifact #18002307071. Admission-to-terminal-readback was 130,259 ms, or **46.06 logical requests/minute**; capacity qualification remained false. The first worker started 66 seconds after admission; worker-start-to-readback was 64.260 seconds (about 93.37/minute). The earlier 100-distinct cohort's 910-second delay was primarily same-target overlap; this clean cohort had no active overlapping batch reservation.
