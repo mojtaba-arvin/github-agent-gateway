@@ -287,7 +287,7 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
 
 
 
-    def test_gh021_engines_share_current_release_pin_and_keep_initial_adoption_separate(self):
+    def test_gh021_engines_share_release_source_but_keep_self_adoption_engine_separate(self):
         self.assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "b00b2acac7c59a15b074aa71c5a049b4d317ac7b")
         self.assertIn("9e297a267ea102606bc31cdea201d23c57e8c0a8", BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS)
         self.assertIn("73cb813f298f8d1a7a72ec80e6c1bf401ac341ff", BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS)
