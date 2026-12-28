@@ -5,7 +5,6 @@ import json
 import os
 import sys
 import urllib.error
-import urllib.parse
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -141,15 +140,13 @@ def run(token: str, repository: str, now: int | None = None) -> dict[str, Any]:
         "nodes { ... on Issue { number labels(first: 20) { nodes { name } } } } "
         "} }"
     )
-    graphql_variables = json.dumps(
-        {"q": query_text, "first": MAX_SEARCH_RESULTS},
-        separators=(",", ":"),
+    graphql_variables = {"q": query_text, "first": MAX_SEARCH_RESULTS}
+    search_payload, _ = queue.api(
+        token,
+        "POST",
+        "/graphql",
+        {"query": graphql_query, "variables": graphql_variables},
     )
-    graphql_path = "/graphql?" + urllib.parse.urlencode({
-        "query": graphql_query,
-        "variables": graphql_variables,
-    })
-    search_payload, _ = queue.api(token, "GET", graphql_path)
     if not isinstance(search_payload, dict) or search_payload.get("errors"):
         raise ValueError("Gateway request metadata search failed")
     search = (search_payload.get("data") or {}).get("search")
