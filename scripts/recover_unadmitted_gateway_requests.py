@@ -22,6 +22,8 @@ RECOVERY_MARKER = "gateway-preview-recovery:v1"
 FINAL_LABELS = {"gateway-result-unconfirmed", "gateway-manual-review", "gateway-reconciliation-required"}
 MAX_SEARCH_RESULTS = 25
 MAX_ISSUES_TO_INSPECT = 25
+MAX_COMMENT_PAGES = 4
+MAX_COMMENTS_PER_ISSUE = 100
 MAX_RECOVERY_DISPATCHES_PER_RUN = 3
 MAX_RECOVERY_ATTEMPTS_PER_ISSUE = 3
 MIN_ISSUE_AGE_SECONDS = 600
@@ -85,16 +87,22 @@ def should_recover_issue(issue: dict[str, Any], comments: list[dict[str, Any]], 
     return True, "eligible"
 
 
-def _comments(token: str, owner: str, name: str, issue_number: int) -> list[dict[str, Any]]:
-    payload, headers = queue.api(
-        token, "GET", f"/repos/{owner}/{name}/issues/{issue_number}/comments?per_page=100"
+def _comments(
+    token: str, owner: str, name: str, issue_number: int, repository_id: str
+) -> list[dict[str, Any]]:
+    payload, complete = queue.bounded_pages(
+        token,
+        f"/repos/{owner}/{name}/issues/{issue_number}/comments?per_page=25",
+        f"{owner}/{name}",
+        repository_id,
+        max_pages=MAX_COMMENT_PAGES,
+        max_records=MAX_COMMENTS_PER_ISSUE,
     )
-    if not isinstance(payload, list) or any(not isinstance(item, dict) for item in payload):
+    if not complete:
+        raise ValueError("source Issue comment inventory is incomplete")
+    if any(not isinstance(item, dict) for item in payload):
         raise ValueError("source Issue comment inventory is malformed")
-    if 'rel="next"' in headers.get("link", ""):
-        raise ValueError("source Issue comment inventory exceeds the bounded single-page limit")
     return payload
-
 
 def _append_comment(token: str, owner: str, name: str, issue_number: int, body: str) -> None:
     queue.api(token, "POST", f"/repos/{owner}/{name}/issues/{issue_number}/comments", {"body": body})
@@ -115,43 +123,90 @@ def run(token: str, repository: str, now: int | None = None) -> dict[str, Any]:
     if not token or "/" not in repository:
         raise ValueError("Gateway token and repository are required")
     owner, name = repository.split("/", 1)
+    repository_id = os.environ.get("GATEWAY_REPOSITORY_ID", "")
     now = int(datetime.now(timezone.utc).timestamp()) if now is None else now
+
     lifecycle_exclusions = " ".join(
         f'-in:comments "{marker}"' for marker in LIFECYCLE_MARKERS
     )
+    label_exclusions = " ".join(f"-label:{label}" for label in sorted(FINAL_LABELS))
     query_text = (
         f'repo:{repository} is:issue is:open in:body "{REQUEST_MARKER}" '
-        f"{lifecycle_exclusions}"
+        f"{lifecycle_exclusions} {label_exclusions} sort:created-asc"
     )
-    query = urllib.parse.urlencode({
-        "q": query_text,
-        "per_page": str(MAX_SEARCH_RESULTS), "sort": "created", "order": "asc",
+    graphql_query = (
+        "query($q: String!, $first: Int!) { "
+        "search(query: $q, type: ISSUE, first: $first) { "
+        "issueCount pageInfo { hasNextPage } "
+        "nodes { ... on Issue { number labels(first: 20) { nodes { name } } } } "
+        "} }"
+    )
+    graphql_variables = json.dumps(
+        {"q": query_text, "first": MAX_SEARCH_RESULTS},
+        separators=(",", ":"),
+    )
+    graphql_path = "/graphql?" + urllib.parse.urlencode({
+        "query": graphql_query,
+        "variables": graphql_variables,
     })
-    search, _ = queue.api(token, "GET", f"/search/issues?{query}")
-    items = search.get("items") if isinstance(search, dict) else None
-    total = search.get("total_count") if isinstance(search, dict) else None
-    if not isinstance(items, list) or type(total) is not int or total < len(items) or len(items) > MAX_SEARCH_RESULTS:
-        raise ValueError("Gateway request Issue search is incomplete or malformed")
+    search_payload, _ = queue.api(token, "GET", graphql_path)
+    if not isinstance(search_payload, dict) or search_payload.get("errors"):
+        raise ValueError("Gateway request metadata search failed")
+    search = (search_payload.get("data") or {}).get("search")
+    metadata_items = search.get("nodes") if isinstance(search, dict) else None
+    total = search.get("issueCount") if isinstance(search, dict) else None
+    page_info = search.get("pageInfo") if isinstance(search, dict) else None
+    has_next_page = page_info.get("hasNextPage") if isinstance(page_info, dict) else None
+    if (
+        not isinstance(metadata_items, list)
+        or type(total) is not int
+        or total < len(metadata_items)
+        or len(metadata_items) > MAX_SEARCH_RESULTS
+        or type(has_next_page) is not bool
+        or any(not isinstance(item, dict) for item in metadata_items)
+    ):
+        raise ValueError("Gateway request metadata inventory is incomplete or malformed")
 
-    workflow_runs, _ = queue.api(
-        token, "GET", f"/repos/{owner}/{name}/actions/workflows/gateway-inbox-preview.yml/runs?per_page=100"
-    )
-    runs = workflow_runs.get("workflow_runs") if isinstance(workflow_runs, dict) else None
-    if not isinstance(runs, list) or any(not isinstance(item, dict) for item in runs):
-        raise ValueError("Gateway Preview workflow run inventory is malformed")
+    runs: list[dict[str, Any]] = []
+    for status in ("queued", "in_progress"):
+        workflow_payload, _ = queue.api(
+            token,
+            "GET",
+            f"/repos/{owner}/{name}/actions/workflows/gateway-inbox-preview.yml/runs?status={status}&per_page=25",
+        )
+        workflow_runs = workflow_payload.get("workflow_runs") if isinstance(workflow_payload, dict) else None
+        if not isinstance(workflow_runs, list) or any(not isinstance(item, dict) for item in workflow_runs):
+            raise ValueError("Gateway Preview workflow run inventory is malformed")
+        runs.extend(workflow_runs)
 
     scanned = 0
     dispatched: list[int] = []
     skipped: dict[str, int] = {}
-    for issue in items:
-        if scanned >= MAX_ISSUES_TO_INSPECT:
-            break
-        number = issue.get("number")
+    for metadata in metadata_items[:MAX_ISSUES_TO_INSPECT]:
+        number = metadata.get("number")
         if type(number) is not int or number <= 0:
-            raise ValueError("Gateway request search returned an invalid Issue number")
+            raise ValueError("Gateway request metadata search returned an invalid Issue number")
         scanned += 1
+        metadata_labels = (metadata.get("labels") or {}).get("nodes", [])
+        labels = {
+            label.get("name") for label in metadata_labels
+            if isinstance(label, dict) and isinstance(label.get("name"), str)
+        }
+        if labels & FINAL_LABELS:
+            skipped["finalized_or_manual_review"] = skipped.get("finalized_or_manual_review", 0) + 1
+            continue
         try:
-            comments = _comments(token, owner, name, number)
+            issue, _ = queue.api(token, "GET", f"/repos/{owner}/{name}/issues/{number}")
+        except queue.QueueAPIError as error:
+            if error.status == 404:
+                queue.mark_handled_http_error(error, 404)
+                skipped["issue_disappeared"] = skipped.get("issue_disappeared", 0) + 1
+                continue
+            raise
+        if not isinstance(issue, dict) or issue.get("number") != number:
+            raise ValueError("Gateway request Issue detail is malformed")
+        try:
+            comments = _comments(token, owner, name, number, repository_id)
         except (ValueError, queue.QueueAPIError, urllib.error.URLError):
             skipped["comment_inventory_unavailable"] = skipped.get("comment_inventory_unavailable", 0) + 1
             continue
@@ -190,11 +245,21 @@ def run(token: str, repository: str, now: int | None = None) -> dict[str, Any]:
         dispatched.append(number)
         if len(dispatched) >= MAX_RECOVERY_DISPATCHES_PER_RUN:
             break
-        if scanned >= MAX_ISSUES_TO_INSPECT:
-            break
 
-    return {"scanned": scanned, "dispatched_issue_numbers": dispatched, "skipped": skipped,
-            "search_total": total, "search_page_size": len(items), "inventory_complete": total == len(items)}
+    inventory_complete = (
+        total == len(metadata_items)
+        and scanned >= total
+        and not has_next_page
+    )
+    return {
+        "scanned": scanned,
+        "dispatched_issue_numbers": dispatched,
+        "skipped": skipped,
+        "search_total": total,
+        "search_page_size": len(metadata_items),
+        "search_has_next_page": has_next_page,
+        "inventory_complete": inventory_complete,
+    }
 
 
 def main() -> int:
@@ -206,6 +271,7 @@ def main() -> int:
             handle.write(f"scanned={result['scanned']}\n")
             handle.write(f"search_total={result['search_total']}\n")
             handle.write(f"search_page_size={result['search_page_size']}\n")
+            handle.write(f"search_has_next_page={str(result['search_has_next_page']).lower()}\n")
             handle.write(f"inventory_complete={str(result['inventory_complete']).lower()}\n")
     print(json.dumps(result, sort_keys=True))
     return 0
