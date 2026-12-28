@@ -20,7 +20,7 @@ REQUEST_MARKER = "gateway-request:v1"
 LIFECYCLE_MARKERS = ("gateway-queue:v1", "gateway-preview:v1", "gateway-inbox:v1", "gateway-result:v1")
 RECOVERY_MARKER = "gateway-preview-recovery:v1"
 FINAL_LABELS = {"gateway-result-unconfirmed", "gateway-manual-review", "gateway-reconciliation-required"}
-MAX_SEARCH_RESULTS = 100
+MAX_SEARCH_RESULTS = 25
 MAX_ISSUES_TO_INSPECT = 25
 MAX_RECOVERY_DISPATCHES_PER_RUN = 3
 MAX_RECOVERY_ATTEMPTS_PER_ISSUE = 3
@@ -116,8 +116,15 @@ def run(token: str, repository: str, now: int | None = None) -> dict[str, Any]:
         raise ValueError("Gateway token and repository are required")
     owner, name = repository.split("/", 1)
     now = int(datetime.now(timezone.utc).timestamp()) if now is None else now
+    lifecycle_exclusions = " ".join(
+        f'-in:comments "{marker}"' for marker in LIFECYCLE_MARKERS
+    )
+    query_text = (
+        f'repo:{repository} is:issue is:open in:body "{REQUEST_MARKER}" '
+        f"{lifecycle_exclusions}"
+    )
     query = urllib.parse.urlencode({
-        "q": f'repo:{repository} is:issue is:open in:body "{REQUEST_MARKER}"',
+        "q": query_text,
         "per_page": str(MAX_SEARCH_RESULTS), "sort": "created", "order": "asc",
     })
     search, _ = queue.api(token, "GET", f"/search/issues?{query}")
@@ -196,6 +203,10 @@ def main() -> int:
     if output:
         with open(output, "a", encoding="utf-8") as handle:
             handle.write(f"dispatch_count={len(result['dispatched_issue_numbers'])}\n")
+            handle.write(f"scanned={result['scanned']}\n")
+            handle.write(f"search_total={result['search_total']}\n")
+            handle.write(f"search_page_size={result['search_page_size']}\n")
+            handle.write(f"inventory_complete={str(result['inventory_complete']).lower()}\n")
     print(json.dumps(result, sort_keys=True))
     return 0
 
