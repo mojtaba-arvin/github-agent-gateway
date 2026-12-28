@@ -207,7 +207,8 @@ def _batch_targets(batch: GatewayBatch) -> set[str]:
 
 
 def _batch_worker_slots(batch: GatewayBatch) -> int:
-    return min(batch.worker_count, len(batch.target_groups()))
+    """Count bounded in-process target slots, not only matrix runner jobs."""
+    return batch.effective_target_slots
 
 
 def select_dispatchable_batches(active_entries, pending_entries):
