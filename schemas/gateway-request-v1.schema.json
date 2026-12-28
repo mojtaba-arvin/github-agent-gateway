@@ -145,9 +145,9 @@
                     "const": "preview"
                   },
                   "source_commit": {
-                    "const": "876d8c1164c120be2a3c0fba8c6c67045ab32bc2",
-                    "description": "Immutable Bootstrap v1.0.13 release commit 876d8c1164c120be2a3c0fba8c6c67045ab32bc2; this release registers the exact Gateway child v0.4.0 snapshot required for initial adoption.",
-                    "default": "876d8c1164c120be2a3c0fba8c6c67045ab32bc2"
+                    "const": "b00b2acac7c59a15b074aa71c5a049b4d317ac7b",
+                    "description": "Immutable Bootstrap v1.2.1 release commit b00b2acac7c59a15b074aa71c5a049b4d317ac7b; this release provides schema-v2 repository-administration override support and registers the exact Gateway child v0.4.0 snapshot required for initial adoption.",
+                    "default": "b00b2acac7c59a15b074aa71c5a049b4d317ac7b"
                   },
                   "profile": {
                     "const": "standard-agent"
@@ -176,6 +176,7 @@
                   "source_commit": {
                     "type": "string",
                     "enum": [
+                      "b00b2acac7c59a15b074aa71c5a049b4d317ac7b",
                       "876d8c1164c120be2a3c0fba8c6c67045ab32bc2",
                       "052716a23467266e4e081dc3482a72f58100dde3",
                       "ff348abf385b83321c51c683806499839613e701",
@@ -185,8 +186,8 @@
                       "9c9ee1d4e5d7c2e9502c37b5c2a2d93808f3cc4e",
                       "5a970416f0ad503f5f91aca231ab87ec5e30e6cb"
                     ],
-                    "description": "New initial-adoption Apply uses Bootstrap v1.0.13 (876d8c1164c120be2a3c0fba8c6c67045ab32bc2), distinct from the existing-adopter Template Update source. Previous approved pins, including v1.0.12 (052716a23467266e4e081dc3482a72f58100dde3), are compatibility-only for already-bound READY Preview plans.",
-                    "default": "876d8c1164c120be2a3c0fba8c6c67045ab32bc2"
+                    "description": "New initial-adoption Apply uses Bootstrap v1.2.1 (b00b2acac7c59a15b074aa71c5a049b4d317ac7b). The prior Bootstrap v1.0.13 release (876d8c1164c120be2a3c0fba8c6c67045ab32bc2), v1.0.12 (052716a23467266e4e081dc3482a72f58100dde3), and older approved pins are compatibility-only for already-bound READY Preview plans.",
+                    "default": "b00b2acac7c59a15b074aa71c5a049b4d317ac7b"
                   },
                   "profile": {
                     "const": "standard-agent"
