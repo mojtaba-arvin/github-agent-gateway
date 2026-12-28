@@ -119,8 +119,8 @@ jobs:
     timeout-minutes: 20
     strategy:
       fail-fast: false
-      # Five is the hard experimental ceiling; each manifest defaults to four.
-      # The digest-bound worker_count determines the actual matrix size.
+      # Five matrix shard runners is the hard ceiling. Each shard may run up to
+      # five independent target groups concurrently; aggregate slots are capped at twenty.
       max-parallel: 5
       matrix:
         include: ${{ fromJSON(needs.prepare.outputs.matrix) }}
@@ -149,13 +149,14 @@ jobs:
           repositories: ${{ join(matrix.repositories, ',') }}
           permission-metadata: read
 
-      - name: Execute this shard's target groups sequentially
+      - name: Execute independent target groups with bounded per-shard concurrency
         env:
           GH_TOKEN: ${{ github.token }}
           GH_APP_TOKEN: ${{ steps.target-token.outputs.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           GITHUB_RUN_ID: ${{ github.run_id }}
           GITHUB_RUN_ATTEMPT: ${{ github.run_attempt }}
+          TARGET_CONCURRENCY: ${{ matrix.target_concurrency }}
           TARGET_GROUPS_JSON: ${{ toJSON(matrix.target_groups) }}
         run: |
           python - <<'PY'
