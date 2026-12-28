@@ -3239,7 +3239,7 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
         if not _run_name_contains_request_input(yaml_text, request_input):
             raise TaskError("workflow must include the injected request ID in run-name for exact run correlation")
         reserved_inputs = [request_input]
-        for selector in ("source_issue_number_input", "actor_id_input", "actor_login_input"):
+        for selector in ("source_issue_number_input", "actor_id_input", "actor_login_input", "installation_id_input"):
             if selector in p:
                 reserved_inputs.append(p[selector])
         if "source_issue_number_input" in p:
@@ -3318,8 +3318,14 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
             key: ("true" if value is True else "false" if value is False else str(value) if type(value) in {int, float} else value)
             for key, value in p["inputs"].items()
         }
-        if request_input in inputs:
-            raise TaskError("request ID input is reserved and cannot be supplied by the caller")
+        reserved_names = [request_input] + [
+            p[name] for name in (
+                "source_issue_number_input", "actor_id_input",
+                "actor_login_input", "installation_id_input",
+            ) if name in p
+        ]
+        if any(name in inputs for name in reserved_names):
+            raise TaskError("Gateway-injected workflow inputs are reserved and cannot be supplied by the caller")
         inputs[request_input] = request.request_id
         if "source_issue_number_input" in p:
             if (type(source_issue_number) is not int or source_issue_number <= 0
@@ -3329,6 +3335,10 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
             inputs[p["source_issue_number_input"]] = str(source_issue_number)
             inputs[p["actor_id_input"]] = str(actor_id)
             inputs[p["actor_login_input"]] = actor_login
+        if "installation_id_input" in p:
+            if type(target_installation_id) is not int or target_installation_id <= 0:
+                raise TaskError("authenticated target App installation identity is unavailable")
+            inputs[p["installation_id_input"]] = str(target_installation_id)
         dispatch_response, _ = client.request(
             "POST",
             f"{repo}/actions/workflows/{workflow}/dispatches",
