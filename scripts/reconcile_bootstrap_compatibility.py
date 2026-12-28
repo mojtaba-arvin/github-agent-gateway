@@ -856,6 +856,7 @@ def classify_release_impact(baseline: dict[str, Any], target: dict[str, Any]) ->
                 unsafe.append({"code": "UPDATE_POLICY_SCHEMA_NOT_ADDITIVE_OPTIONAL", "path": path})
         else:
             unsafe.append({"code": "SCHEMA_FILE_CHANGED_WITHOUT_PATH_BOUND_MIGRATION", "path": path})
+    protocol_changed = manifest_schema_break or compatibility_contract_break or bool(schema_migration_paths)
     if compatibility_contract_break:
         protocol_migration_ids.update(
             migration_id for migration_id in migration_ids
