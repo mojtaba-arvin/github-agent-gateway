@@ -240,6 +240,7 @@ jobs:
           PY
 
       - name: Upload finalization report
+        id: upload-finalization
         if: always() && hashFiles('gateway-batch-finalization-report.json') != ''
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -248,17 +249,41 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-      - name: Download persisted finalization report
-        if: steps.finalize.outcome == 'success'
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          name: gateway-batch-${{ inputs.issue_number }}-finalization
-          path: finalization-readback
-
-      - name: Verify uploaded report bytes and final digest
+      - name: Download and verify persisted finalization report by exact artifact ID
+        if: steps.finalize.outcome == 'success' && steps.upload-finalization.outcome == 'success'
         env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ steps.upload-finalization.outputs.artifact-id }}
           EXPECTED_REPORT_SHA: ${{ steps.finalize.outputs.report_sha }}
-        run: python scripts/verify_gateway_batch_finalization.py --report-file finalization-readback/gateway-batch-finalization-report.json
+        run: |
+          set -euo pipefail
+          if [[ ! "${ARTIFACT_ID}" =~ ^[0-9]+$ ]]; then
+            echo "Finalization upload did not return a valid artifact ID." >&2
+            exit 1
+          fi
+          mkdir -p finalization-readback
+          artifact_url="${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/actions/artifacts/${ARTIFACT_ID}/zip"
+          archive_path="${RUNNER_TEMP}/gateway-batch-finalization-${ARTIFACT_ID}.zip"
+          delay=1
+          for attempt in 1 2 3 4 5 6; do
+            rm -f "${archive_path}"
+            if curl --fail --silent --show-error --location --proto-redir '=https' --max-time 60 \
+              -H "Accept: application/vnd.github+json" \
+              -H "Authorization: Bearer ${GH_TOKEN}" \
+              -H "X-GitHub-Api-Version: 2022-11-28" \
+              "${artifact_url}" --output "${archive_path}"; then
+              unzip -o "${archive_path}" -d finalization-readback
+              python scripts/verify_gateway_batch_finalization.py \
+                --report-file finalization-readback/gateway-batch-finalization-report.json
+              exit 0
+            fi
+            if [[ "${attempt}" -eq 6 ]]; then
+              echo "Finalization artifact ${ARTIFACT_ID} was not readable after six bounded attempts." >&2
+              exit 1
+            fi
+            sleep "${delay}"
+            delay=$((delay * 2))
+          done
 
       - name: Wake the durable batch queue after verified completion
         if: success() && steps.finalize.outputs.final_status == 'COMPLETED'
