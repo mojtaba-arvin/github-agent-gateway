@@ -108,7 +108,7 @@ def main() -> int:
         sys.stdout.write(line)
     print(
         f"Validated owner recovery Issue #{result['issue_number']} "
-        f"for {len(result['run_ids'])} exact run IDs."
+        f"in mode {result['mode']} for {len(result['run_ids'])} exact run IDs."
     )
     return 0
 
