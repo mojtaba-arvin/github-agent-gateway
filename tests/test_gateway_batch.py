@@ -56,6 +56,8 @@ def raw_batch_body(subrequests, *, batch_id="gateway-batch-20261227-abcd1234", c
     }
     if worker_count is not None:
         manifest["worker_count"] = worker_count
+    if target_concurrency is not None:
+        manifest["target_concurrency"] = target_concurrency
     if concurrency_profile is not None:
         manifest["concurrency_profile"] = concurrency_profile
     manifest["manifest_digest"] = compute_batch_digest(manifest)
