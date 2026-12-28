@@ -67,3 +67,15 @@ Consumer Preview replay is a separate, bounded rollout step. It must not be coup
 ## Acceptance
 
 Tests cover numeric SemVer ordering, strict checksum parsing, immutable provenance, invalid-superseded versus invalid-newest release handling in both reconciliation and consumer Preview, unorderable tags, transient download failures, workflow/PR diagnostics, preservation of old sources, separation from initial adoption, deterministic generation, and retry-safe issue/branch/PR behavior. A live acceptance run must verify a new descriptor, produce one PR, re-run as a no-op, pass the full Gateway PR gate, merge, publish a compatible Gateway release, and independently read back the release before any consumer Preview replay is eligible.
+
+
+## Additive release-contract classification
+
+The release-impact classifier remains fail-closed, but it distinguishes additive consumer evolution from changes that require a path-bound migration:
+
+- A schema file absent from the baseline is an additive managed-file addition only when the target manifest declares the exact path as `bootstrap-managed`, its `source_path` equals that path, and its manifest SHA-256 equals the verified release-archive digest. A new unmanaged schema, or any modification to an existing schema without a registered migration, remains unsafe.
+- An existing schema may gain only explicitly allowlisted optional definitions/properties and migration-enum values. The declared migration base must parse identically to the previous schema. For the `update-policy-v1` migration, the allowed additive enum extensions include `update-policy-v1`, `template-update-three-way-v1`, and `legacy-inspect-preserve-v1`; this does not authorize arbitrary enum or constraint changes.
+- A component-compatibility transition that retires an older supported pair requires a registered `gateway-capabilities-v1` or `gateway-capabilities-v2` migration on `.github/agent-capabilities.md`. The migration is accepted only when its `base_source_path` exists in the verified target archive and its SHA-256 equals the manifest-bound `base_sha256`.
+- Missing, stale, mismatched, or unrelated migration records do not authorize a compatibility break. Existing negative tests continue to require `INCOMPATIBLE_UNSAFE` for unregistered removals and non-additive schema changes.
+
+This keeps new managed schemas and explicitly registered compatibility transitions deployable without treating arbitrary schema or support-matrix changes as safe.
