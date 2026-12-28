@@ -63,19 +63,19 @@ The telemetry allowlist excludes repository names, URLs, request/response bodies
 
 ## Batch worker concurrency
 
-The Batch Apply matrix is capped at four concurrent target workers for the next controlled read-only profile in #17702 (20 logical subrequests / 4 workers), after the 10/2 cohort completed 10/10 with complete API telemetry and no secondary-limit signal. This is a test ceiling, not a capacity claim or authorization to exceed four. Keep same-target requests sequential inside one worker. The 20/4 cohort must measure the first four jobs' start delay separately from matrix throttling; revert to two if runner wait, API pressure, failures, or backlog growth are unacceptable. Never infer capacity from the GitHub-hosted plan's theoretical maximum.
+The Batch Apply matrix retains **four workers by default**. The immutable `gateway-batch:v1` manifest now accepts an optional `worker_count` field (integer 1–5); omission means four, and the field is covered by the canonical manifest digest. Five workers are an explicit, bounded experiment only—not a production default or capacity claim. The workflow hard-caps matrix parallelism at five, while the prepare job creates only the exact manifest-requested number of shards. Keep same-target requests sequential inside one worker and each shard token scoped to its exact repository set. Compare the five-worker cohort against the clean four-worker baseline using admission-to-terminal-readback, runner wait, API pressure, failures, and backlog slope. Never infer capacity from the GitHub-hosted plan's theoretical maximum.
 
 ## Provider content-generation boundary
 
 GitHub's published secondary-rate-limit guidance generally caps content-generating requests at 80/minute and 500/hour, including actions through the web UI, REST API, and GraphQL API. One Issue per logical request therefore cannot sustain 100 distinct Issues/minute (6,000 Issue creations/hour), even before Gateway marker writes, workflow dispatches, or target-side content creation. Increasing `queue_max_batch` or `dispatch_max_workers` does not remove this provider boundary.
 
-The 10/2 and 20/4 profiles above are bounded tuning steps for the existing single-request queue; they are not evidence that the one-Issue-per-request architecture can reach 100 logical requests/minute. ADR-0010 proposes a separate, repository-local `gateway-batch:v1` envelope: one durable Issue and one bounded batch workflow represent many read-only subrequests, with per-subrequest identity and results, a single queue-state writer, and sequential execution within each same-target worker group.
+The 10/2 and 20/4 profiles above are bounded tuning steps for the existing single-request queue; they are not evidence that the one-Issue-per-request architecture can reach 100 logical requests/minute. ADR-0010's repository-local `gateway-batch:v1` envelope is implemented: one durable Issue and one bounded batch workflow represent many read-only subrequests, with per-subrequest identity and results, a single queue-state writer, and sequential execution within each same-target worker group.
 
-Until the batch workflow and its recovery path are implemented and measured:
-- keep the current single-request path and production defaults unchanged;
+The batch workflow and recovery path are operational, but the live end-to-end 100/minute acceptance remains unmet:
+- keep the single-request path and production defaults unchanged;
 - do not claim 100 logical requests/minute;
 - do not claim 100 content-generating target mutations/minute;
-- restrict the proposed 100/minute target to read-only logical subrequests and measure write-heavy workloads separately.
+- restrict the batch target to read-only logical subrequests and measure write-heavy workloads separately.
 
 Reference: [ADR-0010 — Durable batch envelopes](../architecture/decisions/ADR-0010-durable-batch-envelopes.md) and [GitHub secondary rate limits](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api).
 
@@ -87,22 +87,30 @@ The post-merge evidence for PR #17685 is recorded in [the API usage baseline rep
 
 ## Live batch capacity evidence — 2026-12-27/28
 
-Two 100-subrequest cohorts now have verified finalization artifacts. Both are read-only metadata GET workloads; neither is evidence for content-generating writes.
+Three 100-subrequest cohorts now have verified finalization artifacts. All are read-only metadata GET workloads; none is evidence for content-generating writes.
 
 | Batch | Target pattern | Terminal outcomes | Admission → terminal state read-back | Observed end-to-end rate | Worker start → terminal state read-back | API elapsed (sum) |
 |---|---|---:|---:|---:|---:|---:|
 | [#18110](https://github.com/mojtaba-arvin/github-agent-gateway/issues/18110), [run #52145873555](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/52145873555) | 100 distinct repositories | 100/100 succeeded; 0 failed; 0 unresolved | 1,016,709 ms | 5.9/min | 106.709 s (56.2/min) | 42,094 ms |
 | [#18156](https://github.com/mojtaba-arvin/github-agent-gateway/issues/18156), [run #52152670705](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/52152670705) | 10 repositories × 10 reads | 100/100 succeeded; 0 failed; 0 unresolved | 568,672 ms | 10.55/min | 59.672 s (100.55/min) | 37,542 ms |
+| [#18229](https://github.com/mojtaba-arvin/github-agent-gateway/issues/18229), [run #52176134036](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/52176134036) | 100 distinct repositories, no active overlapping batch | 100/100 succeeded; 0 failed; 0 unresolved | 130,259 ms | 46.06/min | 64.260 s (93.37/min) | 43,738 ms |
 
-Both reports have complete per-subrequest API telemetry and no secondary-rate-limit signal. The API elapsed value is the sum of HTTP request durations, not wall-clock throughput. The distinct-target artifact was read back successfully on run attempt 2; that verification reused the existing artifact and did not replay target reads.
+All three reports have complete per-subrequest API telemetry and no secondary-rate-limit signal. The API elapsed value is the sum of HTTP request durations, not wall-clock throughput. The distinct-target artifact was read back successfully on run attempt 2; that verification reused the existing artifact and did not replay target reads.
 
 ### Queue and runner decomposition
 
 - The distinct-target batch was admitted at 17:19:22Z; its first worker job started at 17:34:32Z (910 s admission-to-worker-start). The four shard jobs were created together but started 9, 15, 29, and 41 seconds after creation. The finalizer waited 20 seconds for a runner. This manifest overlapped the repeated-target portfolio (including mojtaba-arvin/video-service), so the long admission delay includes intentional same-target serialization.
 - The fifth repeated-target cohort was admitted at 18:21:33Z; its first worker job started at 18:30:02Z (509 s admission-to-worker-start). Its four shards started within 2 seconds of one another, with 6–8 seconds of runner wait; the finalizer waited 7 seconds. Its worker path reached approximately 100.55 reads/minute, but the end-to-end rate was only 10.55/minute because the batch waited behind overlapping work.
 
-The 100/minute acceptance is an **end-to-end admission-to-terminal-readback** gate. The repeated-target worker-only rate does not qualify the system, and the distinct-target cohort did not meet 100/minute even after worker start. The current evidence points to two separate contributors: same-target queue serialization before dispatch and uneven runner acquisition across the four distinct-target shards. It does not justify increasing the four-shard ceiling yet.
+The 100/minute acceptance is an **end-to-end admission-to-terminal-readback** gate. The repeated-target worker-only rate does not qualify the system, and the distinct-target cohort did not meet 100/minute even after worker start. The current evidence points to two separate contributors: same-target queue serialization before dispatch and uneven runner acquisition across the four distinct-target shards. It does not justify changing the four-worker default; a separate manifest-bound five-worker experiment can now be run without changing that default.
 
 ### Next controlled measurement
 
-After the overlapping cohorts have drained, run one fresh 100-distinct-target read-only cohort using the same 100-repository manifest as #18110, with no active overlapping batch reservations. Record admission time, queue/lease wait, each job's created/started/completed timestamps and runner ID, terminal state read-back, API telemetry, backlog slope, and exact finalization-artifact digest. This isolates the scheduler from the earlier same-target serialization. Keep the 100/minute claim open until this clean cohort meets the full end-to-end window with no hidden backlog growth or unresolved requests.
+Use the clean #18229 100-distinct-target cohort as the four-worker baseline, then run a new manifest-bound `worker_count=5` cohort with no active overlapping batch reservations. Record admission time, queue/lease wait, each job's created/started/completed timestamps and runner ID, terminal state read-back, API telemetry, backlog slope, and exact finalization-artifact digest. Compare end-to-end admission-to-terminal-readback, not worker-only throughput. Keep the 100/minute claim open until the controlled cohort meets the full end-to-end window with no hidden backlog growth or unresolved requests.
+
+
+## 2026-12-28 clean distinct-target batch and immediate-wake optimization
+
+Batch [#18229](https://github.com/mojtaba-arvin/github-agent-gateway/issues/18229) completed 100/100 read-only metadata requests with complete telemetry and verified finalization artifact #18002307071. Admission-to-terminal-readback was 130,259 ms, or **46.06 logical requests/minute**; capacity qualification remained false. The first worker started 66 seconds after admission; worker-start-to-readback was 64.260 seconds (about 93.37/minute). The earlier 100-distinct cohort's 910-second delay was primarily same-target overlap; this clean cohort had no active overlapping batch reservation.
+
+PR [#18233](https://github.com/mojtaba-arvin/github-agent-gateway/pull/18233) moved immediate queue draining inline into the serialized batch-admission workflow. This removes the separate batch-queue workflow hop for newly admitted batches while preserving the same durable queue writer and scheduled/manual recovery path. The next controlled step is a manifest-bound five-worker experiment using `worker_count=5`; the default remains four. Record exact worker creation/start/completion, runner IDs, admission-to-terminal-readback, API telemetry, backlog slope, and artifact digest. Do not change production defaults or claim capacity from worker-only timing.

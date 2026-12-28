@@ -89,6 +89,12 @@
           }
         }
       }
+    },
+    "worker_count": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 5,
+      "description": "Optional manifest-bound worker count for controlled read-only batch execution. Omitted values default to four; five is an explicit experiment-only ceiling."
     }
   }
 }

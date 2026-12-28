@@ -30,23 +30,28 @@ def request(request_id: str, repository: str, *, operation: str = "rest.reposito
     }
 
 
-def batch_body(subrequests, *, batch_id="gateway-batch-20261227-abcd1234", created_at="2026-12-27T06:00:00Z"):
-    return build_batch_body({
-        "schema_version": 1,
-        "batch_id": batch_id,
-        "created_at": created_at,
-        "subrequests": subrequests,
-    })
-
-
-
-def raw_batch_body(subrequests, *, batch_id="gateway-batch-20261227-abcd1234", created_at="2026-12-27T06:00:00Z"):
+def batch_body(subrequests, *, batch_id="gateway-batch-20261227-abcd1234", created_at="2026-12-27T06:00:00Z", worker_count=None):
     manifest = {
         "schema_version": 1,
         "batch_id": batch_id,
         "created_at": created_at,
         "subrequests": subrequests,
     }
+    if worker_count is not None:
+        manifest["worker_count"] = worker_count
+    return build_batch_body(manifest)
+
+
+
+def raw_batch_body(subrequests, *, batch_id="gateway-batch-20261227-abcd1234", created_at="2026-12-27T06:00:00Z", worker_count=None):
+    manifest = {
+        "schema_version": 1,
+        "batch_id": batch_id,
+        "created_at": created_at,
+        "subrequests": subrequests,
+    }
+    if worker_count is not None:
+        manifest["worker_count"] = worker_count
     manifest["manifest_digest"] = compute_batch_digest(manifest)
     return BATCH_MARKER + "\n" + json.dumps(manifest, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
@@ -68,6 +73,31 @@ class GatewayBatchRequestTests(unittest.TestCase):
         )
         parsed = parse_batch_body(body)
         self.assertEqual(parsed.manifest_digest, body.split('"manifest_digest":"', 1)[1].split('"', 1)[0])
+
+    def test_worker_count_defaults_to_four_and_five_is_digest_bound(self):
+        entries = [item(request("gateway-20261227-0001", "mojtaba-arvin/repo-one"), "idempotency-key-0001")]
+        self.assertEqual(parse_batch_body(batch_body(entries)).worker_count, 4)
+        five_worker_body = batch_body(entries, worker_count=5)
+        self.assertEqual(parse_batch_body(five_worker_body).worker_count, 5)
+        tampered = json.loads(five_worker_body.split("\n", 1)[1])
+        tampered["worker_count"] = 4
+        with self.assertRaisesRegex(BatchRequestError, "digest"):
+            parse_batch_body(BATCH_MARKER + "\n" + json.dumps(tampered))
+
+        _, built_body = build_batch_issue(
+            "gateway-batch-20261227-abcd1234",
+            ["mojtaba-arvin/repo-one"],
+            "2026-12-27T06:00:00Z",
+            worker_count=5,
+        )
+        self.assertEqual(parse_batch_body(built_body).worker_count, 5)
+
+    def test_worker_count_rejects_boolean_and_out_of_bounds_values(self):
+        entries = [item(request("gateway-20261227-0001", "mojtaba-arvin/repo-one"), "idempotency-key-0001")]
+        for value in (True, 0, 6, "5"):
+            with self.subTest(worker_count=value):
+                with self.assertRaisesRegex(BatchRequestError, "worker_count"):
+                    parse_batch_body(raw_batch_body(entries, worker_count=value))
 
     def test_valid_public_batch_parses_and_groups_distinct_targets(self):
         body = batch_body([
@@ -225,10 +255,20 @@ class GatewayBatchRequestTests(unittest.TestCase):
         with self.assertRaises(BatchRequestError):
             parse_batch_body(raw_batch_body([entry], created_at="2026-12-27T06:00:00"))
 
+    def test_apply_workflow_hard_caps_and_uses_manifest_worker_count(self):
+        root = Path(__file__).resolve().parents[1]
+        workflow = (root / ".github" / "workflows" / "gateway-inbox-batch-apply.yml").read_text(encoding="utf-8")
+        prepare = (root / "scripts" / "prepare_gateway_batch_apply.py").read_text(encoding="utf-8")
+        self.assertIn("max-parallel: 5", workflow)
+        self.assertIn("max_workers=admission.batch.worker_count", prepare)
+
     def test_schema_documents_the_same_read_only_bounds(self):
         schema_path = Path(__file__).resolve().parents[1] / "schemas" / "gateway-batch-v1.schema.json"
         schema = json.loads(schema_path.read_text(encoding="utf-8"))
         self.assertEqual(schema["properties"]["subrequests"]["maxItems"], 100)
+        self.assertEqual(schema["properties"]["worker_count"]["minimum"], 1)
+        self.assertEqual(schema["properties"]["worker_count"]["maximum"], 5)
+        self.assertNotIn("worker_count", schema["required"])
         self.assertEqual(
             schema["properties"]["subrequests"]["items"]["properties"]["request"]["properties"]["operation"]["const"],
             "rest.repository.metadata.get",

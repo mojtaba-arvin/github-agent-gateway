@@ -29,6 +29,13 @@ class BatchWorkerShardingTests(unittest.TestCase):
         self.assertEqual(sum(len(shard["repositories"]) for shard in shards), 100)
         self.assertEqual({shard["owner"] for shard in shards}, {"octo"})
 
+    def test_one_hundred_targets_can_use_five_manifest_requested_workers(self):
+        shards = build_worker_shards([group(index) for index in range(1, 101)], max_workers=5)
+        self.assertEqual(len(shards), 5)
+        self.assertEqual([len(shard["target_groups"]) for shard in shards], [20, 20, 20, 20, 20])
+        self.assertEqual(sum(len(shard["repositories"]) for shard in shards), 100)
+        self.assertEqual({shard["owner"] for shard in shards}, {"octo"})
+
     def test_sharding_is_deterministic_independent_of_input_order(self):
         groups = [group(index) for index in range(1, 18)]
         forward = build_worker_shards(groups, max_workers=4)

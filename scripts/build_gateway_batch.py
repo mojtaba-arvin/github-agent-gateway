@@ -16,7 +16,12 @@ from gateway.batch_request import build_batch_body, parse_batch_body
 from gateway.task import strict_json_loads
 
 
-def build_batch_issue(batch_id: str, repositories: list[str], created_at: str | None = None) -> tuple[str, str]:
+def build_batch_issue(
+    batch_id: str,
+    repositories: list[str],
+    created_at: str | None = None,
+    worker_count: int | None = None,
+) -> tuple[str, str]:
     if not isinstance(repositories, list) or not repositories or len(repositories) > 100:
         raise ValueError("repositories must contain between 1 and 100 entries")
     if any(not isinstance(repository, str) for repository in repositories):
@@ -36,12 +41,15 @@ def build_batch_issue(batch_id: str, repositories: list[str], created_at: str | 
             },
             "idempotency_key": f"{batch_id}:{suffix}",
         })
-    body = build_batch_body({
+    manifest = {
         "schema_version": 1,
         "batch_id": batch_id,
         "created_at": created_at,
         "subrequests": subrequests,
-    })
+    }
+    if worker_count is not None:
+        manifest["worker_count"] = worker_count
+    body = build_batch_body(manifest)
     batch = parse_batch_body(body)
     title = f"[Gateway Batch] {batch.batch_id} — {len(batch.subrequests)} read-only requests"
     return title, body
@@ -52,6 +60,12 @@ def main() -> int:
     parser.add_argument("--batch-id", required=True, help="Unique gateway-batch-YYYYMMDD-<8-24 lowercase chars> identifier")
     parser.add_argument("--input", required=True, help="JSON file containing an array of public repository full names")
     parser.add_argument("--created-at", help="ISO-8601 timestamp with timezone; defaults to current UTC")
+    parser.add_argument(
+        "--worker-count",
+        type=int,
+        choices=range(1, 6),
+        help="Manifest-bound worker count (1–5); omitted manifests retain the four-worker default",
+    )
     args = parser.parse_args()
     try:
         raw = strict_json_loads(Path(args.input).read_text(encoding="utf-8"))
@@ -60,7 +74,7 @@ def main() -> int:
     if not isinstance(raw, list):
         raise SystemExit("Input JSON must be an array of repository full names")
     try:
-        title, body = build_batch_issue(args.batch_id, raw, args.created_at)
+        title, body = build_batch_issue(args.batch_id, raw, args.created_at, args.worker_count)
     except Exception as exc:
         raise SystemExit(f"Invalid Gateway Batch v1 input: {exc}") from None
     print(title)

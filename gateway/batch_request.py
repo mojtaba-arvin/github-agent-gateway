@@ -28,9 +28,13 @@ READ_ONLY_BATCH_OPERATIONS = frozenset({"rest.repository.metadata.get"})
 BATCH_ID_RE = re.compile(r"^gateway-batch-[0-9]{8}-[a-z0-9]{8,24}$")
 IDEMPOTENCY_KEY_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$")
 DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
-BATCH_FIELDS = frozenset({
+BATCH_REQUIRED_FIELDS = frozenset({
     "schema_version", "batch_id", "created_at", "manifest_digest", "subrequests"
 })
+BATCH_OPTIONAL_FIELDS = frozenset({"worker_count"})
+BATCH_FIELDS = BATCH_REQUIRED_FIELDS | BATCH_OPTIONAL_FIELDS
+DEFAULT_WORKER_COUNT = 4
+MAX_MANIFEST_WORKER_COUNT = 5
 
 
 class BatchRequestError(ValueError):
@@ -55,6 +59,7 @@ class GatewayBatch:
     created_at: str
     manifest_digest: str
     subrequests: tuple[BatchSubrequest, ...]
+    worker_count: int = DEFAULT_WORKER_COUNT
 
     def target_groups(self) -> tuple[BatchTargetGroup, ...]:
         """Group same-target work into one worker; the worker must execute serially."""
@@ -120,10 +125,17 @@ def parse_batch_body(
         data = strict_json_loads("\n".join(lines[1:]).strip())
     except (json.JSONDecodeError, TypeError, TaskError, ValueError) as exc:
         raise BatchRequestError("batch must be valid JSON without duplicate keys") from exc
-    if not isinstance(data, dict) or set(data) != BATCH_FIELDS:
+    if (
+        not isinstance(data, dict)
+        or not BATCH_REQUIRED_FIELDS.issubset(data)
+        or set(data) - BATCH_FIELDS
+    ):
         raise BatchRequestError(
-            "batch must contain exactly schema_version, batch_id, created_at, manifest_digest, and subrequests"
+            "batch must contain the required schema_version, batch_id, created_at, manifest_digest, and subrequests fields, with only the optional worker_count field"
         )
+    worker_count = data.get("worker_count", DEFAULT_WORKER_COUNT)
+    if type(worker_count) is not int or not 1 <= worker_count <= MAX_MANIFEST_WORKER_COUNT:
+        raise BatchRequestError("worker_count must be an integer between 1 and 5")
     if type(data["schema_version"]) is not int or data["schema_version"] != 1:
         raise BatchRequestError("unsupported batch schema_version")
     batch_id = data["batch_id"]
@@ -202,4 +214,5 @@ def parse_batch_body(
         created_at=created_at,
         manifest_digest=supplied_digest,
         subrequests=tuple(subrequests),
+        worker_count=worker_count,
     )
