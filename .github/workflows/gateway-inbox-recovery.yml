@@ -96,6 +96,21 @@ jobs:
           GATEWAY_GH_TOKEN_CREDENTIAL_KIND: job_token
         run: python scripts/recover_unadmitted_gateway_requests.py
 
+      - name: Record unadmitted recovery outcome
+        if: always()
+        env:
+          OUTCOME: ${{ steps.unadmitted.outcome }}
+          DISPATCH_COUNT: ${{ steps.unadmitted.outputs.dispatch_count || '0' }}
+        run: |
+          {
+            echo "## Unadmitted Gateway request recovery"
+            if [[ "$OUTCOME" == "success" ]]; then
+              echo "Recovery scan completed; accepted Preview dispatches: $DISPATCH_COUNT."
+            else
+              echo "Recovery scan failed (continue-on-error preserved); see step logs. Stale-run recovery and queue reconciliation continue."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Upload sanitized stale-run recovery API usage
         if: always() && hashFiles('gateway-stale-run-recovery-api-usage.json') != ''
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
