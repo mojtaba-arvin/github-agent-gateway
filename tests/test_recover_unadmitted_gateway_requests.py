@@ -30,6 +30,25 @@ def issue(number=10, *, created=None, labels=None):
     }
 
 
+def metadata(number=10, *, labels=None):
+    return {
+        "number": number,
+        "labels": {"nodes": [{"name": value} for value in (labels or [])]},
+    }
+
+
+def graphql_search(total, nodes, *, has_next=False):
+    return {
+        "data": {
+            "search": {
+                "issueCount": total,
+                "pageInfo": {"hasNextPage": has_next},
+                "nodes": nodes,
+            }
+        }
+    }
+
+
 def recovery_comment(attempt=1, *, at=None):
     at = at or datetime.fromtimestamp(NOW - 3600, timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
     return {"body": recovery.RECOVERY_MARKER + "\n" + json.dumps({
@@ -86,15 +105,20 @@ class UnadmittedGatewayRequestRecoveryTests(unittest.TestCase):
 
         def fake_api(token, method, path, payload=None):
             calls.append((method, path, payload))
-            if path.startswith("/search/issues?"):
-                query = urllib.parse.parse_qs(urllib.parse.urlsplit(path).query)
-                self.assertEqual(query["per_page"], ["25"])
+            if path.startswith("/graphql?"):
+                params = urllib.parse.parse_qs(urllib.parse.urlsplit(path).query)
+                variables = json.loads(params["variables"][0])
+                self.assertEqual(variables["first"], 25)
                 for marker in recovery.LIFECYCLE_MARKERS:
-                    self.assertIn(f'-in:comments "{marker}"', query["q"][0])
-                return {"total_count": 1, "items": [source]}, {}
-            if path.endswith("/issues/10/comments?per_page=100"):
-                return [], {}
-            if path.endswith("/actions/workflows/gateway-inbox-preview.yml/runs?per_page=100"):
+                    self.assertIn(f'-in:comments "{marker}"', variables["q"])
+                for label in recovery.FINAL_LABELS:
+                    self.assertIn(f"-label:{label}", variables["q"])
+                return graphql_search(1, [metadata(10)]), {}
+            if path == "/repos/owner/gateway/issues/10":
+                return source, {}
+            if path.endswith("/actions/workflows/gateway-inbox-preview.yml/runs?status=queued&per_page=25"):
+                return {"workflow_runs": []}, {}
+            if path.endswith("/actions/workflows/gateway-inbox-preview.yml/runs?status=in_progress&per_page=25"):
                 return {"workflow_runs": []}, {}
             if path.endswith("/actions/workflows/gateway-inbox-preview.yml/dispatches"):
                 return None, {}
@@ -102,8 +126,18 @@ class UnadmittedGatewayRequestRecoveryTests(unittest.TestCase):
                 return {"id": 123}, {}
             raise AssertionError(path)
 
-        with patch.object(recovery.queue, "api", side_effect=fake_api):
+        with patch.object(recovery.queue, "api", side_effect=fake_api), patch.object(
+            recovery.queue, "bounded_pages", return_value=([], True)
+        ) as comments_page:
             result = recovery.run("token", "owner/gateway", now=NOW)
+        comments_page.assert_called_once_with(
+            "token",
+            "/repos/owner/gateway/issues/10/comments?per_page=25",
+            "owner/gateway",
+            "",
+            max_pages=recovery.MAX_COMMENT_PAGES,
+            max_records=recovery.MAX_COMMENTS_PER_ISSUE,
+        )
 
         self.assertEqual(result["dispatched_issue_numbers"], [10])
         dispatch = next(call for call in calls if call[1].endswith("/gateway-inbox-preview.yml/dispatches"))
@@ -113,34 +147,40 @@ class UnadmittedGatewayRequestRecoveryTests(unittest.TestCase):
         self.assertIn('"attempt": 1', receipt[2]["body"])
 
     def test_run_reports_incomplete_inventory_from_bounded_search_page(self):
-        sources = [issue(number) for number in range(10, 35)]
+        sources = {number: issue(number) for number in range(10, 35)}
         calls = []
-        search_queries = []
+        search_variables = []
 
         def fake_api(token, method, path, payload=None):
             calls.append((method, path, payload))
-            if path.startswith("/search/issues?"):
-                query = urllib.parse.parse_qs(urllib.parse.urlsplit(path).query)
-                search_queries.append(query)
-                return {"total_count": 26, "items": sources}, {}
-            if path.endswith("/actions/workflows/gateway-inbox-preview.yml/runs?per_page=100"):
+            if path.startswith("/graphql?"):
+                params = urllib.parse.parse_qs(urllib.parse.urlsplit(path).query)
+                variables = json.loads(params["variables"][0])
+                search_variables.append(variables)
+                return graphql_search(26, [metadata(number) for number in range(10, 35)], has_next=True), {}
+            if path.startswith("/repos/owner/gateway/issues/") and "/comments" not in path:
+                number = int(path.rsplit("/", 1)[1])
+                return sources[number], {}
+            if path.endswith("/actions/workflows/gateway-inbox-preview.yml/runs?status=queued&per_page=25"):
                 return {"workflow_runs": []}, {}
-            if path.endswith("/comments?per_page=100"):
-                return [], {}
+            if path.endswith("/actions/workflows/gateway-inbox-preview.yml/runs?status=in_progress&per_page=25"):
+                return {"workflow_runs": []}, {}
             if path.endswith("/actions/workflows/gateway-inbox-preview.yml/dispatches"):
                 return None, {}
             if path.endswith("/comments"):
                 return {"id": 123}, {}
             raise AssertionError(path)
 
-        with patch.object(recovery.queue, "api", side_effect=fake_api):
+        with patch.object(recovery.queue, "api", side_effect=fake_api), patch.object(
+            recovery.queue, "bounded_pages", return_value=([], True)
+        ):
             result = recovery.run("token", "owner/gateway", now=NOW)
 
-        self.assertEqual(search_queries[0]["per_page"], ["25"])
-        for marker in recovery.LIFECYCLE_MARKERS:
-            self.assertIn(f'-in:comments "{marker}"', search_queries[0]["q"][0])
+        self.assertEqual(search_variables[0]["first"], 25)
+        self.assertIn("sort:created-asc", search_variables[0]["q"])
         self.assertEqual(result["search_total"], 26)
         self.assertEqual(result["search_page_size"], 25)
+        self.assertTrue(result["search_has_next_page"])
         self.assertFalse(result["inventory_complete"])
         self.assertEqual(result["scanned"], 3)
         self.assertEqual(len(result["dispatched_issue_numbers"]), 3)
@@ -151,6 +191,7 @@ class UnadmittedGatewayRequestRecoveryTests(unittest.TestCase):
             "dispatched_issue_numbers": [10, 11],
             "search_total": 26,
             "search_page_size": 25,
+            "search_has_next_page": True,
             "inventory_complete": False,
             "skipped": {},
         }
@@ -165,6 +206,7 @@ class UnadmittedGatewayRequestRecoveryTests(unittest.TestCase):
         self.assertIn("scanned=3", rendered)
         self.assertIn("search_total=26", rendered)
         self.assertIn("search_page_size=25", rendered)
+        self.assertIn("search_has_next_page=true", rendered)
         self.assertIn("inventory_complete=false", rendered)
 
     def test_active_preview_run_prevents_duplicate_dispatch(self):
@@ -173,18 +215,22 @@ class UnadmittedGatewayRequestRecoveryTests(unittest.TestCase):
 
         def fake_api(token, method, path, payload=None):
             calls.append((method, path, payload))
-            if path.startswith("/search/issues?"):
-                return {"total_count": 1, "items": [source]}, {}
-            if path.endswith("/issues/10/comments?per_page=100"):
-                return [], {}
-            if path.endswith("/actions/workflows/gateway-inbox-preview.yml/runs?per_page=100"):
+            if path.startswith("/graphql?"):
+                return graphql_search(1, [metadata(10)]), {}
+            if path == "/repos/owner/gateway/issues/10":
+                return source, {}
+            if path.endswith("/actions/workflows/gateway-inbox-preview.yml/runs?status=queued&per_page=25"):
+                return {"workflow_runs": []}, {}
+            if path.endswith("/actions/workflows/gateway-inbox-preview.yml/runs?status=in_progress&per_page=25"):
                 return {"workflow_runs": [{
                     "event": "workflow_dispatch", "status": "in_progress",
                     "name": "Gateway Issue Inbox preview / issue-10",
                 }]}, {}
             raise AssertionError(path)
 
-        with patch.object(recovery.queue, "api", side_effect=fake_api):
+        with patch.object(recovery.queue, "api", side_effect=fake_api), patch.object(
+            recovery.queue, "bounded_pages", return_value=([], True)
+        ):
             result = recovery.run("token", "owner/gateway", now=NOW)
 
         self.assertEqual(result["dispatched_issue_numbers"], [])
