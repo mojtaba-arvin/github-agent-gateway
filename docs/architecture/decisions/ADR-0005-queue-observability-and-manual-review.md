@@ -168,7 +168,7 @@ run with an assigned job, and every ambiguous source remain untouched.
 
 
 An owner may also start this recovery immediately with a repository-local
-`[Gateway Recovery]` Issue whose first body line is `gateway-recovery:v1` and
+`fix(recovery):` Issue whose first body line is `gateway-recovery:v1` and
 whose `run_ids=` field lists one to five exact run IDs. The recovery workflow
 accepts this issue-opened event only when the author login matches the
 repository owner; its validation script re-fetches the Issue and verifies the
