@@ -122,8 +122,9 @@ def build_worker_shards(
     """Distribute target groups round-robin across bounded worker shards.
 
     A repository is indivisible: all of its subrequests stay together and are
-    executed sequentially by one worker. Independent repositories may share a
-    shard. The App token for each shard is scoped to exactly its repository set.
+    executed sequentially by one target-group executor. Independent repositories
+    may share a shard and execute concurrently under the manifest-bound target
+    concurrency. The App token for each shard is scoped to exactly its repository set.
     """
     if type(max_workers) is not int or not 1 <= max_workers <= 20:
         raise BatchShardingError("max_workers must be between 1 and 20")
