@@ -198,13 +198,33 @@ class EvidenceReleaseTests(unittest.TestCase):
         self.assertEqual(result["data"]["role"], "claim")
         self.assertEqual(result["data"]["tag_name"], tag_name)
 
-    def test_successful_completed_image_run_can_be_reconciled(self):
+    def test_completed_successful_image_run_cannot_create_a_new_release(self):
         tag_name = tag_for("preflight")
         client = EvidenceReleaseClient(role="preflight", tag_name=tag_name,
             run_overrides={"status": "completed", "conclusion": "success"})
+        with self.assertRaises(TaskError):
+            self.execute_request(client)
+        self.assertEqual(client.mutations, [])
+
+    def test_completed_successful_image_run_can_reconcile_an_exact_existing_release(self):
+        tag_name = tag_for("preflight")
+        body = evidence_body("preflight", tag_name, TARGET_SHA, RUN_ID, ATTEMPT)
+        existing = {
+            "id": 77, "html_url": "https://example.invalid/release",
+            "tag_name": tag_name, "name": tag_name,
+            "body": body + "Asset: preflight.tar.gz\\nRead-back: verified\\n",
+            "draft": False, "prerelease": False,
+            "published_at": "2026-12-28T17:00:00Z",
+            "assets": [{"name": "preflight.tar.gz"}],
+        }
+        client = EvidenceReleaseClient(role="preflight", tag_name=tag_name,
+            existing_release=existing,
+            run_overrides={"status": "completed", "conclusion": "success"})
         result = self.execute_request(client)
         self.assertEqual(result["status"], "ok")
+        self.assertFalse(result["data"]["created"])
         self.assertTrue(result["data"]["verified"])
+        self.assertEqual(client.mutations, [])
 
     def test_exact_existing_release_is_idempotently_reused_after_asset_upload(self):
         body = evidence_body("preflight", tag_for("preflight"), TARGET_SHA, RUN_ID, ATTEMPT)
