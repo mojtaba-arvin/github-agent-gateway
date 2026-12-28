@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/mojtaba-arvin/github-agent-gateway/blob/main/schemas/trusted-bootstrap-repair-v1.schema.json",
+  "title": "Trusted Bootstrap Repair v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "request_id", "repository", "default_branch", "base_sha", "head_sha", "profile", "actor", "source_issue_number", "changes"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "request_id": {"type": "string", "minLength": 8, "maxLength": 128, "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$"},
+    "repository": {"type": "string", "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"},
+    "default_branch": {"type": "string", "minLength": 1, "maxLength": 200, "pattern": "^[A-Za-z0-9._/-]+$"},
+    "base_sha": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+    "head_sha": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+    "profile": {"enum": ["compare-api-head-sha-v1", "bootstrap-protected-self-test-v1"]},
+    "actor": {
+      "type": "object", "additionalProperties": false, "required": ["id", "login"],
+      "properties": {
+        "id": {"type": "integer", "minimum": 1},
+        "login": {"type": "string", "minLength": 1, "maxLength": 39, "pattern": "^[A-Za-z0-9-]+$"}
+      }
+    },
+    "source_issue_number": {"type": "integer", "minimum": 1},
+    "changes": {
+      "type": "array", "minItems": 1, "maxItems": 1,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["path", "expected_current_sha256", "proposed_sha256"],
+        "properties": {
+          "path": {"type": "string"},
+          "expected_current_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+          "proposed_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"profile": {"const": "compare-api-head-sha-v1"}}, "required": ["profile"]},
+      "then": {
+        "properties": {
+          "repository": {"const": "mojtaba-arvin/resilient-delivery"},
+          "changes": {"items": {"properties": {"path": {"const": "scripts/check_commit_identity.py"}}}}
+        }
+      }
+    },
+    {
+      "if": {"properties": {"profile": {"const": "bootstrap-protected-self-test-v1"}}, "required": ["profile"]},
+      "then": {
+        "properties": {
+          "repository": {"const": "mojtaba-arvin/github-repository-bootstrap"},
+          "changes": {"items": {"properties": {"path": {"const": "tests/fixtures/trusted-bootstrap-repair-test.txt"}}}}
+        }
+      }
+    }
+  ]
+}

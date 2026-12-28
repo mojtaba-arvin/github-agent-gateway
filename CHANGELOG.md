@@ -6,7 +6,10 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ## [Unreleased]
 
+## [0.8.4] - 2026-12-28
+
 ### Fixed
+- Pass the authenticated Gateway App ID and target installation ID to `workflow.dispatch`, allowing protected target workflows to validate their App installation identity.
 - Reconcile the exact accepted tag, ref, and workflow-dispatch sequence after an unconfirmed release result; verify the correlated workflow run, named artifact, published Release metadata, and SHA-256 asset digests, then resolve as published without authorizing any replay.
 
 ## [0.8.3] - 2026-12-27

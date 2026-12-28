@@ -345,7 +345,7 @@ class FakeClient:
         if "/commits/" in path:
             return {"sha": SHA}
         if "/contents/.github/workflows/ci.yml" in path:
-            yaml = "run-name: ci / ${{ inputs.gateway_request_id }}\non:\n  workflow_dispatch:\n    inputs:\n      gateway_request_id:\n      gateway_source_issue_number:\n      gateway_requester_id:\n      gateway_requester_login:\n"
+            yaml = "run-name: ci / ${{ inputs.gateway_request_id }}\non:\n  workflow_dispatch:\n    inputs:\n      gateway_request_id:\n      gateway_source_issue_number:\n      gateway_requester_id:\n      gateway_requester_login:\n      gateway_installation_id:\n"
             return {"content": base64.b64encode(yaml.encode()).decode()}
         if path.endswith("/actions/runs/123"):
             return {"id": 123, "workflow_id": 77, "path": ".github/workflows/ci.yml@refs/heads/main",
@@ -1169,6 +1169,35 @@ class P0WorkflowExecutionTests(unittest.TestCase):
                 })
         self.assertEqual(client.calls, [])
         self.assertEqual(client.get_calls, [])
+
+    def test_workflow_dispatch_injects_authenticated_target_installation_id(self):
+        client = FakeClient()
+        params = {
+            "workflow": "ci.yml",
+            "ref": "main",
+            "inputs": {"task_body": "trusted-bootstrap-repair:v1"},
+            "request_id_input": "gateway_request_id",
+            "source_issue_number_input": "gateway_source_issue_number",
+            "actor_id_input": "gateway_requester_id",
+            "actor_login_input": "gateway_requester_login",
+            "installation_id_input": "gateway_installation_id",
+        }
+        with patch("gateway.api_executor.GitHubClient", return_value=client), patch("gateway.api_executor.time.sleep"):
+            result = execute(
+                request("workflow.dispatch", params),
+                "app-token",
+                source_issue_number=18460,
+                actor_id=6056661,
+                actor_login="mojtaba-arvin",
+                target_installation_id=987654,
+            )
+        self.assertEqual(result["status"], "dispatched")
+        self.assertEqual(client.dispatch_payload["inputs"]["gateway_installation_id"], "987654")
+        self.assertEqual(client.dispatch_payload["inputs"]["gateway_source_issue_number"], "18460")
+        self.assertEqual(client.dispatch_payload["inputs"]["gateway_requester_id"], "6056661")
+        self.assertEqual(client.dispatch_payload["inputs"]["gateway_requester_login"], "mojtaba-arvin")
+        self.assertNotIn("installation_id", client.dispatch_payload["inputs"])
+
 
     def test_workflow_dispatch_uses_returned_run_details_without_post_dispatch_polling(self):
         client = FakeClient()

@@ -10,13 +10,12 @@ from pathlib import Path
 from typing import Any
 
 from reconcile_bootstrap_compatibility import (
-    BOOTSTRAP_REPOSITORY,
     GATEWAY_REPOSITORY,
     GitHub,
     ReconcileError,
     classify_release_impact,
+    discover,
     semver,
-    verify_release,
 )
 from bootstrap_consumer_rollout_report import REPORT_FILENAME, write_failure_report
 
@@ -54,13 +53,15 @@ def rollout_baseline(gh: GitHub) -> dict[str, str]:
 
 def classify_latest(gh: GitHub) -> dict[str, Any]:
     baseline_pin = rollout_baseline(gh)
-    baseline_payload = gh.api(
-        "GET",
-        f"/repos/{BOOTSTRAP_REPOSITORY}/releases/tags/{baseline_pin['tag']}",
+    verified_releases = discover(gh)
+    baseline = next(
+        (release for release in verified_releases if release.get("tag") == baseline_pin["tag"]),
+        None,
     )
-    baseline = verify_release(gh, baseline_payload)
     if baseline is None:
-        raise ReconcileError("Gateway consumer rollout baseline cannot be verified against its immutable release")
+        raise ReconcileError(
+            "Gateway consumer rollout baseline cannot be verified against its immutable release"
+        )
     for field in (
         "version",
         "tag",
@@ -73,22 +74,12 @@ def classify_latest(gh: GitHub) -> dict[str, Any]:
         if baseline.get(field) != baseline_pin[field]:
             raise ReconcileError(f"Gateway consumer rollout baseline provenance mismatch: {field}")
 
-    newer_payloads = []
-    for release in gh.pages(f"/repos/{BOOTSTRAP_REPOSITORY}/releases"):
-        if release.get("draft") or release.get("prerelease") or not release.get("published_at"):
-            continue
-        tag = release.get("tag_name", "")
-        if not isinstance(tag, str) or not tag.startswith("v"):
-            continue
-        version = tag[1:]
-        try:
-            newer = semver(version) > semver(baseline_pin["version"])
-        except ReconcileError:
-            raise ReconcileError(f"Newer stable Bootstrap release has an unsupported tag: {tag}")
-        if newer:
-            newer_payloads.append(release)
-
-    if not newer_payloads:
+    discovery_diagnostics = baseline.get("skipped_release_diagnostics", [])
+    newer = [
+        release for release in verified_releases
+        if semver(release["version"]) > semver(baseline_pin["version"])
+    ]
+    if not newer:
         return {
             "schema_version": 1,
             "classification": "NO_NEWER_VERIFIED_RELEASE",
@@ -109,21 +100,41 @@ def classify_latest(gh: GitHub) -> dict[str, Any]:
             "migration_ids": [],
             "internal_changed_paths": [],
             "diagnostics": [],
+            "release_discovery_diagnostics": discovery_diagnostics,
         }
 
-    verified = []
-    for release in newer_payloads:
-        result = verify_release(gh, release)
-        if result is None:
-            raise ReconcileError(
-                f"Newer stable Bootstrap release {release.get('tag_name')} lacks verifiable descriptor/archive provenance"
-            )
-        verified.append(result)
-    target = max(verified, key=lambda item: semver(item["version"]))
+    target = max(newer, key=lambda item: semver(item["version"]))
     result = classify_release_impact(baseline, target)
     result["gateway_repository"] = GATEWAY_REPOSITORY
     result["rollout_baseline_version"] = baseline_pin["version"]
+    result["release_discovery_diagnostics"] = target.get(
+        "skipped_release_diagnostics", discovery_diagnostics
+    )
     return result
+
+
+def write_release_discovery_summary(result: dict[str, Any]) -> None:
+    diagnostics = result.get("release_discovery_diagnostics", [])
+    if not diagnostics:
+        return
+    lines = [
+        "### Superseded invalid Bootstrap releases skipped",
+        "",
+        "These releases were rejected because a strictly newer stable release passed full provenance verification:",
+    ]
+    for item in diagnostics:
+        tag = item.get("tag") or "unknown tag"
+        version = item.get("version") or "unorderable"
+        reason = " ".join(str(item.get("error") or "release failed qualification").split())
+        lines.append(f"- **{tag}** (version **{version}**): {reason}")
+    rendered = "\n".join(lines) + "\n"
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary:
+        try:
+            with open(summary, "a", encoding="utf-8") as handle:
+                handle.write(rendered)
+        except OSError as error:
+            print(f"Could not append release-discovery diagnostics to the workflow summary: {error}", file=sys.stderr)
 
 
 def main() -> int:
@@ -158,6 +169,7 @@ def main() -> int:
                 handle.write(f"- Managed destination paths: {len(result['managed_destination_paths'])}\n")
                 handle.write(f"- Registered migrations: {', '.join(result['migration_ids']) or 'none'}\n")
                 handle.write(f"- Unsafe diagnostics: {len(result['diagnostics'])}\n")
+        write_release_discovery_summary(result)
         print(encoded)
         return 0
     except (ReconcileError, OSError, ValueError, TypeError) as error:
