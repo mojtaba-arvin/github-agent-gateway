@@ -3164,3 +3164,69 @@ class QueueThroughputOverrideTests(unittest.TestCase):
         self.assertIn("default: 1", workflow)
         self.assertIn("concurrency:", workflow)
         self.assertIn("cancel-in-progress: false", workflow)
+
+class QueueAPIGraphQLTransportTests(unittest.TestCase):
+    def test_graphql_query_uses_compact_post_body_and_exact_endpoint(self):
+        captured = {}
+
+        class Response:
+            status = 200
+            headers = {}
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc, traceback):
+                return False
+
+            def read(self, limit):
+                self.read_limit = limit
+                return b"{}"
+
+        def fake_urlopen(request, timeout=0):
+            captured["method"] = request.get_method()
+            captured["url"] = request.full_url
+            captured["data"] = request.data
+            return Response()
+
+        payload = {
+            "query": "query($q: String!, $first: Int!) { search(query: $q, type: ISSUE, first: $first) { issueCount } }",
+            "variables": {"q": "repo:owner/repo is:issue is:open", "first": 25},
+        }
+        with patch("scripts.process_gateway_queue.urllib.request.urlopen", side_effect=fake_urlopen), patch(
+            "scripts.process_gateway_queue.record_api_request"
+        ), patch("scripts.process_gateway_queue.record_readback"):
+            api("token", "POST", "/graphql", payload)
+
+        self.assertEqual(captured["method"], "POST")
+        self.assertTrue(captured["url"].endswith("/graphql"))
+        self.assertEqual(captured["data"], json.dumps(payload, separators=(",", ":")).encode())
+        self.assertEqual(json.loads(captured["data"])["variables"]["first"], 25)
+
+    def test_queue_api_retains_one_megabyte_response_guard(self):
+        class OversizedResponse:
+            status = 200
+            headers = {}
+
+            def __init__(self):
+                self.read_limit = None
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc, traceback):
+                return False
+
+            def read(self, limit):
+                self.read_limit = limit
+                return b"x" * 1_000_001
+
+        response = OversizedResponse()
+        with patch("scripts.process_gateway_queue.urllib.request.urlopen", return_value=response), patch(
+            "scripts.process_gateway_queue.record_api_request"
+        ), patch("scripts.process_gateway_queue.finish_mutation"):
+            with self.assertRaisesRegex(ValueError, "queue API response exceeded safety limit"):
+                api("token", "GET", "/repos/owner/repo")
+
+        self.assertEqual(response.read_limit, 1_000_001)
+

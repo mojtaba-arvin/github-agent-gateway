@@ -3,7 +3,6 @@ import os
 import subprocess
 import sys
 import unittest
-import urllib.parse
 import tempfile
 from datetime import datetime, timezone
 from unittest.mock import patch
@@ -105,14 +104,21 @@ class UnadmittedGatewayRequestRecoveryTests(unittest.TestCase):
 
         def fake_api(token, method, path, payload=None):
             calls.append((method, path, payload))
-            if path.startswith("/graphql?"):
-                params = urllib.parse.parse_qs(urllib.parse.urlsplit(path).query)
-                variables = json.loads(params["variables"][0])
+            if method == "POST" and path == "/graphql":
+                self.assertEqual(set(payload), {"query", "variables"})
+                self.assertIsInstance(payload["variables"], dict)
+                variables = payload["variables"]
                 self.assertEqual(variables["first"], 25)
+                query = payload["query"]
+                self.assertIn("search(query: $q, type: ISSUE, first: $first)", query)
+                self.assertIn("number labels(first: 20)", query)
+                self.assertNotIn("body", query)
+                self.assertIn('repo:owner/gateway is:issue is:open in:body "gateway-request:v1"', variables["q"])
                 for marker in recovery.LIFECYCLE_MARKERS:
                     self.assertIn(f'-in:comments "{marker}"', variables["q"])
                 for label in recovery.FINAL_LABELS:
                     self.assertIn(f"-label:{label}", variables["q"])
+                self.assertIn("sort:created-asc", variables["q"])
                 return graphql_search(1, [metadata(10)]), {}
             if path == "/repos/owner/gateway/issues/10":
                 return source, {}
@@ -153,10 +159,9 @@ class UnadmittedGatewayRequestRecoveryTests(unittest.TestCase):
 
         def fake_api(token, method, path, payload=None):
             calls.append((method, path, payload))
-            if path.startswith("/graphql?"):
-                params = urllib.parse.parse_qs(urllib.parse.urlsplit(path).query)
-                variables = json.loads(params["variables"][0])
-                search_variables.append(variables)
+            if method == "POST" and path == "/graphql":
+                self.assertIsInstance(payload["variables"], dict)
+                search_variables.append(payload["variables"])
                 return graphql_search(26, [metadata(number) for number in range(10, 35)], has_next=True), {}
             if path.startswith("/repos/owner/gateway/issues/") and "/comments" not in path:
                 number = int(path.rsplit("/", 1)[1])
@@ -177,6 +182,11 @@ class UnadmittedGatewayRequestRecoveryTests(unittest.TestCase):
             result = recovery.run("token", "owner/gateway", now=NOW)
 
         self.assertEqual(search_variables[0]["first"], 25)
+        self.assertIn('repo:owner/gateway is:issue is:open in:body "gateway-request:v1"', search_variables[0]["q"])
+        for marker in recovery.LIFECYCLE_MARKERS:
+            self.assertIn(f'-in:comments "{marker}"', search_variables[0]["q"])
+        for label in recovery.FINAL_LABELS:
+            self.assertIn(f"-label:{label}", search_variables[0]["q"])
         self.assertIn("sort:created-asc", search_variables[0]["q"])
         self.assertEqual(result["search_total"], 26)
         self.assertEqual(result["search_page_size"], 25)
@@ -188,7 +198,8 @@ class UnadmittedGatewayRequestRecoveryTests(unittest.TestCase):
     def test_run_skips_candidate_when_comment_inventory_is_incomplete(self):
         source = issue()
         def fake_api(token, method, path, payload=None):
-            if path.startswith("/graphql?"):
+            if method == "POST" and path == "/graphql":
+                self.assertEqual(payload["variables"]["first"], 25)
                 return graphql_search(1, [metadata(10)]), {}
             if path == "/repos/owner/gateway/issues/10":
                 return source, {}
@@ -240,7 +251,8 @@ class UnadmittedGatewayRequestRecoveryTests(unittest.TestCase):
 
         def fake_api(token, method, path, payload=None):
             calls.append((method, path, payload))
-            if path.startswith("/graphql?"):
+            if method == "POST" and path == "/graphql":
+                self.assertEqual(payload["variables"]["first"], 25)
                 return graphql_search(1, [metadata(10)]), {}
             if path == "/repos/owner/gateway/issues/10":
                 return source, {}
