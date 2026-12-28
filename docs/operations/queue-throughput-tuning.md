@@ -148,3 +148,28 @@ The 100-distinct cohort's first worker shard waited 23 seconds after the Apply w
 Issue [#18629](https://github.com/mojtaba-arvin/github-agent-gateway/issues/18629) tracks moving finalization-artifact download and SHA-256 verification into the existing finalizer job, then waking the durable queue only after successful read-back. This removes one redundant runner allocation and setup without weakening artifact verification or changing worker defaults. The separate verification job remains in place until the change merges with passing CI.
 
 The latest cohorts establish safe completion of 100 read-only logical requests per batch, not a sustained 100/minute service rate. Keep production admission disabled/fail-closed, retain four workers as the default and five as an explicit experiment, and do not infer write-heavy capacity from these metadata-read cohorts.
+
+
+## 2026-12-28 post-finalizer 100-distinct cohort
+
+The post-PR-18630 100-distinct-target cohort is recorded in [batch Issue #18821](https://github.com/mojtaba-arvin/github-agent-gateway/issues/18821), [Apply run #52365406180](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/52365406180), and finalization artifact `18078927386`.
+
+| Measure | Observed |
+| --- | ---: |
+| Logical requests / unique targets | 100 / 100 |
+| Manifest workers | 5 |
+| Terminal outcomes | 100 succeeded, 0 failed, 0 unresolved |
+| Admission → terminal state read-back | 106.758 s |
+| Observed end-to-end rate | 56.2 logical requests/minute |
+| Sum of per-request HTTP elapsed time | 45.270 s (not wall-clock) |
+| Usage telemetry | 100/100 snapshots; complete |
+| REST Core secondary-limit observations | 0 |
+| Core remaining in sampled installation token | 12,026 / 12,300 |
+
+The finalizer reported `capacity_qualified=false` with the sole reason `END_TO_END_RATE_BELOW_100_PER_MINUTE`. The run improved on the pre-PR-18630 100-distinct cohort but does not meet the 100/minute acceptance. No target writes occurred; the 100 repositories were reused from the previously validated public read-only portfolio.
+
+### Bounded parallel experiment profile
+
+The manifest now supports an optional digest-bound `concurrency_profile`. `serial` remains the default. The opt-in `parallel-experiment` profile permits at most four concurrent batch Issues, disjoint target sets, and twenty aggregate worker slots (five per batch). The queue-state writer remains serialized, ambiguous/manual-review states fail closed, and all target reservations remain held through terminal reconciliation. This is a controlled read-only experiment, not a production concurrency default.
+
+The next capacity cohort should split the validated 100 distinct targets into four disjoint 25-request batches and admit them in one serialized queue pass. Measure aggregate admission-to-latest-terminal-read-back throughput and runner wait across all four exact workflow runs; do not infer capacity from per-batch rates or from the theoretical runner limit.

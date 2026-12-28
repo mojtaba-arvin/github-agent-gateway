@@ -14,6 +14,7 @@ from scripts.process_gateway_batch_queue import (
     is_active_batch_state,
     latest_state,
     reconcile_authorized_dispatch,
+    select_dispatchable_batches,
 )
 
 
@@ -52,7 +53,134 @@ def comment(state, author="github-actions[bot]"):
     return {"user": {"login": author}, "body": render_batch_state(state)}
 
 
+def batch_entry(issue_number, repositories, *, profile="serial", worker_count=5, state_status="pending"):
+    batch_id = f"gateway-batch-20261228-{issue_number:08d}"
+    subrequests = []
+    for index, repository in enumerate(repositories, start=1):
+        suffix = f"{index:03d}"
+        subrequests.append({
+            "request": {
+                "schema_version": 1,
+                "request_id": f"{batch_id}-{suffix}",
+                "operation": "rest.repository.metadata.get",
+                "target": {"repository": repository},
+                "params": {},
+            },
+            "idempotency_key": f"{batch_id}:{suffix}",
+        })
+    manifest = {
+        "schema_version": 1,
+        "batch_id": batch_id,
+        "created_at": "2026-12-28T19:00:00Z",
+        "subrequests": subrequests,
+        "worker_count": worker_count,
+        "concurrency_profile": profile,
+    }
+    body = build_batch_body(manifest)
+    batch = parse_batch_body(body)
+    issue = {"number": issue_number, "body": body}
+    state = {
+        "issue_number": issue_number,
+        "batch_id": batch_id,
+        "status": state_status,
+        "dispatch_outcome": "not_started" if state_status == "pending" else "dispatched",
+    }
+    return issue, state, batch
+
+
 class BatchQueueTests(unittest.TestCase):
+    def test_serial_profile_preserves_single_active_batch_default(self):
+        first = batch_entry(17710, ["owner/repo-a"], profile="serial")
+        second = batch_entry(17711, ["owner/repo-b"], profile="serial")
+        selected, reason = select_dispatchable_batches([], [first, second])
+        self.assertEqual(selected, [first])
+        self.assertIsNone(reason)
+
+    def test_parallel_profile_selects_four_disjoint_batches_and_twenty_workers(self):
+        pending = [
+            batch_entry(
+                17720 + index,
+                [f"owner/cohort-{index:02d}-{target:02d}" for target in range(25)],
+                profile="parallel-experiment",
+                worker_count=5,
+            )
+            for index in range(4)
+        ]
+        selected, reason = select_dispatchable_batches([], pending)
+        self.assertEqual(selected, pending)
+        self.assertIsNone(reason)
+        self.assertEqual(sum(min(batch.worker_count, len(batch.target_groups())) for _, _, batch in selected), 20)
+
+    def test_parallel_profile_caps_active_batches_at_four(self):
+        pending = [
+            batch_entry(
+                17730 + index,
+                [f"owner/cap-{index:02d}-{target:02d}" for target in range(25)],
+                profile="parallel-experiment",
+                worker_count=5,
+            )
+            for index in range(5)
+        ]
+        selected, reason = select_dispatchable_batches([], pending)
+        self.assertEqual(len(selected), 4)
+        self.assertIsNone(reason)
+
+    def test_parallel_profile_allows_disjoint_batches_with_active_parallel_batch(self):
+        active = batch_entry(17740, ["owner/active-a", "owner/active-b"], profile="parallel-experiment", state_status="running")
+        pending = [
+            batch_entry(17741, ["owner/pending-a"], profile="parallel-experiment"),
+            batch_entry(17742, ["owner/pending-b"], profile="parallel-experiment"),
+        ]
+        selected, reason = select_dispatchable_batches([active], pending)
+        self.assertEqual(selected, pending)
+        self.assertIsNone(reason)
+
+    def test_parallel_profile_blocks_overlapping_target_reservation(self):
+        active = batch_entry(17750, ["owner/shared", "owner/active"], profile="parallel-experiment", state_status="running")
+        pending = batch_entry(17751, ["owner/shared", "owner/other"], profile="parallel-experiment")
+        selected, reason = select_dispatchable_batches([active], [pending])
+        self.assertEqual(selected, [])
+        self.assertEqual(reason, "TARGET_RESERVATION_CONFLICT")
+
+    def test_serial_active_batch_blocks_parallel_profile(self):
+        active = batch_entry(17760, ["owner/active"], profile="serial", state_status="running")
+        pending = batch_entry(17761, ["owner/pending"], profile="parallel-experiment")
+        selected, reason = select_dispatchable_batches([active], [pending])
+        self.assertEqual(selected, [])
+        self.assertEqual(reason, "ACTIVE_SERIAL_BATCH")
+
+    def test_manual_review_active_batch_blocks_parallel_dispatch(self):
+        active = batch_entry(17770, ["owner/active"], profile="parallel-experiment", state_status="manual_review")
+        pending = batch_entry(17771, ["owner/pending"], profile="parallel-experiment")
+        selected, reason = select_dispatchable_batches([active], [pending])
+        self.assertEqual(selected, [])
+        self.assertEqual(reason, "MANUAL_REVIEW")
+
+    def test_parallel_profile_preserves_fifo_before_serial_batch(self):
+        first = batch_entry(17780, ["owner/first"], profile="parallel-experiment")
+        second = batch_entry(17781, ["owner/second"], profile="serial")
+        third = batch_entry(17782, ["owner/third"], profile="parallel-experiment")
+        selected, reason = select_dispatchable_batches([], [first, second, third])
+        self.assertEqual(selected, [first])
+        self.assertIsNone(reason)
+
+    def test_parallel_profile_enforces_aggregate_worker_cap(self):
+        active = [
+            batch_entry(
+                17790 + index,
+                [f"owner/active-{index}-{target}" for target in range(25)],
+                profile="parallel-experiment",
+                worker_count=5,
+                state_status="running",
+            )
+            for index in range(3)
+        ]
+        fits = batch_entry(17793, [f"owner/fits-{target}" for target in range(25)], profile="parallel-experiment", worker_count=5)
+        exceeds = batch_entry(17794, ["owner/exceeds"], profile="parallel-experiment", worker_count=1)
+        selected, reason = select_dispatchable_batches(active, [fits, exceeds])
+        self.assertEqual(selected, [fits])
+        self.assertIsNone(reason)
+
     def test_completed_dispatched_batch_does_not_block_next_batch(self):
         self.assertFalse(is_active_batch_state({
             "status": "completed",
