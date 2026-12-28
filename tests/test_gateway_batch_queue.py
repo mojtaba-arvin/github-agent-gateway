@@ -118,7 +118,7 @@ class BatchQueueTests(unittest.TestCase):
             17725,
             [f"owner/active-{target:02d}" for target in range(25)],
             profile="parallel-experiment",
-            worker_count=1,
+            worker_count=4,
             target_concurrency=5,
             state_status="running",
         )
