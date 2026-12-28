@@ -701,7 +701,7 @@ class GatewayQueueRecordTests(unittest.TestCase):
         self.assertIn('scan_mode=="terminal_recovery"',source)
         recovery=(root/".github/workflows/gateway-inbox-recovery.yml").read_text(encoding="utf-8")
         self.assertIn("&& 'targeted_reconcile' || 'recovery_only' }}",recovery)
-        self.assertIn("GATEWAY_RECONCILE_ISSUE_NUMBER: ${{ inputs.gateway_reconcile_issue_number }}",recovery)
+        self.assertIn("GATEWAY_RECONCILE_ISSUE_NUMBER: ${{ github.event_name == 'workflow_dispatch' && inputs.gateway_reconcile_issue_number || '' }}",recovery)
         self.assertIn('scan_mode=="recovery_only"',source)
         self.assertIn('"orphan_reconcile"',source)
         recovery_guard=source.index('if scan_mode=="recovery_only":')
@@ -2002,7 +2002,7 @@ class SerializedInboxSelfDispatchTests(unittest.TestCase):
         self.assertIn('    - cron: "*/5 * * * *"', recovery)
         self.assertIn("gateway_reconcile_issue_number:", recovery)
         self.assertIn("&& 'targeted_reconcile' || 'recovery_only' }}", recovery)
-        self.assertIn("GATEWAY_RECONCILE_ISSUE_NUMBER: ${{ inputs.gateway_reconcile_issue_number }}", recovery)
+        self.assertIn("GATEWAY_RECONCILE_ISSUE_NUMBER: ${{ github.event_name == 'workflow_dispatch' && inputs.gateway_reconcile_issue_number || '' }}", recovery)
         self.assertIn("GATEWAY_RECOVERY_REQUEST_ID: ${{ inputs.gateway_recovery_request_id }}", recovery)
         self.assertNotIn("\nconcurrency:\n  group: gateway-inbox-lease-recovery", recovery)
         recover_job = recovery.split("  recover:\n", 1)[1].split("  reconcile:\n", 1)[0]

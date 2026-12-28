@@ -126,16 +126,54 @@ The durable queue now performs the dispatch step in the same protected discovery
 
 ## Pending no-op Batch Admission recovery — 2026-12-28
 
-The repository can accumulate `status=pending` workflow runs for `.github/workflows/gateway-inbox-batch-admission.yml` when ordinary Gateway Request Issues trigger the workflow but fail the job's `gateway-batch:v1` body filter. These runs have no jobs and perform no useful work; the underlying `gateway-request:v1` Issues remain durable and are processed by the normal Apply queue. They are distinct from an active batch admission and from an assigned runner job.
+The repository can accumulate `status=pending` workflow runs for
+`.github/workflows/gateway-inbox-batch-admission.yml`. Ordinary Gateway
+Request Issues trigger the workflow but fail its `gateway-batch:v1` body
+filter. These runs have no jobs and perform no useful work. The underlying
+`gateway-request:v1` Issues remain durable and are processed by the normal
+Apply queue. They are distinct from an active batch admission and from an
+assigned runner job.
 
-The recovery workflow may cancel this narrow class only when all of the following are freshly verified:
+The recovery workflow may cancel this narrow class only when all of the
+following are freshly verified:
 
-1. Exact workflow name/path `Gateway Batch admission` / `.github/workflows/gateway-inbox-batch-admission.yml`, event `issues`, branch `main`, and status `pending`.
-2. Exact `display_title` begins `[Gateway Request]` and resolves to exactly one Issue in the same repository.
-3. That source Issue body begins `gateway-request:v1`; `gateway-batch:v1` and every unknown/ambiguous body are ineligible.
-4. The run is older than the stale threshold and the complete job inventory reports zero jobs.
-5. The same run identity (workflow ID/path, event, branch, creation time, title, head SHA) and zero-job inventory are re-read immediately before mutation.
+1. Exact workflow name/path `Gateway Batch admission` /
+   `.github/workflows/gateway-inbox-batch-admission.yml`, event `issues`,
+   branch `main`, and status `pending`.
+2. Exact `display_title` begins `[Gateway Request]` and resolves to exactly
+   one Issue in the same repository.
+3. That source Issue body begins `gateway-request:v1`; `gateway-batch:v1`
+   and every unknown or ambiguous body are ineligible.
+4. The run is older than the stale threshold and the complete job inventory
+   reports zero jobs.
+5. The same run identity (workflow ID/path, event, branch, creation time,
+   title, head SHA) and zero-job inventory are re-read immediately before
+   mutation.
 
-The recovery first calls the normal cancel endpoint. Only after a 409 and a second exact identity/zero-job read-back may it call the documented `force-cancel` endpoint. It never deletes these workflow-run records. If force-cancel also conflicts, the outcome is manual review; no retry or DELETE follows. The source Gateway Request Issue is never closed or mutated by this cleanup.
+The recovery first calls the normal cancel endpoint. Only after a 409 and a
+second exact identity/zero-job read-back may it call the documented
+`force-cancel` endpoint. It never deletes these workflow-run records. If
+force-cancel also conflicts, the outcome is manual review and no further
+mutation is attempted in that invocation. A later scheduled invocation may
+reconsider only after fresh source, run-identity, age, and zero-job validation;
+prior evidence is never reused. The source Gateway Request Issue is never
+closed or mutated by this cleanup.
 
-The manual recovery input accepts at most five exact run IDs per invocation. This is not a general permission to cancel pending workflows: no-op Batch Admission body/title/path matching is mandatory, and real `gateway-batch:v1` admissions, any run with an assigned job, and every ambiguous source remain untouched.
+The scheduled recovery inventory inspects up to ten oldest candidates and
+attempts at most five verified cancellations per invocation. The manual
+recovery input also accepts at most five exact run IDs per invocation. This is
+not a general permission to cancel pending workflows: no-op Batch Admission
+body/title/path matching is mandatory. Real `gateway-batch:v1` admissions, any
+run with an assigned job, and every ambiguous source remain untouched.
+
+
+An owner may also start this recovery immediately with a repository-local
+`[Gateway Recovery]` Issue whose first body line is `gateway-recovery:v1` and
+whose `run_ids=` field lists one to five exact run IDs. The recovery workflow
+accepts this issue-opened event only when the author login matches the
+repository owner; its validation script re-fetches the Issue and verifies the
+author ID against `.github/control-plane-policy.json` `trusted_actor_ids`,
+the open Issue/title/body marker, and the bounded unique ID list. This trigger
+runs under the separate `gateway-stale-run-recovery` concurrency group; it
+does not depend on or acquire the blocked Apply queue group. Ordinary Issues
+and untrusted recovery requests are skipped.
