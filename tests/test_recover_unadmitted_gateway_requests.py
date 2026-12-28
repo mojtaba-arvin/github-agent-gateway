@@ -182,6 +182,11 @@ class UnadmittedGatewayRequestRecoveryTests(unittest.TestCase):
             result = recovery.run("token", "owner/gateway", now=NOW)
 
         self.assertEqual(search_variables[0]["first"], 25)
+        self.assertIn('repo:owner/gateway is:issue is:open in:body "gateway-request:v1"', search_variables[0]["q"])
+        for marker in recovery.LIFECYCLE_MARKERS:
+            self.assertIn(f'-in:comments "{marker}"', search_variables[0]["q"])
+        for label in recovery.FINAL_LABELS:
+            self.assertIn(f"-label:{label}", search_variables[0]["q"])
         self.assertIn("sort:created-asc", search_variables[0]["q"])
         self.assertEqual(result["search_total"], 26)
         self.assertEqual(result["search_page_size"], 25)

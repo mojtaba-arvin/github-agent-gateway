@@ -7,10 +7,10 @@ The format follows the categories in the [Gateway product release policy](docs/p
 ## [Unreleased]
 
 ### Changed
-- Send the bounded unadmitted-request GraphQL metadata search through `POST /graphql` with compact JSON variables; retain the 25-result page bound, metadata-only fields, and 1 MB response guard.
+- Advance GH-021 initial-adoption Preview/Apply to immutable Bootstrap v1.2.1 release commit `b00b2acac7c59a15b074aa71c5a049b4d317ac7b`; retain Bootstrap v1.0.13 `876d8c1164c120be2a3c0fba8c6c67045ab32bc2` and earlier approved sources only for exact already-bound Apply plans. Keep the existing-adopter Template Update and immutable self-adoption engine contracts unchanged.
 
 ### Fixed
-- - Advance GH-021 initial-adoption Preview/Apply to immutable Bootstrap v1.2.1 release commit `b00b2acac7c59a15b074aa71c5a049b4d317ac7b`; retain Bootstrap v1.0.13 `876d8c1164c120be2a3c0fba8c6c67045ab32bc2` and earlier approved sources only for exact already-bound Apply plans. Keep the existing-adopter Template Update and immutable self-adoption engine contracts unchanged.
+- Send the bounded unadmitted-request GraphQL metadata search through `POST /graphql` with compact JSON variables; retain the 25-result page bound, metadata-only fields, and 1 MB response guard.
 
 ## [0.8.4] - 2026-12-28
 
