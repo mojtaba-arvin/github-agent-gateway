@@ -1003,12 +1003,26 @@ def discover(gh: GitHub) -> list[dict[str, Any]]:
 
         tag_value = release.get("tag_name")
         tag = tag_value if isinstance(tag_value, str) else "<missing-tag>"
-        version = None
+        if not isinstance(tag_value, str) or not tag_value.startswith("v"):
+            rejected.append({
+                "tag": tag,
+                "version": None,
+                "error": "descriptor-bearing release tag is not vMAJOR.MINOR.PATCH",
+            })
+            continue
+
+        version = tag_value[1:]
         try:
-            if not isinstance(tag_value, str) or not tag_value.startswith("v"):
-                raise ReconcileError("descriptor-bearing release tag is not vMAJOR.MINOR.PATCH")
-            version = tag_value[1:]
             semver(version)
+        except ReconcileError as error:
+            rejected.append({
+                "tag": tag,
+                "version": None,
+                "error": " ".join(str(error).split()),
+            })
+            continue
+
+        try:
             result = verify_release(gh, release)
             if result is None:
                 raise ReconcileError(
@@ -1041,7 +1055,6 @@ def discover(gh: GitHub) -> list[dict[str, Any]]:
                 f"Newest published descriptor-bearing release {failed['tag']} "
                 f"failed verification: {failed['error']}"
             )
-
         diagnostics = sorted(rejected, key=lambda item: semver(item["version"]))
     else:
         diagnostics = []
@@ -1050,7 +1063,6 @@ def discover(gh: GitHub) -> list[dict[str, Any]]:
     for item in verified:
         item["skipped_release_diagnostics"] = diagnostics
     return verified
-
 
 def format_skipped_release_diagnostics(diagnostics: list[dict[str, Any]]) -> str:
     if not diagnostics:
@@ -1075,8 +1087,11 @@ def write_discovery_summary(diagnostics: list[dict[str, Any]]) -> None:
     print(rendered)
     summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary_path:
-        with open(summary_path, "a", encoding="utf-8") as handle:
-            handle.write(rendered + "\n")
+        try:
+            with open(summary_path, "a", encoding="utf-8") as handle:
+                handle.write(rendered + "\n")
+        except OSError as error:
+            print(f"Could not append skipped-release diagnostics to the workflow summary: {error}", file=sys.stderr)
 
 
 def build_compatibility_pr_body(release: dict[str, Any], issue_number: int) -> str:
