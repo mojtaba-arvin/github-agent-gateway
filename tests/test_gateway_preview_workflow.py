@@ -74,6 +74,11 @@ class GatewayPreviewWorkflowTests(unittest.TestCase):
         self.assertIn("source Issue already has a Preview, admission, diagnosis, or terminal result marker", preview)
         self.assertIn("python scripts/recover_unadmitted_gateway_requests.py", recovery)
         self.assertIn("gateway-preview-recovery:v1", (root / "scripts/recover_unadmitted_gateway_requests.py").read_text(encoding="utf-8"))
+        self.assertIn("id: unadmitted", recovery)
+        self.assertIn("continue-on-error: true", recovery)
+        self.assertIn("Record unadmitted recovery outcome", recovery)
+        self.assertIn("steps.unadmitted.outcome", recovery)
+        self.assertIn("continue-on-error preserved", recovery)
 
     def test_durable_queue_wakeup_dispatches_from_the_admission_runner(self):
         root = Path(__file__).resolve().parents[1]
