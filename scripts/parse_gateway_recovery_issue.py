@@ -28,9 +28,9 @@ def parse_gateway_recovery_issue(
         or issue.get("state") != "open"
         or isinstance(issue.get("pull_request"), dict)
         or not isinstance(issue.get("title"), str)
-        or not issue["title"].startswith("fix(recovery):")
+        or not issue["title"].startswith("[Gateway Recovery]")
     ):
-        raise ValueError("source is not an open fix(recovery) Issue")
+        raise ValueError("source is not an open Gateway Recovery Issue")
 
     policy_file, _ = queue.api(
         token,
