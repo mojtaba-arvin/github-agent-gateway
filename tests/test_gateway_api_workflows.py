@@ -812,4 +812,5 @@ class GatewayBatchTargetConcurrencyWorkflowTests(unittest.TestCase):
         self.assertIn('shard["target_concurrency"] = admission.batch.target_concurrency', prepare)
         self.assertIn("execute_target_groups_concurrently", worker)
         self.assertIn("max_workers=batch.target_concurrency", worker)
+        self.assertIn('"target_concurrency": batch.target_concurrency', worker)
         self.assertIn("does not match the immutable manifest", worker)
