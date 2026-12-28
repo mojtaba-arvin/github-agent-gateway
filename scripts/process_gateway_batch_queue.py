@@ -23,7 +23,7 @@ from gateway.batch_lifecycle import (
     parse_batch_state,
     render_batch_state,
 )
-from gateway.batch_request import parse_batch_body
+from gateway.batch_request import GatewayBatch, parse_batch_body
 
 
 API = "https://api.github.com"
@@ -192,9 +192,71 @@ def reconcile_authorized_dispatch(token: str, repository: str, issue: dict, stat
     return state
 
 
+MAX_PARALLEL_EXPERIMENT_BATCHES = 4
+MAX_PARALLEL_EXPERIMENT_WORKERS = 20
+PARALLEL_EXPERIMENT_PROFILE = "parallel-experiment"
+
+
 def is_active_batch_state(state: dict[str, Any]) -> bool:
-    """Only nonterminal lifecycle states reserve the single active batch slot."""
+    """Nonterminal batches reserve worker capacity and every target in their manifest."""
     return state.get("status") in {"dispatching", "running", "manual_review"}
+
+
+def _batch_targets(batch: GatewayBatch) -> set[str]:
+    return {group.repository.casefold() for group in batch.target_groups()}
+
+
+def _batch_worker_slots(batch: GatewayBatch) -> int:
+    return min(batch.worker_count, len(batch.target_groups()))
+
+
+def select_dispatchable_batches(active_entries, pending_entries):
+    """Select FIFO batches without overlapping target reservations or exceeding the experiment cap.
+
+    The default serial profile preserves the single-active-batch behavior. Parallel
+    dispatch is opt-in and limited to four batches / twenty aggregate workers.
+    """
+    if any(state.get("status") == "manual_review" for _, state, _ in active_entries):
+        return [], "MANUAL_REVIEW"
+    if active_entries and any(
+        batch.concurrency_profile != PARALLEL_EXPERIMENT_PROFILE
+        for _, _, batch in active_entries
+    ):
+        return [], "ACTIVE_SERIAL_BATCH"
+
+    if not pending_entries:
+        return [], "NO_PENDING_BATCH"
+
+    if not active_entries and pending_entries[0][2].concurrency_profile == "serial":
+        return [pending_entries[0]], None
+
+    if any(batch.concurrency_profile != PARALLEL_EXPERIMENT_PROFILE
+           for _, _, batch in pending_entries[:1]):
+        return [], "MIXED_CONCURRENCY_PROFILE"
+
+    reserved_targets = set()
+    active_workers = 0
+    for _, _, batch in active_entries:
+        reserved_targets.update(_batch_targets(batch))
+        active_workers += _batch_worker_slots(batch)
+
+    selected = []
+    for entry in pending_entries:
+        issue, state, batch = entry
+        if batch.concurrency_profile != PARALLEL_EXPERIMENT_PROFILE:
+            break
+        if len(active_entries) + len(selected) >= MAX_PARALLEL_EXPERIMENT_BATCHES:
+            break
+        slots = _batch_worker_slots(batch)
+        if active_workers + slots > MAX_PARALLEL_EXPERIMENT_WORKERS:
+            break
+        targets = _batch_targets(batch)
+        if targets & reserved_targets:
+            return selected, "TARGET_RESERVATION_CONFLICT"
+        selected.append(entry)
+        reserved_targets.update(targets)
+        active_workers += slots
+    return selected, None if selected else "NO_PARALLEL_CAPACITY"
 
 
 def main() -> int:
@@ -204,70 +266,78 @@ def main() -> int:
         raise SystemExit("Gateway batch queue credentials are incomplete")
     try:
         issues = list_open_batch_issues(token, repository)
-        states = []
+        entries = []
         for issue in issues:
             number = issue.get("number")
             body = issue.get("body")
             if type(number) is not int or not isinstance(body, str):
                 raise QueueError("Gateway batch Issue identity is incomplete")
+            batch = parse_batch_body(body)
             comments = list_comments(token, repository, number)
             state = latest_state(comments, number, body)
             if state is None:
                 raise QueueError("a gateway-batch labeled Issue has no trusted durable state marker")
-            states.append((issue, state))
-
-        active = [
-            (issue, state) for issue, state in states
-            if is_active_batch_state(state)
-        ]
-        if active:
-            issue, state = active[0]
-            if state.get("dispatch_outcome") == "authorized" and state.get("status") == "dispatching":
+            if is_active_batch_state(state) and state.get("dispatch_outcome") == "authorized" and state.get("status") == "dispatching":
                 state = reconcile_authorized_dispatch(token, repository, issue, state)
-            print(json.dumps({
-                "status": "BLOCKED_BY_ACTIVE_BATCH",
-                "issue_number": issue["number"],
-                "batch_id": state["batch_id"],
-                "dispatch_outcome": state["dispatch_outcome"],
-                "state": state["status"],
-            }, sort_keys=True))
-            return 0
+            entries.append((issue, state, batch))
 
+        active = [entry for entry in entries if is_active_batch_state(entry[1])]
         pending = [
-            (issue, state) for issue, state in states
-            if state.get("status") == "pending" and state.get("dispatch_outcome") == "not_started"
+            entry for entry in entries
+            if entry[1].get("status") == "pending" and entry[1].get("dispatch_outcome") == "not_started"
         ]
-        if not pending:
-            print(json.dumps({"status": "NO_PENDING_BATCH"}, sort_keys=True))
+        selected, blocked_reason = select_dispatchable_batches(active, pending)
+        if not selected:
+            if active:
+                print(json.dumps({
+                    "status": "BLOCKED_BY_ACTIVE_BATCH",
+                    "reason": blocked_reason or "ACTIVE_CAPACITY",
+                    "active_batches": [
+                        {"issue_number": issue["number"], "batch_id": state["batch_id"], "state": state["status"]}
+                        for issue, state, _ in active
+                    ],
+                }, sort_keys=True))
+            else:
+                print(json.dumps({"status": "NO_PENDING_BATCH"}, sort_keys=True))
             return 0
 
-        issue, state = pending[0]
-        dispatch_key = f'{state["batch_id"]}:dispatch:{int(state.get("dispatch_attempt", 0)) + 1}'
-        authorized = authorize_batch_dispatch(
-            state,
-            batch_digest=state["manifest_digest"],
-            dispatch_key=dispatch_key,
-            now=now_iso(),
-        )
-        append_state(token, repository, issue["number"], authorized)
-        try:
-            dispatch_batch(token, repository, authorized)
-        except QueueError:
-            # Even a timeout can follow a successful workflow_dispatch. Quarantine the
-            # exact intent; never dispatch again until run reconciliation proves the outcome.
-            ambiguous = mark_batch_dispatch_ambiguous(
-                authorized,
-                batch_digest=authorized["manifest_digest"],
-                dispatch_key=authorized["dispatch_key"],
+        dispatches = []
+        for issue, state, batch in selected:
+            dispatch_key = f'{state["batch_id"]}:dispatch:{int(state.get("dispatch_attempt", 0)) + 1}'
+            authorized = authorize_batch_dispatch(
+                state,
+                batch_digest=state["manifest_digest"],
+                dispatch_key=dispatch_key,
+                now=now_iso(),
             )
-            append_state(token, repository, issue["number"], ambiguous)
-            raise
+            append_state(token, repository, issue["number"], authorized)
+            try:
+                dispatch_batch(token, repository, authorized)
+            except QueueError:
+                # A timeout can follow a successful workflow_dispatch. Quarantine only
+                # this exact intent; never replay it or dispatch later pending batches.
+                ambiguous = mark_batch_dispatch_ambiguous(
+                    authorized,
+                    batch_digest=authorized["manifest_digest"],
+                    dispatch_key=authorized["dispatch_key"],
+                )
+                append_state(token, repository, issue["number"], ambiguous)
+                raise
+            dispatches.append({
+                "issue_number": issue["number"],
+                "batch_id": authorized["batch_id"],
+                "dispatch_key": authorized["dispatch_key"],
+                "subrequest_count": len(authorized["subrequests"]),
+                "worker_count": batch.worker_count,
+                "concurrency_profile": batch.concurrency_profile,
+            })
         print(json.dumps({
-            "status": "BATCH_DISPATCH_ACCEPTED",
-            "issue_number": issue["number"],
-            "batch_id": authorized["batch_id"],
-            "dispatch_key": authorized["dispatch_key"],
-            "subrequest_count": len(authorized["subrequests"]),
+            "status": "BATCH_DISPATCHES_ACCEPTED" if len(dispatches) > 1 else "BATCH_DISPATCH_ACCEPTED",
+            "dispatches": dispatches,
+            "active_batch_count": len(active) + len(dispatches),
+            "aggregate_worker_slots": sum(_batch_worker_slots(batch) for _, _, batch in active)
+                + sum(_batch_worker_slots(batch) for _, _, batch in selected),
+            "blocked_reason": blocked_reason,
         }, sort_keys=True))
         return 0
     except (QueueError, ValueError, TypeError, OSError):
