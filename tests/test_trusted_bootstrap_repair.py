@@ -1,0 +1,99 @@
+from __future__ import annotations
+import hashlib
+import json
+from pathlib import Path
+import unittest
+
+from gateway.trusted_bootstrap_repair import (
+    MARKER, TrustedBootstrapRepairError, parse_trusted_bootstrap_repair,
+    validate_trusted_bootstrap_repair,
+)
+
+BASE, HEAD = "1" * 40, "2" * 40
+BEFORE, AFTER = hashlib.sha256(b"old").hexdigest(), hashlib.sha256(b"new").hexdigest()
+PATH = "scripts/check_commit_identity.py"
+
+def payload(**overrides):
+    value = {
+        "schema_version": 1, "request_id": "repair-request-20261228-01",
+        "repository": "mojtaba-arvin/resilient-delivery", "default_branch": "main",
+        "base_sha": BASE, "head_sha": HEAD, "profile": "compare-api-head-sha-v1",
+        "actor": {"id": 6056661, "login": "mojtaba-arvin"},
+        "installation_id": 123456, "source_issue_number": 358,
+        "changes": [{"path": PATH, "expected_current_sha256": BEFORE, "proposed_sha256": AFTER}],
+    }
+    value.update(overrides)
+    return value
+
+def body(value):
+    return MARKER + "\n" + json.dumps(value)
+
+def validate(request, **overrides):
+    facts = {
+        "authenticated_actor_id": 6056661, "authenticated_actor_login": "mojtaba-arvin",
+        "authenticated_installation_id": 123456, "actual_repository": "mojtaba-arvin/resilient-delivery",
+        "actual_default_branch": "main", "actual_base_sha": BASE, "actual_head_sha": HEAD,
+        "current_file_sha256": {PATH: BEFORE}, "proposed_file_sha256": {PATH: AFTER},
+    }
+    facts.update(overrides)
+    return validate_trusted_bootstrap_repair(request, **facts)
+
+class TrustedBootstrapRepairTests(unittest.TestCase):
+    def test_schema_is_strict_and_pins_profile_path(self):
+        root = Path(__file__).resolve().parents[1]
+        schema = json.loads((root / "schemas/trusted-bootstrap-repair-v1.schema.json").read_text())
+        self.assertFalse(schema["additionalProperties"])
+        self.assertEqual(schema["properties"]["profile"]["const"], "compare-api-head-sha-v1")
+        self.assertEqual(schema["properties"]["changes"]["items"]["properties"]["path"]["const"], PATH)
+
+    def test_accepts_exact_authenticated_proposal_and_returns_digest(self):
+        request = parse_trusted_bootstrap_repair(body(payload()))
+        self.assertEqual(len(validate(request)), 64)
+
+    def test_rejects_unknown_fields_and_duplicate_json_keys(self):
+        invalid = payload()
+        invalid["shell"] = "run arbitrary code"
+        with self.assertRaises(TrustedBootstrapRepairError):
+            parse_trusted_bootstrap_repair(body(invalid))
+        with self.assertRaises(TrustedBootstrapRepairError):
+            parse_trusted_bootstrap_repair(MARKER + '\n{"schema_version":1,"schema_version":1}')
+
+    def test_rejects_arbitrary_paths_and_profiles(self):
+        invalid = payload()
+        invalid["changes"][0]["path"] = ".github/workflows/trusted-policy-gates.yml"
+        with self.assertRaises(TrustedBootstrapRepairError):
+            parse_trusted_bootstrap_repair(body(invalid))
+        with self.assertRaises(TrustedBootstrapRepairError):
+            parse_trusted_bootstrap_repair(body(payload(profile="arbitrary")))
+
+    def test_rejects_actor_or_installation_mismatch(self):
+        request = parse_trusted_bootstrap_repair(body(payload()))
+        with self.assertRaisesRegex(TrustedBootstrapRepairError, "actor"):
+            validate(request, authenticated_actor_id=7)
+        with self.assertRaisesRegex(TrustedBootstrapRepairError, "installation"):
+            validate(request, authenticated_installation_id=7)
+
+    def test_rejects_changed_repository_base_or_head(self):
+        request = parse_trusted_bootstrap_repair(body(payload()))
+        for key, value in [
+            ("actual_repository", "attacker/repo"), ("actual_default_branch", "develop"),
+            ("actual_base_sha", "3" * 40), ("actual_head_sha", "4" * 40),
+        ]:
+            with self.subTest(key=key), self.assertRaises(TrustedBootstrapRepairError):
+                validate(request, **{key: value})
+
+    def test_rejects_content_digest_mismatch(self):
+        request = parse_trusted_bootstrap_repair(body(payload()))
+        with self.assertRaisesRegex(TrustedBootstrapRepairError, "current file"):
+            validate(request, current_file_sha256={PATH: AFTER})
+        with self.assertRaisesRegex(TrustedBootstrapRepairError, "proposed file"):
+            validate(request, proposed_file_sha256={PATH: BEFORE})
+
+    def test_rejects_empty_and_oversized_bodies(self):
+        with self.assertRaises(TrustedBootstrapRepairError):
+            parse_trusted_bootstrap_repair("")
+        with self.assertRaises(TrustedBootstrapRepairError):
+            parse_trusted_bootstrap_repair(MARKER + "\n" + " " * 17000)
+
+if __name__ == "__main__":
+    unittest.main()
