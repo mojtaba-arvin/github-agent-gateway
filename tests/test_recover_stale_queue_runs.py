@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from scripts import process_gateway_queue as queue
-from scripts.recover_stale_queue_runs import WORKFLOW_RUN_PAGE_SIZE, _workflow_runs, main, parse_exact_stale_run_ids, recover_exact_stale_run, recover_queue_worker, reconcile_recovery
+from scripts.recover_stale_queue_runs import WORKFLOW_RUN_PAGE_SIZE, _workflow_runs, cancel_pending_noop_batch_admission, main, parse_exact_stale_run_ids, recover_exact_stale_run, recover_queue_worker, reconcile_recovery
 
 
 OLD = "2026-12-16T05:00:00Z"
@@ -903,3 +903,135 @@ class WorkflowRunInventoryRetryTests(unittest.TestCase):
 
         self.assertEqual(len(calls), 4)
         self.assertEqual(calls[0], calls[2])
+
+
+class PendingNoopBatchAdmissionRecoveryTests(unittest.TestCase):
+    def setUp(self):
+        self.run = {
+            "id": 9002,
+            "workflow_id": 88,
+            "path": ".github/workflows/gateway-inbox-batch-admission.yml",
+            "event": "issues",
+            "head_branch": "main",
+            "head_sha": "abc123",
+            "created_at": OLD,
+            "status": "pending",
+            "name": "Gateway Batch admission",
+            "display_title": "[Gateway Request] GH-019 read live agent-native evaluator protection",
+        }
+        self.issue = {
+            "number": 18279,
+            "title": self.run["display_title"],
+            "state": "open",
+            "body": "gateway-request:v1\n{}",
+        }
+        self.now = queue.epoch("2026-12-16T06:16:00Z")
+
+    def test_exact_gateway_request_pending_run_force_cancels_after_409_without_deleting(self):
+        calls = []
+        live_run = dict(self.run)
+
+        def fake_api(token, method, path, payload=None):
+            calls.append((method, path))
+            if method == "GET" and path.startswith("/search/issues?q="):
+                if "workflow.run.cancel" in path:
+                    return {"items": []}, {}
+                return {"items": [self.issue]}, {}
+            if method == "GET" and path.endswith("/actions/runs/9002/jobs?per_page=100"):
+                return {"total_count": 0, "jobs": []}, {}
+            if method == "GET" and path.endswith("/actions/runs/9002"):
+                return dict(live_run), {}
+            if method == "POST" and path.endswith("/actions/runs/9002/cancel"):
+                raise queue.QueueAPIError(409, {}, "pending run not cancellable by normal endpoint")
+            if method == "POST" and path.endswith("/actions/runs/9002/force-cancel"):
+                live_run.update({"status": "completed", "conclusion": "cancelled"})
+                return {}, {}
+            raise AssertionError(f"Unexpected GitHub API call: {method} {path}")
+
+        with patch.object(queue, "api", side_effect=fake_api):
+            result = cancel_pending_noop_batch_admission(
+                "token", "owner", "repo", self.run, self.now
+            )
+
+        self.assertEqual(result["outcome"], "cancelled_verified")
+        self.assertEqual(result["source_issue_number"], 18279)
+        self.assertIn(("POST", "/repos/owner/repo/actions/runs/9002/force-cancel"), calls)
+        self.assertFalse(any(method == "DELETE" for method, _ in calls))
+        self.assertEqual(sum(path.endswith("/actions/runs/9002/jobs?per_page=100") for _, path in calls), 2)
+
+    def test_batch_issue_body_is_never_cancelled(self):
+        calls = []
+
+        def fake_api(token, method, path, payload=None):
+            calls.append((method, path))
+            if method == "GET" and path.startswith("/search/issues?q="):
+                return {"items": [{**self.issue, "body": "gateway-batch:v1\n{}"}]}, {}
+            raise AssertionError(f"Unexpected GitHub API call: {method} {path}")
+
+        with patch.object(queue, "api", side_effect=fake_api):
+            result = cancel_pending_noop_batch_admission(
+                "token", "owner", "repo", self.run, self.now
+            )
+
+        self.assertEqual(result["outcome"], "source_issue_not_gateway_request")
+        self.assertFalse(any(method == "POST" for method, _ in calls))
+
+    def test_pending_run_with_assigned_job_is_not_cancelled(self):
+        calls = []
+
+        def fake_api(token, method, path, payload=None):
+            calls.append((method, path))
+            if method == "GET" and path.startswith("/search/issues?q="):
+                if "workflow.run.cancel" in path:
+                    return {"items": []}, {}
+                return {"items": [self.issue]}, {}
+            if method == "GET" and path.endswith("/actions/runs/9002/jobs?per_page=100"):
+                return {"total_count": 1, "jobs": [{"id": 7}]}, {}
+            raise AssertionError(f"Unexpected GitHub API call: {method} {path}")
+
+        with patch.object(queue, "api", side_effect=fake_api):
+            result = cancel_pending_noop_batch_admission(
+                "token", "owner", "repo", self.run, self.now
+            )
+
+        self.assertEqual(result["outcome"], "assigned_jobs")
+        self.assertFalse(any(method == "POST" for method, _ in calls))
+
+    def test_exact_recovery_routes_pending_issue_event_to_narrow_noop_handler(self):
+        with patch.object(queue, "api", return_value=(dict(self.run), {})):
+            with patch(
+                "scripts.recover_stale_queue_runs.cancel_pending_noop_batch_admission",
+                return_value={"run_id": 9002, "outcome": "cancelled_verified"},
+            ) as handler:
+                result = recover_exact_stale_run("token", "owner", "repo", 9002, self.now)
+
+        self.assertEqual(result["outcome"], "cancelled_verified")
+        handler.assert_called_once_with("token", "owner", "repo", self.run, self.now)
+
+    def test_force_cancel_conflict_requires_manual_review_without_delete(self):
+        calls = []
+        live_run = dict(self.run)
+
+        def fake_api(token, method, path, payload=None):
+            calls.append((method, path))
+            if method == "GET" and path.startswith("/search/issues?q="):
+                if "workflow.run.cancel" in path:
+                    return {"items": []}, {}
+                return {"items": [self.issue]}, {}
+            if method == "GET" and path.endswith("/actions/runs/9002/jobs?per_page=100"):
+                return {"total_count": 0, "jobs": []}, {}
+            if method == "GET" and path.endswith("/actions/runs/9002"):
+                return dict(live_run), {}
+            if method == "POST" and path.endswith("/actions/runs/9002/cancel"):
+                raise queue.QueueAPIError(409, {}, "cancel conflict")
+            if method == "POST" and path.endswith("/actions/runs/9002/force-cancel"):
+                raise queue.QueueAPIError(409, {}, "force-cancel conflict")
+            raise AssertionError(f"Unexpected GitHub API call: {method} {path}")
+
+        with patch.object(queue, "api", side_effect=fake_api):
+            result = cancel_pending_noop_batch_admission(
+                "token", "owner", "repo", self.run, self.now
+            )
+
+        self.assertEqual(result["outcome"], "force_cancel_conflict_manual_review")
+        self.assertFalse(any(method == "DELETE" for method, _ in calls))
