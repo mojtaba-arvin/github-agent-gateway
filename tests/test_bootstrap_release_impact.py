@@ -347,6 +347,91 @@ class BootstrapReleaseImpactTests(unittest.TestCase):
         self.assertIn("gateway-capabilities-v2", result["migration_ids"])
         self.assertTrue(result["consumer_update_required"])
 
+    def test_registered_capability_migration_authorizes_compatibility_transition_when_path_is_unchanged(self):
+        old_combo = {
+            "id": "bootstrap-v1-0-0-gateway-v0-3-3",
+            "components": {
+                "github-repository-bootstrap": "1.0.0",
+                "github-agent-gateway": "0.3.3",
+            },
+            "manifest_schema": 2,
+            "gateway_protocol": "gateway-request:v1",
+            "task_contract": "task-v1",
+        }
+        new_combo = {
+            "id": "bootstrap-v1-2-3-gateway-v0-8-3",
+            "components": {
+                "github-repository-bootstrap": "1.2.3",
+                "github-agent-gateway": "0.8.3",
+            },
+            "manifest_schema": 2,
+            "gateway_protocol": "gateway-request:v1",
+            "task_contract": "task-v1",
+        }
+        capability_contract = b"registered gateway capability contract"
+        files = {
+            "README.md": b"same",
+            MIGRATION_BASE: capability_contract,
+            ".github/agent-capabilities.md": capability_contract,
+        }
+        managed = {
+            ".github/agent-capabilities.md": {
+                "owner": "externally-managed",
+                "source_path": ".github/agent-capabilities.md",
+                "reconciliation": {
+                    "version": 1,
+                    "migration_id": "gateway-capabilities-v2",
+                    "base_source_path": MIGRATION_BASE,
+                },
+            }
+        }
+        baseline = release_fixture("1.0.0", files=files, managed_paths=managed, supported=[old_combo])
+        target = release_fixture("1.2.3", files=files, managed_paths=managed, supported=[new_combo])
+        result = reconciler.classify_release_impact(baseline, target)
+        self.assertEqual(result["classification"], "CONSUMER_PROTOCOL_SCHEMA_MIGRATION")
+        self.assertFalse(result["blocked"])
+        self.assertIn("gateway-capabilities-v2", result["migration_ids"])
+        self.assertEqual(result["diagnostics"], [])
+
+    def test_new_bootstrap_managed_schema_file_is_an_additive_consumer_file(self):
+        path = "schemas/branch-policy-attestation-v1.schema.json"
+        schema = json.dumps({
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "additionalProperties": False,
+            "properties": {"schema_version": {"const": 1}},
+        }).encode("utf-8")
+        baseline = release_fixture("1.0.0", files={"README.md": b"same"})
+        target = release_fixture(
+            "1.2.3",
+            files={"README.md": b"same", path: schema},
+            managed_paths={
+                path: {
+                    "owner": "bootstrap-managed",
+                    "source_path": path,
+                }
+            },
+        )
+        result = reconciler.classify_release_impact(baseline, target)
+        self.assertEqual(result["classification"], "BOOTSTRAP_MANAGED_CONSUMER_FILES")
+        self.assertFalse(result["blocked"])
+        self.assertTrue(result["consumer_update_required"])
+        self.assertIn(path, result["managed_destination_paths"])
+        self.assertEqual(result["diagnostics"], [])
+
+    def test_unmanaged_new_schema_file_remains_unsafe(self):
+        path = "schemas/unmanaged-contract.schema.json"
+        schema = b'{"type":"object","properties":{"version":{"type":"integer"}}}'
+        baseline = release_fixture("1.0.0", files={"README.md": b"same"})
+        target = release_fixture("1.2.3", files={"README.md": b"same", path: schema})
+        result = reconciler.classify_release_impact(baseline, target)
+        self.assertEqual(result["classification"], "INCOMPATIBLE_UNSAFE")
+        self.assertTrue(result["blocked"])
+        self.assertIn(
+            "SCHEMA_FILE_CHANGED_WITHOUT_PATH_BOUND_MIGRATION",
+            {item["code"] for item in result["diagnostics"]},
+        )
+
     def test_removing_a_previously_managed_destination_is_unsafe(self):
         old_managed = {
             ".github/agent-policy.json": {
@@ -441,8 +526,8 @@ class BootstrapReleaseImpactTests(unittest.TestCase):
         new_document["$defs"]["update_policy"] = json.loads(
             (ROOT / "tests" / "fixtures" / "bootstrap-manifest-v1.1.1.schema.json").read_text(encoding="utf-8")
         )["$defs"]["update_policy"]
-        new_document["$defs"]["managed_path"]["properties"]["reconciliation"]["properties"]["migration_id"]["enum"].append(
-            "update-policy-v1"
+        new_document["$defs"]["managed_path"]["properties"]["reconciliation"]["properties"]["migration_id"]["enum"].extend(
+            ["update-policy-v1", "legacy-inspect-preserve-v1"]
         )
         new_schema = json.dumps(new_document, sort_keys=True).encode("utf-8")
         baseline = release_fixture(
