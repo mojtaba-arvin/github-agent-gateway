@@ -248,7 +248,26 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  verify:
+      - name: Download persisted finalization report
+        if: steps.finalize.outcome == 'success'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: gateway-batch-${{ inputs.issue_number }}-finalization
+          path: finalization-readback
+
+      - name: Verify uploaded report bytes and final digest
+        env:
+          EXPECTED_REPORT_SHA: ${{ steps.finalize.outputs.report_sha }}
+        run: python scripts/verify_gateway_batch_finalization.py --report-file finalization-readback/gateway-batch-finalization-report.json
+
+      - name: Wake the durable batch queue after verified completion
+        if: success() && steps.finalize.outputs.final_status == 'COMPLETED'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --method POST \
+            "repos/${{ github.repository }}/actions/workflows/gateway-inbox-batch-queue.yml/dispatches" \
+            -f ref=main
     name: Read back finalization artifact
     needs: finalize
     if: always() && needs.finalize.result == 'success'
