@@ -518,6 +518,17 @@ class BootstrapReleaseImpactTests(unittest.TestCase):
                         },
                     },
                 },
+                "repository_administration": {
+                    "type": "object",
+                    "properties": {
+                        "desired": {
+                            "type": "object",
+                            "properties": {
+                                "delete_branch_on_merge": {"const": True},
+                            },
+                        },
+                    },
+                },
             },
         }
         old_schema = json.dumps(old_document, sort_keys=True).encode("utf-8")
@@ -526,9 +537,16 @@ class BootstrapReleaseImpactTests(unittest.TestCase):
         new_document["$defs"]["update_policy"] = json.loads(
             (ROOT / "tests" / "fixtures" / "bootstrap-manifest-v1.1.1.schema.json").read_text(encoding="utf-8")
         )["$defs"]["update_policy"]
+        new_document["$defs"]["managed_path"]["properties"]["source_sha256"] = {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+        }
         new_document["$defs"]["managed_path"]["properties"]["reconciliation"]["properties"]["migration_id"]["enum"].extend(
-            ["update-policy-v1", "legacy-inspect-preserve-v1"]
+            ["update-policy-v1", "template-update-three-way-v1", "legacy-inspect-preserve-v1"]
         )
+        new_document["$defs"]["repository_administration"]["properties"]["desired"]["properties"]["delete_branch_on_merge"] = {
+            "type": "boolean"
+        }
         new_schema = json.dumps(new_document, sort_keys=True).encode("utf-8")
         baseline = release_fixture(
             "1.0.3",
@@ -564,6 +582,69 @@ class BootstrapReleaseImpactTests(unittest.TestCase):
         self.assertFalse(result["blocked"])
         self.assertIn("update-policy-v1", result["migration_ids"])
         self.assertEqual(result["diagnostics"], [])
+
+    def test_update_policy_migration_rejects_unregistered_schema_replacement(self):
+        old_document = {
+            "schema_version": 2,
+            "type": "object",
+            "additionalProperties": False,
+            "properties": {},
+            "$defs": {
+                "repository_administration": {
+                    "type": "object",
+                    "properties": {
+                        "desired": {
+                            "type": "object",
+                            "properties": {
+                                "delete_branch_on_merge": {"const": True},
+                            },
+                        },
+                    },
+                },
+            },
+        }
+        old_schema = json.dumps(old_document, sort_keys=True).encode("utf-8")
+        new_document = copy.deepcopy(old_document)
+        new_document["$defs"]["repository_administration"]["properties"]["desired"]["properties"]["delete_branch_on_merge"] = {
+            "type": "string"
+        }
+        new_schema = json.dumps(new_document, sort_keys=True).encode("utf-8")
+        baseline = release_fixture(
+            "1.0.3",
+            files={"bootstrap-manifest.schema.json": old_schema},
+            managed_paths={
+                "bootstrap-manifest.schema.json": {
+                    "owner": "bootstrap-managed",
+                    "source_path": "bootstrap-manifest.schema.json",
+                }
+            },
+        )
+        target = release_fixture(
+            "1.0.5",
+            files={
+                "bootstrap-manifest.schema.json": new_schema,
+                "migration-bases/bootstrap-manifest-schema-v2.json": old_schema,
+            },
+            managed_paths={
+                "bootstrap-manifest.schema.json": {
+                    "owner": "bootstrap-managed",
+                    "source_path": "bootstrap-manifest.schema.json",
+                    "reconciliation": {
+                        "version": 1,
+                        "migration_id": "update-policy-v1",
+                        "base_source_path": "migration-bases/bootstrap-manifest-schema-v2.json",
+                        "base_sha256": digest(old_schema),
+                    },
+                }
+            },
+        )
+        result = reconciler.classify_release_impact(baseline, target)
+        self.assertEqual(result["classification"], "INCOMPATIBLE_UNSAFE")
+        self.assertTrue(result["blocked"])
+        self.assertEqual(
+            result["diagnostics"],
+            [{"code": "UPDATE_POLICY_SCHEMA_NOT_ADDITIVE_OPTIONAL", "path": "bootstrap-manifest.schema.json"}],
+        )
 
     # Exact schema snapshots from Bootstrap commits 4aef0587 and ff348abf.
     def test_exact_bootstrap_v1_0_8_update_policy_schema_transition_is_compatible(self):

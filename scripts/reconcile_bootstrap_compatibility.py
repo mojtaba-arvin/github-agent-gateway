@@ -531,8 +531,9 @@ def _is_additive_optional_schema_extension(
     allowed_enum_additions: dict[tuple[str, ...], set[str]] | None = None,
     allowed_property_additions: dict[tuple[str, ...], Any] | None = None,
     allowed_definition_additions: dict[tuple[str, ...], Any] | None = None,
+    allowed_schema_replacements: dict[tuple[str, ...], tuple[Any, Any]] | None = None,
 ) -> bool:
-    """Accept optional additions while preserving old constraints; allow only explicitly bound enum extensions."""
+    """Accept optional additions and only explicitly bound schema replacements; preserve all other old constraints."""
     if not isinstance(old_schema, dict) or not isinstance(new_schema, dict):
         return False
 
@@ -546,6 +547,7 @@ def _is_additive_optional_schema_extension(
     allowed_enum_additions = allowed_enum_additions or {}
     allowed_property_additions = allowed_property_additions or {}
     allowed_definition_additions = allowed_definition_additions or {}
+    allowed_schema_replacements = allowed_schema_replacements or {}
 
     def blocks_added_properties(parent: dict[str, Any]) -> bool:
         for guard in unsafe_property_guards:
@@ -559,6 +561,10 @@ def _is_additive_optional_schema_extension(
         return False
 
     def compatible(old_value: Any, new_value: Any, path: tuple[str, ...] = ()) -> bool:
+        replacement = allowed_schema_replacements.get(path)
+        if replacement is not None and old_value != new_value:
+            expected_old, expected_new = replacement
+            return old_value == expected_old and new_value == expected_new
         if isinstance(old_value, dict) and isinstance(new_value, dict):
             for key, old_child in old_value.items():
                 if key not in new_value:
@@ -820,6 +826,12 @@ def classify_release_impact(baseline: dict[str, Any], target: dict[str, Any]) ->
                             "type": "string",
                             "pattern": "^[0-9a-f]{64}$",
                         },
+                    },
+                    allowed_schema_replacements={
+                        (
+                            "$defs", "repository_administration", "properties", "desired",
+                            "properties", "delete_branch_on_merge",
+                        ): ({"const": True}, {"type": "boolean"}),
                     },
                     allowed_definition_additions={
                         ("$defs", "update_policy"): {
