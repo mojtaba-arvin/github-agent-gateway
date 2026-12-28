@@ -185,6 +185,28 @@ class UnadmittedGatewayRequestRecoveryTests(unittest.TestCase):
         self.assertEqual(result["scanned"], 3)
         self.assertEqual(len(result["dispatched_issue_numbers"]), 3)
 
+    def test_run_skips_candidate_when_comment_inventory_is_incomplete(self):
+        source = issue()
+        def fake_api(token, method, path, payload=None):
+            if path.startswith("/graphql?"):
+                return graphql_search(1, [metadata(10)]), {}
+            if path == "/repos/owner/gateway/issues/10":
+                return source, {}
+            if path.endswith("/actions/workflows/gateway-inbox-preview.yml/runs?status=queued&per_page=25"):
+                return {"workflow_runs": []}, {}
+            if path.endswith("/actions/workflows/gateway-inbox-preview.yml/runs?status=in_progress&per_page=25"):
+                return {"workflow_runs": []}, {}
+            raise AssertionError(path)
+
+        with patch.object(recovery.queue, "api", side_effect=fake_api), patch.object(
+            recovery.queue, "bounded_pages", return_value=([], False)
+        ):
+            result = recovery.run("token", "owner/gateway", now=NOW)
+
+        self.assertEqual(result["dispatched_issue_numbers"], [])
+        self.assertEqual(result["skipped"]["comment_inventory_unavailable"], 1)
+        self.assertTrue(result["inventory_complete"])
+
     def test_main_exports_bounded_inventory_metadata(self):
         result = {
             "scanned": 3,
