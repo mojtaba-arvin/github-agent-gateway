@@ -10,6 +10,10 @@ import sys
 from pathlib import Path
 from typing import Any
 
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
 from scripts import process_gateway_queue as queue
 
 
@@ -24,9 +28,9 @@ def parse_gateway_recovery_issue(
         or issue.get("state") != "open"
         or isinstance(issue.get("pull_request"), dict)
         or not isinstance(issue.get("title"), str)
-        or not issue["title"].startswith("[Gateway Recovery]")
+        or not issue["title"].startswith("fix(recovery):")
     ):
-        raise ValueError("source is not an open Gateway Recovery Issue")
+        raise ValueError("source is not an open fix(recovery) Issue")
 
     policy_file, _ = queue.api(
         token,
