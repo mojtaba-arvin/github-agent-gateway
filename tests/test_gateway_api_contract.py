@@ -31,8 +31,8 @@ class GatewayRequestContractTests(unittest.TestCase):
         self.assertEqual(BOOTSTRAP_OLDER_RELEASE_SOURCE_COMMIT, "55603992cf3fcc220fe5971596797dc6523fb47f")
         self.assertEqual(BOOTSTRAP_THIRD_RELEASE_SOURCE_COMMIT, "9c9ee1d4e5d7c2e9502c37b5c2a2d93808f3cc4e")
         self.assertEqual(BOOTSTRAP_LEGACY_SOURCE_COMMIT, "5a970416f0ad503f5f91aca231ab87ec5e30e6cb")
-        self.assertEqual(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, "b00b2acac7c59a15b074aa71c5a049b4d317ac7b")
-        self.assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "b00b2acac7c59a15b074aa71c5a049b4d317ac7b")
+        self.assertEqual(BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, "2a4f666e054a3973f2c461c8621ea45b2e12068e")
+        self.assertEqual(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "2a4f666e054a3973f2c461c8621ea45b2e12068e")
         self.assertIn("9e297a267ea102606bc31cdea201d23c57e8c0a8", BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS)
         self.assertIn("8b6f06de5f2eff53c1d1ed139a394e072af20885", BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS)
         self.assertIn("ff348abf385b83321c51c683806499839613e701", BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS)
@@ -134,7 +134,7 @@ class GatewayRequestContractTests(unittest.TestCase):
         row = next(line for line in summary.splitlines() if line.startswith("| GH-021 |"))
         self.assertEqual(
             BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
-            "b00b2acac7c59a15b074aa71c5a049b4d317ac7b",
+            "2a4f666e054a3973f2c461c8621ea45b2e12068e",
         )
         self.assertEqual(
             BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
@@ -142,6 +142,10 @@ class GatewayRequestContractTests(unittest.TestCase):
         )
         self.assertIn(
             "7851d6633de8749b8567cd02bcc12e2fa36025fd",
+            BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS,
+        )
+        self.assertIn(
+            "b00b2acac7c59a15b074aa71c5a049b4d317ac7b",
             BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS,
         )
         self.assertIn(
@@ -178,21 +182,21 @@ class GatewayRequestContractTests(unittest.TestCase):
         )
         for value in (
             BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
-            "Bootstrap v1.2.1",
-            "e8b8ff7f4d19c1ea401363f61c4b3795cb24588b",
-            "Gateway child version `0.4.0`",
-            "1adf15e1a814099b07c9430b4a83ce0162de8e26",
+            "Bootstrap v1.2.2",
+            "0087d4d27000462a629447723c21c00166fb8b38",
+            "Gateway child version `0.8.3`",
+            "e2735e19014b2be88633d346fc465056b153a3f2",
         ):
             self.assertIn(value, row)
 
         contract = (root / "gateway/api_contract.py").read_text(encoding="utf-8")
         source_comment = next(
             line for line in contract.splitlines()
-            if "Immutable Bootstrap v1.2.1 release commit" in line
+            if "Immutable Bootstrap v1.2.2 release commit" in line
         )
-        self.assertIn("e8b8ff7f4d19c1ea401363f61c4b3795cb24588b", source_comment)
+        self.assertIn("0087d4d27000462a629447723c21c00166fb8b38", source_comment)
         self.assertIn("prior v1.0.15 release remains compatibility-only", source_comment)
-        self.assertIn("Gateway child v0.4.0 at 1adf15e1a814099b07c9430b4a83ce0162de8e26", source_comment)
+        self.assertIn("Gateway child v0.4.0 at e2735e19014b2be88633d346fc465056b153a3f2", source_comment)
         capability_catalog = json.loads((root / "docs/reference/gateway/github-app-capabilities.json").read_text(encoding="utf-8"))
         capability = next(item for item in capability_catalog["capabilities"] if item["id"] == "GH-021")
         implementation_notes = capability["implementation_notes"]
@@ -202,8 +206,8 @@ class GatewayRequestContractTests(unittest.TestCase):
         self.assertNotIn("existing-adopter Template Update uses the immutable Bootstrap v0.2.20 release commit", implementation_notes)
         self.assertNotIn("Current new-work source is the immutable Bootstrap v0.2.20 release commit", implementation_notes)
         self.assertEqual(capability["parameters"]["template_update"]["gateway_child"], {
-            "gateway_version": "0.4.0",
-            "gateway_ref": "1adf15e1a814099b07c9430b4a83ce0162de8e26",
+            "gateway_version": "0.8.3",
+            "gateway_ref": "e2735e19014b2be88633d346fc465056b153a3f2",
         })
         branch_doc = (root / "docs/reference/gateway/bootstrap-branch-enforcement.md").read_text(encoding="utf-8")
         self.assertIn(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, branch_doc)
@@ -408,7 +412,7 @@ class GatewayRequestContractTests(unittest.TestCase):
         )
 
     def test_self_adoption_permission_modes_are_least_privilege(self):
-        source = "b00b2acac7c59a15b074aa71c5a049b4d317ac7b"
+        source = "2a4f666e054a3973f2c461c8621ea45b2e12068e"
         candidate = "c" * 40
         preview = parse_request(body("bootstrap.self_adoption", {
             "contract_version": 1,
