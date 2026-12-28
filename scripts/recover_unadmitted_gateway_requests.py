@@ -169,19 +169,28 @@ def run(token: str, repository: str, now: int | None = None) -> dict[str, Any]:
 
     runs: list[dict[str, Any]] = []
     for status in ("queued", "in_progress"):
-        workflow_payload, _ = queue.api(
+        workflow_payload, workflow_headers = queue.api(
             token,
             "GET",
             f"/repos/{owner}/{name}/actions/workflows/gateway-inbox-preview.yml/runs?status={status}&per_page=25",
         )
         workflow_runs = workflow_payload.get("workflow_runs") if isinstance(workflow_payload, dict) else None
-        if not isinstance(workflow_runs, list) or any(not isinstance(item, dict) for item in workflow_runs):
-            raise ValueError("Gateway Preview workflow run inventory is malformed")
+        workflow_total = workflow_payload.get("total_count") if isinstance(workflow_payload, dict) else None
+        if (
+            not isinstance(workflow_runs, list)
+            or any(not isinstance(item, dict) for item in workflow_runs)
+            or type(workflow_total) is not int
+            or workflow_total < len(workflow_runs)
+            or len(workflow_runs) > 25
+            or 'rel="next"' in workflow_headers.get("link", "")
+        ):
+            raise ValueError("Gateway Preview workflow run inventory is incomplete or malformed")
         runs.extend(workflow_runs)
 
     scanned = 0
     dispatched: list[int] = []
     skipped: dict[str, int] = {}
+    comment_inventory_complete = True
     for metadata in metadata_items[:MAX_ISSUES_TO_INSPECT]:
         number = metadata.get("number")
         if type(number) is not int or number <= 0:
@@ -208,6 +217,7 @@ def run(token: str, repository: str, now: int | None = None) -> dict[str, Any]:
         try:
             comments = _comments(token, owner, name, number, repository_id)
         except (ValueError, queue.QueueAPIError, urllib.error.URLError):
+            comment_inventory_complete = False
             skipped["comment_inventory_unavailable"] = skipped.get("comment_inventory_unavailable", 0) + 1
             continue
         eligible, reason = should_recover_issue(issue, comments, now)
@@ -250,6 +260,7 @@ def run(token: str, repository: str, now: int | None = None) -> dict[str, Any]:
         total == len(metadata_items)
         and scanned >= total
         and not has_next_page
+        and comment_inventory_complete
     )
     return {
         "scanned": scanned,
@@ -258,6 +269,7 @@ def run(token: str, repository: str, now: int | None = None) -> dict[str, Any]:
         "search_total": total,
         "search_page_size": len(metadata_items),
         "search_has_next_page": has_next_page,
+        "comment_inventory_complete": comment_inventory_complete,
         "inventory_complete": inventory_complete,
     }
 
@@ -272,6 +284,7 @@ def main() -> int:
             handle.write(f"search_total={result['search_total']}\n")
             handle.write(f"search_page_size={result['search_page_size']}\n")
             handle.write(f"search_has_next_page={str(result['search_has_next_page']).lower()}\n")
+            handle.write(f"comment_inventory_complete={str(result['comment_inventory_complete']).lower()}\n")
             handle.write(f"inventory_complete={str(result['inventory_complete']).lower()}\n")
     print(json.dumps(result, sort_keys=True))
     return 0
