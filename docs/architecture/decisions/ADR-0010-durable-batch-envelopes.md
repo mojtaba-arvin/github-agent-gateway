@@ -155,7 +155,7 @@ PR #17822 implements the next topology: multiple independent target repositories
 - processes each target group's requests sequentially;
 - uploads one immutable, sanitized artifact per target group, preserving the finalizer's existing artifact contract.
 
-The shard builder is deterministic, bounded to 100 target groups, rejects duplicate repository/worker/index/request identities, and fails closed if groups do not belong to one App installation owner. Worker-side validation independently rechecks the shard inventory and exact durable leases. PR #18845 adds a manifest-bound in-shard target-group executor: independent repositories run concurrently up to five per shard, while every same-repository request sequence remains serial. This is a scheduling optimization, not a capacity claim; a controlled four-batch cohort must verify the reduced runner count, complete artifact read-back, and 100 logical reads/minute before the target can be considered met.
+The shard builder is deterministic, bounded to 100 target groups, rejects duplicate repository/worker/index/request identities, and fails closed if groups do not belong to one App installation owner. Worker-side validation independently rechecks the shard inventory and exact durable leases. Issue #18845 adds a manifest-bound in-shard target-group executor: independent repositories run concurrently up to five per shard, while every same-repository request sequence remains serial. This is a scheduling optimization, not a capacity claim; a controlled four-batch cohort must verify the reduced runner count, complete artifact read-back, and 100 logical reads/minute before the target can be considered met.
 
 
 
