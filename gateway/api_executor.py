@@ -2745,6 +2745,213 @@ def _actions_policy_preserves_existing(current: dict[str, Any], desired_body: di
             raise TaskError("Actions policy update cannot rewrite an existing rule")
 
 
+def _create_evidence_release(client: GitHubClient, request: GatewayRequest, target_info: dict[str, Any]) -> dict[str, Any]:
+    """Publish a T02 evidence Release bound to the exact workflow run and annotated tag."""
+    p = request.params
+    repo = _repo_path(request)
+    role = p["role"]
+    workflow_paths = {
+        "preflight": ".github/workflows/t02-image.yml",
+        "measured": ".github/workflows/t02-image.yml",
+        "claim": ".github/workflows/t02-end-to-end-ci-rehearsal.yml",
+    }
+    if role not in workflow_paths:
+        raise TaskError("evidence Release role must be preflight, measured, or claim")
+    workflow_path = p["workflow_path"]
+    if workflow_path != workflow_paths[role]:
+        raise TaskError("evidence Release role does not match the exact registered T02 workflow path")
+    tag_name = _segment(p["tag_name"], "tag name")
+    target_sha = p["target_sha"]
+    if not isinstance(target_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", target_sha):
+        raise TaskError("evidence Release target_sha must be a full lowercase commit SHA")
+    run_id = p["workflow_run_id"]
+    attempt = p["workflow_run_attempt"]
+    if type(run_id) is not int or run_id <= 0 or type(attempt) is not int or attempt <= 0:
+        raise TaskError("evidence Release workflow run identity must contain positive integer ID and attempt")
+    preregistration_sha = p.get("preregistration_sha256")
+    if role in {"preflight", "measured"}:
+        expected_tag_name = f"t02-ci-{run_id}-{attempt}-{role}"
+        if tag_name != expected_tag_name or preregistration_sha is not None:
+            raise TaskError("preflight/measured evidence tag must bind the exact image run ID and attempt")
+    else:
+        if (
+            not isinstance(preregistration_sha, str)
+            or not re.fullmatch(r"[0-9a-f]{64}", preregistration_sha)
+            or tag_name != f"t02-cohort-claim-{preregistration_sha}"
+        ):
+            raise TaskError("claim evidence tag must bind the exact frozen preregistration SHA-256")
+    body = p["body"]
+    required_lines = {
+        "gateway-evidence-release:v1",
+        "t02-gateway-precreated:v1",
+        f"role:{role}",
+        f"tag_name:{tag_name}",
+        f"source_sha:{target_sha}",
+        f"workflow_run_id:{run_id}",
+        f"workflow_run_attempt:{attempt}",
+    }
+    if role == "claim":
+        required_lines.add(f"preregistration_sha256:{preregistration_sha}")
+    if not isinstance(body, str) or not required_lines.issubset(set(body.splitlines())):
+        raise TaskError("evidence Release body is missing an exact required marker or run-binding field")
+
+    default_branch = target_info.get("default_branch")
+    if not isinstance(default_branch, str) or not default_branch:
+        raise TaskError("target default branch is unavailable for evidence Release ancestry checks")
+    workflows = client.paginate(repo + "/actions/workflows")
+    matching_workflows = [
+        item for item in workflows
+        if isinstance(item, dict) and item.get("path") == workflow_path and item.get("state") == "active"
+    ]
+    if len(matching_workflows) != 1 or type(matching_workflows[0].get("id")) is not int:
+        raise TaskError("exact evidence workflow must exist once and be active")
+    workflow_id = matching_workflows[0]["id"]
+    run = client.get(repo + f"/actions/runs/{run_id}")
+    run_path = str(run.get("path") or "").split("@", 1)[0] if isinstance(run, dict) else ""
+    expected_event = "workflow_run" if role == "claim" else "workflow_dispatch"
+    run_status = run.get("status") if isinstance(run, dict) else None
+    run_conclusion = run.get("conclusion") if isinstance(run, dict) else None
+    status_is_valid = (
+        (role == "claim" and run_status == "in_progress" and run_conclusion is None)
+        or (
+            role in {"preflight", "measured"}
+            and run_status in {"queued", "in_progress"}
+            and run_conclusion is None
+        )
+        or (
+            role in {"preflight", "measured"}
+            and run_status == "completed"
+            and run_conclusion == "success"
+        )
+    )
+    if (
+        not isinstance(run, dict)
+        or run.get("id") != run_id
+        or run.get("workflow_id") != workflow_id
+        or run_path != workflow_path
+        or run.get("event") != expected_event
+        or run.get("head_branch") != default_branch
+        or run.get("run_attempt") != attempt
+        or not status_is_valid
+    ):
+        raise TaskError("exact target workflow run is not active with the requested path, event, branch, ID, and attempt")
+    run_head_sha = run.get("head_sha")
+    if not isinstance(run_head_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", run_head_sha):
+        raise TaskError("evidence workflow run omitted a valid head SHA")
+    if role != "claim" and run_head_sha != target_sha:
+        raise TaskError("preflight/measured evidence target SHA must equal the exact image workflow head SHA")
+
+    default_ref = client.get(repo + "/git/ref/heads/" + urllib.parse.quote(default_branch, safe=""))
+    default_object = default_ref.get("object") if isinstance(default_ref, dict) else None
+    default_sha = default_object.get("sha") if isinstance(default_object, dict) else None
+    if not isinstance(default_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", default_sha):
+        raise TaskError("live default branch ref did not resolve to a valid commit SHA")
+    for candidate_sha in {target_sha, run_head_sha}:
+        comparison = client.get(repo + f"/compare/{candidate_sha}...{default_sha}")
+        if not isinstance(comparison, dict) or comparison.get("behind_by") != 0:
+            raise TaskError("evidence Release target and workflow source must be reachable from the live default branch")
+
+    encoded_tag = urllib.parse.quote(tag_name, safe="")
+    tag_ref = client.get(repo + "/git/ref/tags/" + encoded_tag)
+    tag_ref_object = tag_ref.get("object") if isinstance(tag_ref, dict) else None
+    tag_object_sha = tag_ref_object.get("sha") if isinstance(tag_ref_object, dict) else None
+    if (
+        not isinstance(tag_ref, dict)
+        or tag_ref.get("ref") != "refs/tags/" + tag_name
+        or not isinstance(tag_ref_object, dict)
+        or tag_ref_object.get("type") != "tag"
+        or not isinstance(tag_object_sha, str)
+        or not re.fullmatch(r"[0-9a-f]{40}", tag_object_sha)
+    ):
+        raise TaskError("evidence Release requires an existing annotated tag ref")
+    annotated_tag = client.get(repo + "/git/tags/" + tag_object_sha)
+    annotated_target = annotated_tag.get("object") if isinstance(annotated_tag, dict) else None
+    if (
+        not isinstance(annotated_tag, dict)
+        or annotated_tag.get("tag") != tag_name
+        or not isinstance(annotated_target, dict)
+        or annotated_target.get("type") != "commit"
+        or annotated_target.get("sha") != target_sha
+    ):
+        raise TaskError("annotated evidence tag does not resolve to the exact requested target SHA")
+
+    existing = [
+        item for item in client.paginate(repo + "/releases?per_page=100")
+        if isinstance(item, dict) and item.get("tag_name") == tag_name
+    ]
+    if len(existing) > 1:
+        raise TaskError("multiple Releases already reference the evidence tag")
+    if role in {"preflight", "measured"} and run_status == "completed" and not existing:
+        raise TaskError(
+            "a completed image workflow may only reconcile an exact existing evidence Release; "
+            "new evidence Releases must be created while the run is active"
+        )
+    if existing:
+        release = existing[0]
+        release_id = release.get("id")
+        if (
+            type(release_id) is not int or release_id <= 0
+            or release.get("name") != tag_name
+            or not isinstance(release.get("body"), str)
+            or not release.get("body", "").startswith(body)
+            or not required_lines.issubset(set(release.get("body", "").splitlines()))
+            or release.get("draft") is not False
+            or release.get("prerelease") is not False
+            or not release.get("published_at")
+            or not isinstance(release.get("assets", []), list)
+        ):
+            raise TaskError("an existing Release for the evidence tag has conflicting immutable metadata")
+        created = False
+    else:
+        release, _ = client.request("POST", repo + "/releases", {
+            "tag_name": tag_name,
+            "name": tag_name,
+            "draft": False,
+            "prerelease": False,
+            "body": body,
+            "target_commitish": target_sha,
+        })
+        release_id = release.get("id") if isinstance(release, dict) else None
+        if type(release_id) is not int or release_id <= 0:
+            raise TaskError("evidence Release creation did not return a valid Release ID")
+        created = True
+
+    readback = client.get(repo + "/releases/" + str(release_id))
+    if (
+        not isinstance(readback, dict)
+        or readback.get("id") != release_id
+        or readback.get("tag_name") != tag_name
+        or readback.get("name") != tag_name
+        or not isinstance(readback.get("body"), str)
+        or not readback.get("body", "").startswith(body)
+        or not required_lines.issubset(set(readback.get("body", "").splitlines()))
+        or readback.get("draft") is not False
+        or readback.get("prerelease") is not False
+        or not readback.get("published_at")
+        or not isinstance(readback.get("assets", []), list)
+    ):
+        raise TaskError("evidence Release failed exact final metadata read-back")
+    if _resolve_tag_commit(client, repo, tag_name) != target_sha:
+        raise TaskError("evidence Release tag target changed during publication")
+    return _result("rest.releases.create_evidence", "ok", {
+        "release_id": release_id,
+        "html_url": readback.get("html_url"),
+        "tag_name": tag_name,
+        "tag_object_sha": tag_object_sha,
+        "target_sha": target_sha,
+        "role": role,
+        "workflow_path": workflow_path,
+        "workflow_id": workflow_id,
+        "workflow_run_id": run_id,
+        "workflow_run_attempt": attempt,
+        "created": created,
+        "draft": False,
+        "prerelease": False,
+        "verified": True,
+        "idempotency_key": p["idempotency_key"],
+    })
+
+
 def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None = None, source_issue_number: int | None = None, actor_id: int | None = None, actor_login: str | None = None, gateway_token: str | None = None, target_app_id: int | None = None, target_installation_id: int | None = None, owner_standing_authorization: dict[str, Any] | None = None) -> dict[str, Any]:
     client = client or GitHubClient(token)
     p = request.params
@@ -4805,6 +5012,8 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
         return _result(op, "ok", {"deleted_tag":p["tag"],"previous_sha":p["expected_sha"]})
 
     if op.startswith("rest.releases."):
+        if op == "rest.releases.create_evidence":
+            return _create_evidence_release(client, request, target_info)
         if op.endswith(".list"):
             return _result(op, "ok", client.paginate(repo + "/releases"))
         if op == "rest.releases.publish_bundle":
