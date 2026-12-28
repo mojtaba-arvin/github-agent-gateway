@@ -375,14 +375,164 @@ def parse_exact_stale_run_ids(value: str) -> list[int]:
     return parsed
 
 
+def cancel_pending_noop_batch_admission(
+    token: str, owner: str, name: str, run: dict[str, Any], now: int
+) -> dict[str, Any]:
+    """Cancel only an exact pending no-op Batch Admission event for a Gateway Request Issue.
+
+    The request Issue remains durable and is processed by the normal Apply queue. This
+    helper never cancels a gateway-batch:v1 Issue and never deletes workflow-run records.
+    """
+    run_id = run.get("id")
+    display_title = run.get("display_title")
+    if (
+        type(run_id) is not int
+        or run_id <= 0
+        or run.get("status") != "pending"
+        or run.get("event") != "issues"
+        or run.get("name") != "Gateway Batch admission"
+        or run.get("path") != ".github/workflows/gateway-inbox-batch-admission.yml"
+        or run.get("head_branch") != "main"
+        or not isinstance(display_title, str)
+        or not display_title.startswith("[Gateway Request]")
+    ):
+        return {"run_id": run_id, "outcome": "not_exact_noop_batch_admission"}
+
+    created_at = run.get("created_at")
+    if not isinstance(created_at, str) or now - queue.epoch(created_at) < queue.STALE_QUEUED_RUN_AGE_SECONDS:
+        return {"run_id": run_id, "outcome": "recent_or_unknown_age"}
+
+    title_query = urllib.parse.quote_plus(
+        f'repo:{owner}/{name} is:issue in:title "{display_title}"'
+    )
+    issue_payload, _ = queue.api(token, "GET", f"/search/issues?q={title_query}&per_page=10")
+    items = issue_payload.get("items") if isinstance(issue_payload, dict) else None
+    if not isinstance(items, list):
+        raise ValueError("pending Batch Admission source Issue search is malformed")
+    exact_issues = [
+        item for item in items
+        if isinstance(item, dict) and item.get("title") == display_title
+    ]
+    if len(exact_issues) != 1:
+        return {"run_id": run_id, "outcome": "source_issue_unverified"}
+    source_issue = exact_issues[0]
+    body = source_issue.get("body")
+    if (
+        isinstance(source_issue.get("pull_request"), dict)
+        or not isinstance(body, str)
+        or not body.startswith("gateway-request:v1")
+    ):
+        return {
+            "run_id": run_id,
+            "outcome": "source_issue_not_gateway_request",
+            "source_issue_number": source_issue.get("number"),
+        }
+
+    cancel_query = urllib.parse.quote_plus(
+        f'repo:{owner}/{name} is:issue "workflow.run.cancel" "{run_id}"'
+    )
+    cancel_payload, _ = queue.api(token, "GET", f"/search/issues?q={cancel_query}&per_page=10")
+    cancel_items = cancel_payload.get("items") if isinstance(cancel_payload, dict) else None
+    if not isinstance(cancel_items, list):
+        raise ValueError("pending Batch Admission cancellation-request search is malformed")
+    prior_cancels = [
+        item for item in cancel_items
+        if isinstance(item, dict) and queue.is_gateway_request_issue(item)
+    ]
+    if len(prior_cancels) > 1 or any(item.get("state") != "closed" for item in prior_cancels):
+        return {
+            "run_id": run_id,
+            "outcome": "manual_review_required",
+            "source_issue_number": source_issue.get("number"),
+            "prior_cancel_request_numbers": [item.get("number") for item in prior_cancels],
+        }
+
+    identity = (
+        "workflow_id", "path", "event", "head_branch", "created_at",
+        "display_title", "head_sha", "name",
+    )
+
+    def read_zero_jobs() -> bool:
+        jobs_payload, _ = queue.api(
+            token, "GET", f"/repos/{owner}/{name}/actions/runs/{run_id}/jobs?per_page=100"
+        )
+        jobs = jobs_payload.get("jobs") if isinstance(jobs_payload, dict) else None
+        total = jobs_payload.get("total_count") if isinstance(jobs_payload, dict) else None
+        if not isinstance(jobs, list) or type(total) is not int or total != len(jobs):
+            raise ValueError("pending Batch Admission job inventory is incomplete")
+        return not jobs
+
+    def read_unchanged_pending() -> bool:
+        live, _ = queue.api(token, "GET", f"/repos/{owner}/{name}/actions/runs/{run_id}")
+        return (
+            live.get("status") == "pending"
+            and all(live.get(key) == run.get(key) for key in identity)
+            and now - queue.epoch(str(live.get("created_at") or "")) >= queue.STALE_QUEUED_RUN_AGE_SECONDS
+        )
+
+    if not read_zero_jobs():
+        return {"run_id": run_id, "outcome": "assigned_jobs"}
+    if not read_unchanged_pending():
+        return {"run_id": run_id, "outcome": "state_changed"}
+
+    force_cancel = False
+    try:
+        queue.api(token, "POST", f"/repos/{owner}/{name}/actions/runs/{run_id}/cancel")
+    except queue.QueueAPIError as exc:
+        if exc.status != 409:
+            raise
+        latest, _ = queue.api(token, "GET", f"/repos/{owner}/{name}/actions/runs/{run_id}")
+        if latest.get("status") == "completed":
+            return {"run_id": run_id, "outcome": "terminal_race"}
+        if latest.get("status") != "pending" or any(latest.get(key) != run.get(key) for key in identity):
+            return {"run_id": run_id, "outcome": "state_changed"}
+        if not read_zero_jobs():
+            return {"run_id": run_id, "outcome": "assigned_jobs"}
+        force_cancel = True
+
+    if force_cancel:
+        try:
+            queue.api(token, "POST", f"/repos/{owner}/{name}/actions/runs/{run_id}/force-cancel")
+        except queue.QueueAPIError as exc:
+            if exc.status != 409:
+                raise
+            latest, _ = queue.api(token, "GET", f"/repos/{owner}/{name}/actions/runs/{run_id}")
+            if latest.get("status") == "completed":
+                return {"run_id": run_id, "outcome": "terminal_race"}
+            if latest.get("status") != "pending" or any(latest.get(key) != run.get(key) for key in identity):
+                return {"run_id": run_id, "outcome": "state_changed"}
+            if not read_zero_jobs():
+                return {"run_id": run_id, "outcome": "assigned_jobs"}
+            return {
+                "run_id": run_id,
+                "outcome": "force_cancel_conflict_manual_review",
+                "source_issue_number": source_issue.get("number"),
+            }
+
+    for _ in range(8):
+        latest, _ = queue.api(token, "GET", f"/repos/{owner}/{name}/actions/runs/{run_id}")
+        if latest.get("status") == "completed":
+            return {
+                "run_id": run_id,
+                "outcome": "cancelled_verified" if latest.get("conclusion") == "cancelled" else "terminal_race",
+                "source_issue_number": source_issue.get("number"),
+                "source_issue_state": source_issue.get("state"),
+                "prior_cancel_request_numbers": [item.get("number") for item in prior_cancels],
+            }
+        if latest.get("status") != "pending" or any(latest.get(key) != run.get(key) for key in identity):
+            return {"run_id": run_id, "outcome": "state_changed"}
+        queue.time.sleep(1)
+    raise ValueError("pending no-op Batch Admission cancellation was not verified")
+
+
 def recover_exact_stale_run(
     token: str, owner: str, name: str, run_id: int, now: int
 ) -> dict[str, Any]:
-    """Recover one caller-selected PR workflow run outside the bounded broad inventory.
+    """Recover one exact stale PR run or pending no-op Batch Admission issue event.
 
-    Deletion is allowed only after the exact run is stale and queued, every associated
-    PR is closed, the head branch is absent, and the exact job inventory is empty.
-    The shared cancellation helper repeats run/job checks immediately before mutation.
+    PR-run deletion retains its closed-PR/absent-branch/zero-job gate. Pending issue
+    events are eligible only for the exact Batch Admission workflow when the unique
+    source Issue is a gateway-request:v1 request; that path never deletes run records.
     """
     if type(run_id) is not int or run_id <= 0:
         raise ValueError("exact stale run ID must be a positive integer")
@@ -390,6 +540,8 @@ def recover_exact_stale_run(
     run, _ = queue.api(token, "GET", base)
     if not isinstance(run, dict) or run.get("id") != run_id:
         return {"run_id": run_id, "outcome": "run_identity_mismatch"}
+    if run.get("status") == "pending" and run.get("event") == "issues":
+        return cancel_pending_noop_batch_admission(token, owner, name, run, now)
     if run.get("status") != "queued":
         return {"run_id": run_id, "outcome": "not_queued"}
     if run.get("event") != "pull_request":
@@ -445,12 +597,274 @@ def recover_exact_stale_run(
     }
 
 
+MAX_PENDING_NOOP_BATCH_ADMISSION_RECOVERIES = 5
+QUEUE_DRAIN_DUPLICATE_MIN_AGE_SECONDS = 120
+MAX_PENDING_QUEUE_DRAIN_CANCELLATIONS = 10
+MAX_PENDING_QUEUE_DRAIN_ATTEMPTS = 20
+MAX_PENDING_NOOP_BATCH_ADMISSION_ATTEMPTS = 10
+
+
+def cancel_pending_queue_drain_run(
+    token: str, owner: str, name: str, run: dict[str, Any], now: int
+) -> dict[str, Any]:
+    """Cancel one exact, duplicate pending queue-drain scan; never delete its record."""
+    run_id = run.get("id")
+    prefix = "Gateway Issue Inbox Apply queue / queue-drain-"
+    if (
+        type(run_id) is not int
+        or run_id <= 0
+        or run.get("status") != "pending"
+        or run.get("event") != "workflow_dispatch"
+        or run.get("path") != ".github/workflows/gateway-inbox-queue.yml"
+        or run.get("head_branch") != "main"
+        or not isinstance(run.get("name"), str)
+        or not run["name"].startswith(prefix)
+        or not isinstance(run.get("display_title"), str)
+        or not run["display_title"].startswith(prefix)
+    ):
+        return {"run_id": run_id, "outcome": "not_exact_queue_drain"}
+    created_at = run.get("created_at")
+    if (
+        not isinstance(created_at, str)
+        or now - queue.epoch(created_at) < QUEUE_DRAIN_DUPLICATE_MIN_AGE_SECONDS
+    ):
+        return {"run_id": run_id, "outcome": "recent_or_unknown_age"}
+
+    identity = (
+        "workflow_id", "path", "event", "head_branch", "created_at",
+        "display_title", "head_sha", "name",
+    )
+
+    def read_zero_jobs() -> bool:
+        jobs_payload, _ = queue.api(
+            token, "GET", f"/repos/{owner}/{name}/actions/runs/{run_id}/jobs?per_page=100"
+        )
+        jobs = jobs_payload.get("jobs") if isinstance(jobs_payload, dict) else None
+        total = jobs_payload.get("total_count") if isinstance(jobs_payload, dict) else None
+        if not isinstance(jobs, list) or type(total) is not int or total != len(jobs):
+            raise ValueError("pending queue-drain job inventory is incomplete")
+        return not jobs
+
+    def read_unchanged_pending() -> bool:
+        live, _ = queue.api(token, "GET", f"/repos/{owner}/{name}/actions/runs/{run_id}")
+        live_created = live.get("created_at")
+        return (
+            live.get("status") == "pending"
+            and all(live.get(key) == run.get(key) for key in identity)
+            and isinstance(live_created, str)
+            and now - queue.epoch(live_created) >= QUEUE_DRAIN_DUPLICATE_MIN_AGE_SECONDS
+        )
+
+    if not read_zero_jobs():
+        return {"run_id": run_id, "outcome": "assigned_jobs"}
+    if not read_unchanged_pending():
+        return {"run_id": run_id, "outcome": "state_changed"}
+
+    force_cancel = False
+    try:
+        queue.api(token, "POST", f"/repos/{owner}/{name}/actions/runs/{run_id}/cancel")
+    except queue.QueueAPIError as exc:
+        if exc.status != 409:
+            raise
+        latest, _ = queue.api(token, "GET", f"/repos/{owner}/{name}/actions/runs/{run_id}")
+        if latest.get("status") == "completed":
+            return {"run_id": run_id, "outcome": "terminal_race"}
+        if latest.get("status") != "pending" or any(latest.get(key) != run.get(key) for key in identity):
+            return {"run_id": run_id, "outcome": "state_changed"}
+        if not read_zero_jobs():
+            return {"run_id": run_id, "outcome": "assigned_jobs"}
+        force_cancel = True
+
+    if force_cancel:
+        try:
+            queue.api(token, "POST", f"/repos/{owner}/{name}/actions/runs/{run_id}/force-cancel")
+        except queue.QueueAPIError as exc:
+            if exc.status != 409:
+                raise
+            latest, _ = queue.api(token, "GET", f"/repos/{owner}/{name}/actions/runs/{run_id}")
+            if latest.get("status") == "completed":
+                return {"run_id": run_id, "outcome": "terminal_race"}
+            if latest.get("status") != "pending" or any(latest.get(key) != run.get(key) for key in identity):
+                return {"run_id": run_id, "outcome": "state_changed"}
+            if not read_zero_jobs():
+                return {"run_id": run_id, "outcome": "assigned_jobs"}
+            return {"run_id": run_id, "outcome": "force_cancel_conflict_manual_review"}
+
+    for _ in range(8):
+        latest, _ = queue.api(token, "GET", f"/repos/{owner}/{name}/actions/runs/{run_id}")
+        if latest.get("status") == "completed":
+            return {
+                "run_id": run_id,
+                "outcome": "cancelled_verified" if latest.get("conclusion") == "cancelled" else "terminal_race",
+            }
+        if latest.get("status") != "pending" or any(latest.get(key) != run.get(key) for key in identity):
+            return {"run_id": run_id, "outcome": "state_changed"}
+        queue.time.sleep(1)
+    raise ValueError("pending queue-drain cancellation was not verified")
+
+
+def repository_pending_queue_drain_inventory(
+    token: str, owner: str, name: str, now: int
+) -> dict[str, Any]:
+    """Keep the newest pending generic queue scan and cancel only older duplicate scans."""
+    try:
+        payload, headers = queue.api_with_workflow_job_token(
+            token,
+            "GET",
+            f"/repos/{owner}/{name}/actions/runs?status=pending&per_page=100",
+        )
+        runs = payload.get("workflow_runs") if isinstance(payload, dict) else None
+        total_count = payload.get("total_count") if isinstance(payload, dict) else None
+        if not isinstance(runs, list):
+            raise ValueError("pending queue workflow-run inventory is malformed")
+        prefix = "Gateway Issue Inbox Apply queue / queue-drain-"
+        candidates = [
+            run for run in runs
+            if isinstance(run, dict)
+            and run.get("status") == "pending"
+            and run.get("event") == "workflow_dispatch"
+            and run.get("path") == ".github/workflows/gateway-inbox-queue.yml"
+            and run.get("head_branch") == "main"
+            and isinstance(run.get("name"), str)
+            and run["name"].startswith(prefix)
+            and isinstance(run.get("display_title"), str)
+            and run["display_title"].startswith(prefix)
+            and isinstance(run.get("created_at"), str)
+        ]
+        candidates.sort(
+            key=lambda item: (item.get("created_at", ""), item.get("id", 0)),
+            reverse=True,
+        )
+        keeper_run_id = candidates[0].get("id") if candidates else None
+        eligible = [
+            run for run in candidates[1:]
+            if now - queue.epoch(run["created_at"]) >= QUEUE_DRAIN_DUPLICATE_MIN_AGE_SECONDS
+        ]
+        outcomes = []
+        cancelled = []
+        for run in eligible[:MAX_PENDING_QUEUE_DRAIN_ATTEMPTS]:
+            outcome = cancel_pending_queue_drain_run(token, owner, name, run, now)
+            outcomes.append(outcome)
+            if outcome.get("outcome") == "cancelled_verified" and type(outcome.get("run_id")) is int:
+                cancelled.append(outcome["run_id"])
+            if len(cancelled) >= MAX_PENDING_QUEUE_DRAIN_CANCELLATIONS:
+                break
+        sample_limited = (
+            (type(total_count) is int and total_count > len(runs))
+            or "rel=\"next\"" in str((headers or {}).get("Link", ""))
+            or len(eligible) > len(outcomes)
+        )
+        return {
+            "available": True,
+            "pending_total_count": total_count if type(total_count) is int else None,
+            "candidate_count": len(candidates),
+            "eligible_duplicate_count": len(eligible),
+            "keeper_run_id": keeper_run_id,
+            "attempted_count": len(outcomes),
+            "cancelled_run_ids": cancelled,
+            "outcomes": outcomes,
+            "sample_limited": sample_limited,
+        }
+    except queue.QueueAPIError as exc:
+        return {
+            "available": False,
+            "error_type": "QueueAPIError",
+            "http_status": exc.status,
+            "cancelled_run_ids": [],
+            "outcomes": [],
+            "sample_limited": True,
+        }
+    except (ValueError, TypeError, KeyError) as exc:
+        return {
+            "available": False,
+            "error_type": type(exc).__name__,
+            "cancelled_run_ids": [],
+            "outcomes": [],
+            "sample_limited": True,
+        }
+
+
+def repository_pending_noop_batch_admission_inventory(
+    token: str, owner: str, name: str, now: int
+) -> dict[str, Any]:
+    """Cancel a bounded number of exact pending Batch Admission no-op events."""
+    try:
+        payload, headers = queue.api_with_workflow_job_token(
+            token,
+            "GET",
+            f"/repos/{owner}/{name}/actions/runs?status=pending&per_page=100",
+        )
+        runs = payload.get("workflow_runs") if isinstance(payload, dict) else None
+        total_count = payload.get("total_count") if isinstance(payload, dict) else None
+        if not isinstance(runs, list):
+            raise ValueError("pending workflow-run inventory is malformed")
+        sample_limited = (
+            (type(total_count) is int and total_count > len(runs))
+            or "rel=\"next\"" in str((headers or {}).get("Link", ""))
+        )
+        candidates = [
+            run for run in runs
+            if isinstance(run, dict)
+            and run.get("status") == "pending"
+            and run.get("event") == "issues"
+            and run.get("name") == "Gateway Batch admission"
+            and run.get("path") == ".github/workflows/gateway-inbox-batch-admission.yml"
+            and run.get("head_branch") == "main"
+            and isinstance(run.get("display_title"), str)
+            and run["display_title"].startswith("[Gateway Request]")
+            and isinstance(run.get("created_at"), str)
+            and now - queue.epoch(run["created_at"]) >= queue.STALE_QUEUED_RUN_AGE_SECONDS
+        ]
+        candidates.sort(key=lambda item: (item.get("created_at", ""), item.get("id", 0)))
+        outcomes = []
+        cancelled = []
+        for run in candidates[:MAX_PENDING_NOOP_BATCH_ADMISSION_ATTEMPTS]:
+            outcome = cancel_pending_noop_batch_admission(token, owner, name, run, now)
+            outcomes.append(outcome)
+            if outcome.get("outcome") == "cancelled_verified" and type(outcome.get("run_id")) is int:
+                cancelled.append(outcome["run_id"])
+            if len(cancelled) >= MAX_PENDING_NOOP_BATCH_ADMISSION_RECOVERIES:
+                break
+        return {
+            "available": True,
+            "pending_total_count": total_count if type(total_count) is int else None,
+            "candidate_count": len(candidates),
+            "attempted_count": len(outcomes),
+            "cancelled_run_ids": cancelled,
+            "outcomes": outcomes,
+            "sample_limited": sample_limited or len(candidates) > len(outcomes),
+        }
+    except queue.QueueAPIError as exc:
+        return {
+            "available": False,
+            "error_type": "QueueAPIError",
+            "http_status": exc.status,
+            "cancelled_run_ids": [],
+            "outcomes": [],
+            "sample_limited": True,
+        }
+    except (ValueError, TypeError, KeyError) as exc:
+        return {
+            "available": False,
+            "error_type": type(exc).__name__,
+            "cancelled_run_ids": [],
+            "outcomes": [],
+            "sample_limited": True,
+        }
+
+
 def reconcile_recovery(
     token: str, owner: str, name: str, now: int, exact_run_ids: list[int] | None = None
 ) -> dict[str, Any]:
-    """Treat broad repository inventory as best-effort; exact queue-worker state gates wake-up."""
+    """Reconcile stale runs, duplicate queue scans, no-op admissions, and the queue worker."""
     repository_inventory = queue.repository_queued_run_inventory(
         token, owner, name, now, cancel_stale=True
+    )
+    pending_queue_drain = repository_pending_queue_drain_inventory(
+        token, owner, name, now
+    )
+    pending_noop_batch_admission = repository_pending_noop_batch_admission_inventory(
+        token, owner, name, now
     )
     exact_run_recovery = [
         recover_exact_stale_run(token, owner, name, run_id, now)
@@ -459,10 +873,20 @@ def reconcile_recovery(
     queue_worker = recover_queue_worker(token, owner, name, now)
     return {
         "repository_stale_inventory": repository_inventory,
+        "pending_queue_drain_recovery": pending_queue_drain,
+        "pending_noop_batch_admission_recovery": pending_noop_batch_admission,
         "exact_run_recovery": exact_run_recovery,
         "repository_inventory_deferred": (
             repository_inventory.get("available") is not True
             or repository_inventory.get("sample_limited") is True
+        ),
+        "pending_queue_drain_deferred": (
+            pending_queue_drain.get("available") is not True
+            or pending_queue_drain.get("sample_limited") is True
+        ),
+        "pending_noop_batch_admission_deferred": (
+            pending_noop_batch_admission.get("available") is not True
+            or pending_noop_batch_admission.get("sample_limited") is True
         ),
         "queue_worker_recovery": queue_worker,
     }
@@ -489,6 +913,8 @@ def main() -> int:
         if usage_path:
             write_usage_artifact(usage, usage_path)
     repository_inventory = summary["repository_stale_inventory"]
+    pending_queue_drain = summary.get("pending_queue_drain_recovery", {})
+    pending_noop_batch_admission = summary.get("pending_noop_batch_admission_recovery", {})
     queue_worker = summary["queue_worker_recovery"]
     exact_run_recovery = summary.get("exact_run_recovery", [])
     output_path = os.environ.get("GITHUB_OUTPUT")
@@ -500,7 +926,21 @@ def main() -> int:
             output.write(f"repository_inventory_deferred={'true' if summary['repository_inventory_deferred'] else 'false'}\n")
             output.write("cancelled_run_ids=" + ",".join(
                 str(item) for item in repository_inventory.get("cancelled_run_ids", [])
+                + pending_queue_drain.get("cancelled_run_ids", [])
+                + pending_noop_batch_admission.get("cancelled_run_ids", [])
                 + queue_worker["cancelled_run_ids"]
+            ) + "\n")
+            output.write("pending_queue_drain_cancelled_ids=" + ",".join(
+                str(item) for item in pending_queue_drain.get("cancelled_run_ids", [])
+            ) + "\n")
+            output.write("pending_queue_drain_deferred=" + (
+                "true" if summary.get("pending_queue_drain_deferred") else "false"
+            ) + "\n")
+            output.write("pending_noop_batch_admission_cancelled_ids=" + ",".join(
+                str(item) for item in pending_noop_batch_admission.get("cancelled_run_ids", [])
+            ) + "\n")
+            output.write("pending_noop_batch_admission_deferred=" + (
+                "true" if summary.get("pending_noop_batch_admission_deferred") else "false"
             ) + "\n")
             output.write("deleted_run_ids=" + ",".join(
                 str(item) for item in repository_inventory.get("deleted_run_ids", [])
@@ -529,6 +969,22 @@ def main() -> int:
             if repository_inventory.get("error_type"):
                 summary_file.write(f"- Repository-wide inventory error type: {repository_inventory['error_type']}\n")
             summary_file.write(f"- Repository-wide stale runs cancelled and verified: {len(repository_inventory.get('cancelled_run_ids', []))}\n")
+            queue_drain_cancelled_count = len(pending_queue_drain.get("cancelled_run_ids", []))
+            queue_drain_deferred = summary.get("pending_queue_drain_deferred")
+            summary_file.write(
+                f"- Duplicate pending queue-drain scans cancelled and verified: {queue_drain_cancelled_count}\n"
+            )
+            summary_file.write(
+                f"- Pending queue-drain coalescing deferred: {queue_drain_deferred}\n"
+            )
+            pending_cancelled_count = len(pending_noop_batch_admission.get("cancelled_run_ids", []))
+            pending_recovery_deferred = summary.get("pending_noop_batch_admission_deferred")
+            summary_file.write(
+                f"- Pending no-op Batch Admission runs cancelled and verified: {pending_cancelled_count}\n"
+            )
+            summary_file.write(
+                f"- Pending no-op Batch Admission recovery deferred: {pending_recovery_deferred}\n"
+            )
             summary_file.write(f"- Durable queue runs cancelled and verified: {len(queue_worker['cancelled_run_ids'])}\n")
             summary_file.write(f"- Repository-wide orphaned runs deleted and verified: {len(repository_inventory.get('deleted_run_ids', []))}\n")
             summary_file.write(f"- Durable queue runs deleted and verified: {len(queue_worker.get('deleted_run_ids', []))}\n")

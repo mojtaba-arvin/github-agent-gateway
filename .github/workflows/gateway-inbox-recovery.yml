@@ -5,6 +5,8 @@ run-name: Gateway Issue Inbox recovery / ${{ inputs.gateway_recovery_request_id 
 on:
   schedule:
     - cron: "*/5 * * * *"
+  issues:
+    types: [opened]
   workflow_dispatch:
     inputs:
       gateway_recovery_request_id:
@@ -18,7 +20,7 @@ on:
         default: ""
         type: string
       exact_stale_run_ids:
-        description: Optional comma-separated list of up to five exact stale PR workflow run IDs for targeted recovery
+        description: Optional list of up to five exact stale PR or pending no-op Batch Admission run IDs
         required: false
         default: ""
         type: string
@@ -38,6 +40,14 @@ permissions:
 
 jobs:
   recover:
+    if: >-
+      github.event_name != 'issues' ||
+      (
+        github.event.action == 'opened' &&
+        github.event.issue.user.login == github.repository_owner &&
+        github.event.issue.body != null &&
+        startsWith(github.event.issue.body, 'gateway-recovery:v1')
+      )
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency:
@@ -57,6 +67,14 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Validate owner-authored recovery Issue
+        id: recovery_issue
+        if: github.event_name == 'issues'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GATEWAY_RECOVERY_ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: python scripts/parse_gateway_recovery_issue.py
       - name: Recover stale queued Actions runs with exact source and job verification
         id: stale
         env:
@@ -65,7 +83,7 @@ jobs:
           GATEWAY_REPOSITORY_ID: ${{ github.repository_id }}
           GATEWAY_API_USAGE_FILE: gateway-stale-run-recovery-api-usage.json
           GATEWAY_GH_TOKEN_CREDENTIAL_KIND: job_token
-          GATEWAY_EXACT_STALE_RUN_IDS: ${{ inputs.exact_stale_run_ids }}
+          GATEWAY_EXACT_STALE_RUN_IDS: ${{ (github.event_name == 'workflow_dispatch' && inputs.exact_stale_run_ids) || steps.recovery_issue.outputs.exact_stale_run_ids || '' }}
         run: python scripts/recover_stale_queue_runs.py
 
       - name: Recover valid Gateway request Issues missed by Preview event delivery
@@ -120,7 +138,7 @@ jobs:
           python-version: "3.12"
       - name: Resolve the exact target repository for targeted reconciliation
         id: reconcile-target
-        if: inputs.gateway_reconcile_issue_number != ''
+        if: github.event_name == 'workflow_dispatch' && inputs.gateway_reconcile_issue_number != ''
         env:
           GH_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
@@ -164,9 +182,9 @@ jobs:
           GATEWAY_REPOSITORY_ID: ${{ github.repository_id }}
           GATEWAY_API_USAGE_FILE: gateway-recovery-api-usage.json
           GATEWAY_GH_TOKEN_CREDENTIAL_KIND: job_token
-          QUEUE_SCAN_MODE: ${{ inputs.gateway_reconcile_issue_number != '' && 'targeted_reconcile' || 'recovery_only' }}
-          GATEWAY_RECONCILE_ISSUE_NUMBER: ${{ inputs.gateway_reconcile_issue_number }}
-          GATEWAY_RECOVERY_REQUEST_ID: ${{ inputs.gateway_recovery_request_id }}
+          QUEUE_SCAN_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.gateway_reconcile_issue_number != '' && 'targeted_reconcile' || 'recovery_only' }}
+          GATEWAY_RECONCILE_ISSUE_NUMBER: ${{ github.event_name == 'workflow_dispatch' && inputs.gateway_reconcile_issue_number || '' }}
+          GATEWAY_RECOVERY_REQUEST_ID: ${{ github.event_name == 'workflow_dispatch' && inputs.gateway_recovery_request_id || '' }}
           GATEWAY_TARGET_READ_TOKEN: ${{ steps.reconcile-target-token.outputs.token }}
           GATEWAY_TARGET_READ_REPOSITORIES: ${{ steps.reconcile-target.outputs.repository }}
         run: python scripts/process_gateway_queue.py
@@ -180,7 +198,7 @@ jobs:
           retention-days: 30
 
   operation-recovery:
-    if: inputs.gateway_operation_recovery_issue_number != '' && inputs.gateway_operation_recovery_run_id != ''
+    if: github.event_name == 'workflow_dispatch' && inputs.gateway_operation_recovery_issue_number != '' && inputs.gateway_operation_recovery_run_id != ''
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency:
