@@ -128,3 +128,23 @@ The change is forward-looking: runs already queued under the previous workflow-l
 Batch [#18229](https://github.com/mojtaba-arvin/github-agent-gateway/issues/18229) completed 100/100 read-only metadata requests with complete telemetry and verified finalization artifact #18002307071. Admission-to-terminal-readback was 130,259 ms, or **46.06 logical requests/minute**; capacity qualification remained false. The first worker started 66 seconds after admission; worker-start-to-readback was 64.260 seconds (about 93.37/minute). The earlier 100-distinct cohort's 910-second delay was primarily same-target overlap; this clean cohort had no active overlapping batch reservation.
 
 PR [#18233](https://github.com/mojtaba-arvin/github-agent-gateway/pull/18233) moved immediate queue draining inline into the serialized batch-admission workflow. PR [#18298](https://github.com/mojtaba-arvin/github-agent-gateway/pull/18298) then moved Batch Admission serialization to the filtered job, preventing ordinary Issue events from occupying the batch writer lock. The first five-worker cohort #18272 completed 100/100 target reads, but admission-to-terminal-readback was 883,724 ms (6.79/minute), so capacity qualification remains false. After pre-merge queue entries drain, repeat the same 100-distinct-target cohort with `worker_count=5`; retain the four-worker default until the post-fix end-to-end result passes. Record exact worker creation/start/completion, runner IDs, admission-to-terminal-readback, API telemetry, backlog slope, and artifact digest. Do not claim capacity from worker-only timing.
+
+
+## 2026-12-28 post-fix batch capacity refresh
+
+The two clean post-PR-18298 five-worker cohorts are now terminal and their finalization artifacts were independently downloaded and inspected:
+
+| Batch | Target pattern | Terminal outcomes | Admission → terminal state read-back | Observed end-to-end rate | Worker start → terminal read-back | API elapsed (sum) |
+|---|---|---:|---:|---:|---:|---:|
+| [#18375](https://github.com/mojtaba-arvin/github-agent-gateway/issues/18375), [run #52242144230](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/52242144230) | 100 distinct existing public repositories | 100/100 succeeded; 0 failed; 0 unresolved | 169,965 ms | 35.3/min | 37.965 s | 42,101 ms |
+| [#18380](https://github.com/mojtaba-arvin/github-agent-gateway/issues/18380), [run #52242729987](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/52242729987) | 10 existing public repositories × 10 metadata reads | 100/100 succeeded; 0 failed; 0 unresolved | 119,665 ms | 50.14/min | approximately 38.1 s | 38,703 ms |
+
+Both reports record complete per-subrequest telemetry and no secondary-rate-limit signal. Their API elapsed values are sums of per-request HTTP durations, not wall-clock throughput. The repeated-target finalization artifact is #18027468799; its SHA-bound read-back and all five shard jobs passed. Neither cohort qualifies the 100/minute end-to-end gate. The worker-only interval is not a substitute for admission-to-terminal-state timing.
+
+The 100-distinct cohort's first worker shard waited 23 seconds after the Apply workflow was created; its admission job waited 91 seconds for a hosted runner. In the repeated-target cohort, the batch was admitted at 06:49:53Z, the Apply run was created at 06:50:35Z, the first shard runner began at approximately 06:51:14Z, and terminal state was read back at 06:51:52.665Z. Runner scheduling and the multi-job workflow topology remain material parts of the end-to-end window.
+
+### Finalization runner-hop reduction
+
+Issue [#18629](https://github.com/mojtaba-arvin/github-agent-gateway/issues/18629) tracks moving finalization-artifact download and SHA-256 verification into the existing finalizer job, then waking the durable queue only after successful read-back. This removes one redundant runner allocation and setup without weakening artifact verification or changing worker defaults. The separate verification job remains in place until the change merges with passing CI.
+
+The latest cohorts establish safe completion of 100 read-only logical requests per batch, not a sustained 100/minute service rate. Keep production admission disabled/fail-closed, retain four workers as the default and five as an explicit experiment, and do not infer write-heavy capacity from these metadata-read cohorts.
