@@ -762,7 +762,7 @@ class GatewayBatchFinalizationRecoveryWorkflowTests(unittest.TestCase):
         self.assertIn("if: inputs.finalization_only != true", workflow)
         self.assertIn("if: inputs.finalization_only != true && needs.prepare.result == 'success'", workflow)
         self.assertIn("run-id: ${{ inputs.finalization_only && inputs.source_run_id || github.run_id }}", workflow)
-        self.assertIn("if: always() && needs.finalize.result == 'success'", workflow)
+        self.assertIn("if: success() && steps.finalize.outputs.final_status == 'COMPLETED'", workflow)
         self.assertIn("repository: ${{ github.repository }}", workflow)
         self.assertIn("--source-run-id", workflow)
         self.assertIn("--source-run-attempt", workflow)
