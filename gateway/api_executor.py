@@ -3238,11 +3238,27 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
         yaml_text = base64.b64decode(workflow_file["content"]).decode("utf-8")
         if not _run_name_contains_request_input(yaml_text, request_input):
             raise TaskError("workflow must include the injected request ID in run-name for exact run correlation")
+        selector_keys = (
+            "source_issue_number_input", "actor_id_input",
+            "actor_login_input", "installation_id_input",
+        )
         reserved_inputs = [request_input]
-        for selector in ("source_issue_number_input", "actor_id_input", "actor_login_input", "installation_id_input"):
-            if selector in p:
-                reserved_inputs.append(p[selector])
-        if "source_issue_number_input" in p:
+        for selector in selector_keys:
+            if selector not in p:
+                continue
+            input_name = p[selector]
+            if not isinstance(input_name, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{0,63}", input_name):
+                raise TaskError(f"invalid {selector}")
+            if input_name in reserved_inputs:
+                raise TaskError("Gateway-injected workflow input selectors must be unique")
+            reserved_inputs.append(input_name)
+        if "installation_id_input" in p and not all(
+            selector in p for selector in (
+                "source_issue_number_input", "actor_id_input", "actor_login_input"
+            )
+        ):
+            raise TaskError("installation_id_input requires authenticated source Issue and actor selectors")
+        if len(reserved_inputs) > 1:
             missing_inputs = [name for name in reserved_inputs if not _workflow_declares_dispatch_input(yaml_text, name)]
             if missing_inputs:
                 raise TaskError(f"workflow does not declare Gateway-injected dispatch inputs: {missing_inputs}")
