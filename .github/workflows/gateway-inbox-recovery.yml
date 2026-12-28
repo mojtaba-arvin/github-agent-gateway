@@ -6,7 +6,7 @@ on:
   schedule:
     - cron: "*/5 * * * *"
   issues:
-    types: [opened]
+    types: [opened, edited]
   workflow_dispatch:
     inputs:
       gateway_recovery_request_id:
@@ -43,7 +43,7 @@ jobs:
     if: >-
       github.event_name != 'issues' ||
       (
-        github.event.action == 'opened' &&
+        (github.event.action == 'opened' || github.event.action == 'edited') &&
         github.event.issue.user.login == github.repository_owner &&
         github.event.issue.body != null &&
         startsWith(github.event.issue.body, 'gateway-recovery:v1')
