@@ -801,3 +801,16 @@ class GatewayBatchFinalizationRecoveryWorkflowTests(unittest.TestCase):
         self.assertLess(finalize.index("Upload finalization report"), finalize.index("Download and verify persisted finalization report by exact artifact ID"))
         self.assertLess(finalize.index("Download and verify persisted finalization report by exact artifact ID"), finalize.index("Wake the durable batch queue after verified completion"))
         self.assertNotIn("needs.finalize", workflow)
+
+class GatewayBatchTargetConcurrencyWorkflowTests(unittest.TestCase):
+    def test_manifest_target_concurrency_reaches_bounded_in_shard_executor(self):
+        workflow = (ROOT / ".github/workflows/gateway-inbox-batch-apply.yml").read_text(encoding="utf-8")
+        prepare = (ROOT / "scripts/prepare_gateway_batch_apply.py").read_text(encoding="utf-8")
+        worker = (ROOT / "scripts/run_gateway_batch_target.py").read_text(encoding="utf-8")
+        self.assertIn("TARGET_CONCURRENCY: ${{ matrix.target_concurrency }}", workflow)
+        self.assertIn("Execute independent target groups with bounded per-shard concurrency", workflow)
+        self.assertIn('shard["target_concurrency"] = admission.batch.target_concurrency', prepare)
+        self.assertIn("execute_target_groups_concurrently", worker)
+        self.assertIn("max_workers=batch.target_concurrency", worker)
+        self.assertIn('"target_concurrency": batch.target_concurrency', worker)
+        self.assertIn("does not match the immutable manifest", worker)

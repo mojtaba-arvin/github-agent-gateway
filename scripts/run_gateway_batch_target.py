@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Execute one Gateway Batch target group sequentially and emit sanitized evidence."""
+"""Execute independent Gateway Batch target groups concurrently and emit sanitized evidence."""
 from __future__ import annotations
 
 import argparse
@@ -27,7 +27,7 @@ from gateway.batch_observability import (
 )
 from gateway.batch_lifecycle import BATCH_STATE_MARKER, parse_batch_state
 from gateway.batch_request import parse_batch_body
-from gateway.batch_sharding import validate_worker_shard_groups
+from gateway.batch_sharding import execute_target_groups_concurrently, validate_worker_shard_groups
 
 
 API = "https://api.github.com"
@@ -308,6 +308,14 @@ def main() -> int:
     batch = parse_batch_body(issue.get("body", ""))
     if batch.batch_id != args.batch_id or batch.manifest_digest != args.manifest_digest:
         raise SystemExit("Gateway batch manifest identity changed")
+    configured_target_concurrency = os.environ.get("TARGET_CONCURRENCY")
+    if configured_target_concurrency is not None:
+        try:
+            configured_value = int(configured_target_concurrency)
+        except ValueError:
+            raise SystemExit("Gateway batch target concurrency is invalid") from None
+        if configured_value != batch.target_concurrency:
+            raise SystemExit("Gateway batch target concurrency does not match the immutable manifest")
     state = latest_state(gateway_token, gateway_repository, args.issue_number, batch)
     if (
         state.get("status") != "running"
@@ -356,14 +364,26 @@ def main() -> int:
     except ValueError as exc:
         raise SystemExit("Gateway batch shard target identity or request list is inconsistent") from None
 
-    summaries = []
-    for group in groups:
+    batch = parse_batch_body(issue.get("body", ""))
+    if batch.batch_id != args.batch_id or batch.manifest_digest != args.manifest_digest:
+        raise SystemExit("Gateway batch manifest identity changed")
+    configured_target_concurrency = os.environ.get("TARGET_CONCURRENCY")
+    if configured_target_concurrency is not None:
+        try:
+            configured_value = int(configured_target_concurrency)
+        except ValueError:
+            raise SystemExit("Gateway batch target concurrency is invalid") from None
+        if configured_value != batch.target_concurrency:
+            raise SystemExit("Gateway batch target concurrency does not match the immutable manifest")
+    state = latest_state(gateway_token, gateway_repository, args.issue_number, batch)
+
+    def execute_group(group):
         output_path = (
             Path(args.output_file)
             if args.output_file
             else Path(f"target-results-{group['target_index']}.json")
         )
-        summaries.append(execute_target_group(
+        return execute_target_group(
             batch=batch,
             state=state,
             target_token=target_token,
@@ -374,11 +394,20 @@ def main() -> int:
             run_attempt=run_attempt,
             group=group,
             output_path=output_path,
-        ))
+        )
+
+    summaries = execute_target_groups_concurrently(
+        groups,
+        max_workers=batch.target_concurrency,
+        execute_group=execute_group,
+    )
 
     print(json.dumps({
         "status": "TARGET_SHARD_COMPLETED",
         "batch_id": batch.batch_id,
+        "worker_count": batch.worker_count,
+        "target_concurrency": batch.target_concurrency,
+        "effective_target_slots": batch.effective_target_slots,
         "target_group_count": len(summaries),
         "subrequest_count": sum(item["subrequest_count"] for item in summaries),
         "unresolved_count": sum(item["unresolved_count"] for item in summaries),

@@ -53,7 +53,7 @@ def comment(state, author="github-actions[bot]"):
     return {"user": {"login": author}, "body": render_batch_state(state)}
 
 
-def batch_entry(issue_number, repositories, *, profile="serial", worker_count=5, state_status="pending"):
+def batch_entry(issue_number, repositories, *, profile="serial", worker_count=5, target_concurrency=1, state_status="pending"):
     batch_id = f"gateway-batch-20261228-{issue_number:08d}"
     subrequests = []
     for index, repository in enumerate(repositories, start=1):
@@ -74,6 +74,7 @@ def batch_entry(issue_number, repositories, *, profile="serial", worker_count=5,
         "created_at": "2026-12-28T19:00:00Z",
         "subrequests": subrequests,
         "worker_count": worker_count,
+        "target_concurrency": target_concurrency,
         "concurrency_profile": profile,
     }
     body = build_batch_body(manifest)
@@ -96,20 +97,41 @@ class BatchQueueTests(unittest.TestCase):
         self.assertEqual(selected, [first])
         self.assertIsNone(reason)
 
-    def test_parallel_profile_selects_four_disjoint_batches_and_twenty_workers(self):
+    def test_parallel_profile_selects_four_disjoint_batches_with_twenty_in_process_target_slots(self):
         pending = [
             batch_entry(
                 17720 + index,
                 [f"owner/cohort-{index:02d}-{target:02d}" for target in range(25)],
                 profile="parallel-experiment",
-                worker_count=5,
+                worker_count=1,
+                target_concurrency=5,
             )
             for index in range(4)
         ]
         selected, reason = select_dispatchable_batches([], pending)
         self.assertEqual(selected, pending)
         self.assertIsNone(reason)
-        self.assertEqual(sum(min(batch.worker_count, len(batch.target_groups())) for _, _, batch in selected), 20)
+        self.assertEqual(sum(batch.effective_target_slots for _, _, batch in selected), 20)
+
+    def test_parallel_profile_caps_aggregate_target_slots_at_twenty(self):
+        active = batch_entry(
+            17725,
+            [f"owner/active-{target:02d}" for target in range(25)],
+            profile="parallel-experiment",
+            worker_count=4,
+            target_concurrency=5,
+            state_status="running",
+        )
+        pending = batch_entry(
+            17726,
+            [f"owner/pending-{target:02d}" for target in range(25)],
+            profile="parallel-experiment",
+            worker_count=1,
+            target_concurrency=5,
+        )
+        selected, reason = select_dispatchable_batches([active], [pending])
+        self.assertEqual(selected, [])
+        self.assertEqual(reason, "NO_PARALLEL_CAPACITY")
 
     def test_parallel_profile_caps_active_batches_at_four(self):
         pending = [

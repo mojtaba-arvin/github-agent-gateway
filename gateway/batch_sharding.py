@@ -1,8 +1,9 @@
 """Deterministic, fail-closed sharding of independent leased target groups."""
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import re
-from typing import Any
+from typing import Any, Callable, TypeVar
 
 
 REPOSITORY_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
@@ -10,6 +11,30 @@ REPOSITORY_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 
 class BatchShardingError(ValueError):
     """Target groups cannot be safely assigned to bounded workers."""
+
+
+T = TypeVar("T")
+
+
+def execute_target_groups_concurrently(
+    target_groups: list[dict[str, Any]],
+    *,
+    max_workers: int,
+    execute_group: Callable[[dict[str, Any]], T],
+) -> list[T]:
+    """Run independent repository groups concurrently, preserving result order.
+
+    Each repository is already represented by one indivisible group. The caller's
+    group executor must process that group's subrequests sequentially.
+    """
+    if type(max_workers) is not int or not 1 <= max_workers <= 5:
+        raise BatchShardingError("target concurrency must be between 1 and 5")
+    if not callable(execute_group):
+        raise BatchShardingError("target group executor must be callable")
+    validate_worker_shard_groups(target_groups)
+    with ThreadPoolExecutor(max_workers=min(max_workers, len(target_groups))) as executor:
+        futures = [executor.submit(execute_group, group) for group in target_groups]
+        return [future.result() for future in futures]
 
 
 def _validate_groups(
@@ -97,8 +122,9 @@ def build_worker_shards(
     """Distribute target groups round-robin across bounded worker shards.
 
     A repository is indivisible: all of its subrequests stay together and are
-    executed sequentially by one worker. Independent repositories may share a
-    shard. The App token for each shard is scoped to exactly its repository set.
+    executed sequentially by one target-group executor. Independent repositories
+    may share a shard and execute concurrently under the manifest-bound target
+    concurrency. The App token for each shard is scoped to exactly its repository set.
     """
     if type(max_workers) is not int or not 1 <= max_workers <= 20:
         raise BatchShardingError("max_workers must be between 1 and 20")

@@ -193,7 +193,7 @@ def reconcile_authorized_dispatch(token: str, repository: str, issue: dict, stat
 
 
 MAX_PARALLEL_EXPERIMENT_BATCHES = 4
-MAX_PARALLEL_EXPERIMENT_WORKERS = 20
+MAX_PARALLEL_EXPERIMENT_TARGET_SLOTS = 20
 PARALLEL_EXPERIMENT_PROFILE = "parallel-experiment"
 
 
@@ -207,14 +207,15 @@ def _batch_targets(batch: GatewayBatch) -> set[str]:
 
 
 def _batch_worker_slots(batch: GatewayBatch) -> int:
-    return min(batch.worker_count, len(batch.target_groups()))
+    """Count bounded in-process target slots, not only matrix runner jobs."""
+    return batch.effective_target_slots
 
 
 def select_dispatchable_batches(active_entries, pending_entries):
     """Select FIFO batches without overlapping target reservations or exceeding the experiment cap.
 
     The default serial profile preserves the single-active-batch behavior. Parallel
-    dispatch is opt-in and limited to four batches / twenty aggregate workers.
+    dispatch is opt-in and limited to four batches / twenty aggregate target slots.
     """
     if any(state.get("status") == "manual_review" for _, state, _ in active_entries):
         return [], "MANUAL_REVIEW"
@@ -240,10 +241,10 @@ def select_dispatchable_batches(active_entries, pending_entries):
         return [], "MIXED_CONCURRENCY_PROFILE"
 
     reserved_targets = set()
-    active_workers = 0
+    active_target_slots = 0
     for _, _, batch in active_entries:
         reserved_targets.update(_batch_targets(batch))
-        active_workers += _batch_worker_slots(batch)
+        active_target_slots += _batch_worker_slots(batch)
 
     selected = []
     for entry in pending_entries:
@@ -253,14 +254,14 @@ def select_dispatchable_batches(active_entries, pending_entries):
         if len(active_entries) + len(selected) >= MAX_PARALLEL_EXPERIMENT_BATCHES:
             break
         slots = _batch_worker_slots(batch)
-        if active_workers + slots > MAX_PARALLEL_EXPERIMENT_WORKERS:
+        if active_target_slots + slots > MAX_PARALLEL_EXPERIMENT_TARGET_SLOTS:
             break
         targets = _batch_targets(batch)
         if targets & reserved_targets:
             return selected, "TARGET_RESERVATION_CONFLICT"
         selected.append(entry)
         reserved_targets.update(targets)
-        active_workers += slots
+        active_target_slots += slots
     return selected, None if selected else "NO_PARALLEL_CAPACITY"
 
 
@@ -334,13 +335,15 @@ def main() -> int:
                 "dispatch_key": authorized["dispatch_key"],
                 "subrequest_count": len(authorized["subrequests"]),
                 "worker_count": batch.worker_count,
+                "target_concurrency": batch.target_concurrency,
+                "effective_target_slots": batch.effective_target_slots,
                 "concurrency_profile": batch.concurrency_profile,
             })
         print(json.dumps({
             "status": "BATCH_DISPATCHES_ACCEPTED" if len(dispatches) > 1 else "BATCH_DISPATCH_ACCEPTED",
             "dispatches": dispatches,
             "active_batch_count": len(active) + len(dispatches),
-            "aggregate_worker_slots": sum(_batch_worker_slots(batch) for _, _, batch in active)
+            "aggregate_target_slots": sum(_batch_worker_slots(batch) for _, _, batch in active)
                 + sum(_batch_worker_slots(batch) for _, _, batch in selected),
             "blocked_reason": blocked_reason,
         }, sort_keys=True))

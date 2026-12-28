@@ -31,10 +31,13 @@ DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 BATCH_REQUIRED_FIELDS = frozenset({
     "schema_version", "batch_id", "created_at", "manifest_digest", "subrequests"
 })
-BATCH_OPTIONAL_FIELDS = frozenset({"worker_count", "concurrency_profile"})
+BATCH_OPTIONAL_FIELDS = frozenset({"worker_count", "target_concurrency", "concurrency_profile"})
 BATCH_FIELDS = BATCH_REQUIRED_FIELDS | BATCH_OPTIONAL_FIELDS
 DEFAULT_WORKER_COUNT = 4
 MAX_MANIFEST_WORKER_COUNT = 5
+DEFAULT_TARGET_CONCURRENCY = 1
+MAX_TARGET_CONCURRENCY = 5
+MAX_BATCH_TARGET_SLOTS = 20
 
 
 class BatchRequestError(ValueError):
@@ -60,10 +63,11 @@ class GatewayBatch:
     manifest_digest: str
     subrequests: tuple[BatchSubrequest, ...]
     worker_count: int = DEFAULT_WORKER_COUNT
+    target_concurrency: int = DEFAULT_TARGET_CONCURRENCY
     concurrency_profile: str = "serial"
 
     def target_groups(self) -> tuple[BatchTargetGroup, ...]:
-        """Group same-target work into one worker; the worker must execute serially."""
+        """Group same-target work into one shard; each group remains sequential while independent groups may run concurrently."""
         groups: OrderedDict[str, tuple[str, list[BatchSubrequest]]] = OrderedDict()
         for subrequest in self.subrequests:
             repository = subrequest.request.repository
@@ -75,6 +79,11 @@ class GatewayBatch:
             BatchTargetGroup(repository=name, subrequests=tuple(items))
             for name, items in groups.values()
         )
+
+    @property
+    def effective_target_slots(self) -> int:
+        """Return the manifest-bound concurrent target-group ceiling for this batch."""
+        return min(self.worker_count * self.target_concurrency, len(self.target_groups()))
 
 
 def _canonical_json(value: dict[str, Any]) -> bytes:
@@ -132,11 +141,16 @@ def parse_batch_body(
         or set(data) - BATCH_FIELDS
     ):
         raise BatchRequestError(
-            "batch must contain the required schema_version, batch_id, created_at, manifest_digest, and subrequests fields, with only optional worker_count and concurrency_profile fields"
+            "batch must contain the required schema_version, batch_id, created_at, manifest_digest, and subrequests fields, with only optional worker_count, target_concurrency, and concurrency_profile fields"
         )
     worker_count = data.get("worker_count", DEFAULT_WORKER_COUNT)
     if type(worker_count) is not int or not 1 <= worker_count <= MAX_MANIFEST_WORKER_COUNT:
         raise BatchRequestError("worker_count must be an integer between 1 and 5")
+    target_concurrency = data.get("target_concurrency", DEFAULT_TARGET_CONCURRENCY)
+    if type(target_concurrency) is not int or not 1 <= target_concurrency <= MAX_TARGET_CONCURRENCY:
+        raise BatchRequestError("target_concurrency must be an integer between 1 and 5")
+    if worker_count * target_concurrency > MAX_BATCH_TARGET_SLOTS:
+        raise BatchRequestError("worker_count multiplied by target_concurrency must not exceed 20")
     concurrency_profile = data.get("concurrency_profile", "serial")
     if not isinstance(concurrency_profile, str) or concurrency_profile not in {"serial", "parallel-experiment"}:
         raise BatchRequestError("concurrency_profile must be serial or parallel-experiment")
@@ -219,5 +233,6 @@ def parse_batch_body(
         manifest_digest=supplied_digest,
         subrequests=tuple(subrequests),
         worker_count=worker_count,
+        target_concurrency=target_concurrency,
         concurrency_profile=concurrency_profile,
     )

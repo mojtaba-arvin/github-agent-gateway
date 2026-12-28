@@ -21,6 +21,7 @@ def build_batch_issue(
     repositories: list[str],
     created_at: str | None = None,
     worker_count: int | None = None,
+    target_concurrency: int | None = None,
     concurrency_profile: str | None = None,
 ) -> tuple[str, str]:
     if not isinstance(repositories, list) or not repositories or len(repositories) > 100:
@@ -50,6 +51,8 @@ def build_batch_issue(
     }
     if worker_count is not None:
         manifest["worker_count"] = worker_count
+    if target_concurrency is not None:
+        manifest["target_concurrency"] = target_concurrency
     if concurrency_profile is not None:
         manifest["concurrency_profile"] = concurrency_profile
     body = build_batch_body(manifest)
@@ -70,6 +73,12 @@ def main() -> int:
         help="Manifest-bound worker count (1–5); omitted manifests retain the four-worker default",
     )
     parser.add_argument(
+        "--target-concurrency",
+        type=int,
+        choices=range(1, 6),
+        help="Manifest-bound maximum independent target groups executed concurrently inside each shard (1–5; default 1)",
+    )
+    parser.add_argument(
         "--concurrency-profile",
         choices=("serial", "parallel-experiment"),
         help="Optional queue profile; parallel-experiment is for controlled read-only cohorts only",
@@ -83,7 +92,7 @@ def main() -> int:
         raise SystemExit("Input JSON must be an array of repository full names")
     try:
         title, body = build_batch_issue(
-            args.batch_id, raw, args.created_at, args.worker_count, args.concurrency_profile
+            args.batch_id, raw, args.created_at, args.worker_count, args.target_concurrency, args.concurrency_profile
         )
     except Exception as exc:
         raise SystemExit(f"Invalid Gateway Batch v1 input: {exc}") from None
@@ -92,7 +101,7 @@ def main() -> int:
     print(body)
     print()
     print("Admission note: every target must be public and present in the verified Gateway App installation inventory.")
-    print("Repeated repositories are grouped and executed sequentially. This command does not create an Issue or apply labels.")
+    print("Repeated repositories are grouped and remain sequential; independent target groups may run concurrently within each shard. This command does not create an Issue or apply labels.")
     return 0
 
 

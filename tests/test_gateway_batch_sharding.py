@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import threading
+import time
 import unittest
 
 from gateway.batch_sharding import (
     BatchShardingError,
     build_worker_shards,
+    execute_target_groups_concurrently,
     validate_worker_shard_groups,
 )
 
@@ -62,6 +65,50 @@ class BatchWorkerShardingTests(unittest.TestCase):
                 [target["repository_name"] for target in shard["target_groups"]],
             )
             self.assertEqual(validate_worker_shard_groups(shard["target_groups"]), "octo")
+
+    def test_independent_target_groups_run_concurrently_with_stable_result_order(self):
+        groups = [group(index) for index in range(1, 5)]
+        lock = threading.Lock()
+        active = 0
+        maximum_active = 0
+
+        def execute(target_group):
+            nonlocal active, maximum_active
+            with lock:
+                active += 1
+                maximum_active = max(maximum_active, active)
+            time.sleep(0.03)
+            with lock:
+                active -= 1
+            return target_group["repository"]
+
+        results = execute_target_groups_concurrently(
+            groups,
+            max_workers=2,
+            execute_group=execute,
+        )
+        self.assertEqual(results, [item["repository"] for item in groups])
+        self.assertEqual(maximum_active, 2)
+
+    def test_target_group_executor_rejects_duplicate_repository_groups(self):
+        groups = [group(1), group(2)]
+        groups[1]["repository"] = groups[0]["repository"]
+        groups[1]["owner"] = groups[0]["owner"]
+        groups[1]["repository_name"] = groups[0]["repository_name"]
+        with self.assertRaises(BatchShardingError):
+            execute_target_groups_concurrently(
+                groups,
+                max_workers=2,
+                execute_group=lambda target_group: target_group["repository"],
+            )
+
+    def test_target_group_executor_rejects_concurrency_above_five(self):
+        with self.assertRaisesRegex(BatchShardingError, "between 1 and 5"):
+            execute_target_groups_concurrently(
+                [group(1)],
+                max_workers=6,
+                execute_group=lambda target_group: target_group["repository"],
+            )
 
     def test_one_worker_is_used_when_only_one_target_group_exists(self):
         shards = build_worker_shards([group(1)], max_workers=4)

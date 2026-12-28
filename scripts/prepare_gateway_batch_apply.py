@@ -176,6 +176,8 @@ def main() -> int:
     # Every shard token remains restricted to its own repositories, and target
     # groups remain indivisible and sequential within each worker.
     shards = build_worker_shards(target_groups, max_workers=admission.batch.worker_count)
+    for shard in shards:
+        shard["target_concurrency"] = admission.batch.target_concurrency
     output = os.environ.get("GITHUB_OUTPUT")
     if not output:
         raise SystemExit("GITHUB_OUTPUT is unavailable")
@@ -192,6 +194,8 @@ def main() -> int:
         "target_count": len(target_groups),
         "shard_count": len(shards),
         "worker_count": admission.batch.worker_count,
+        "target_concurrency": admission.batch.target_concurrency,
+        "effective_target_slots": admission.batch.effective_target_slots,
         "subrequest_count": sum(len(group["request_ids"]) for group in target_groups),
     }, sort_keys=True))
     return 0
