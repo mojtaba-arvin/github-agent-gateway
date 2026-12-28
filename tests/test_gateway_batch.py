@@ -30,7 +30,7 @@ def request(request_id: str, repository: str, *, operation: str = "rest.reposito
     }
 
 
-def batch_body(subrequests, *, batch_id="gateway-batch-20261227-abcd1234", created_at="2026-12-27T06:00:00Z", worker_count=None, concurrency_profile=None):
+def batch_body(subrequests, *, batch_id="gateway-batch-20261227-abcd1234", created_at="2026-12-27T06:00:00Z", worker_count=None, target_concurrency=None, concurrency_profile=None):
     manifest = {
         "schema_version": 1,
         "batch_id": batch_id,
@@ -39,13 +39,15 @@ def batch_body(subrequests, *, batch_id="gateway-batch-20261227-abcd1234", creat
     }
     if worker_count is not None:
         manifest["worker_count"] = worker_count
+    if target_concurrency is not None:
+        manifest["target_concurrency"] = target_concurrency
     if concurrency_profile is not None:
         manifest["concurrency_profile"] = concurrency_profile
     return build_batch_body(manifest)
 
 
 
-def raw_batch_body(subrequests, *, batch_id="gateway-batch-20261227-abcd1234", created_at="2026-12-27T06:00:00Z", worker_count=None, concurrency_profile=None):
+def raw_batch_body(subrequests, *, batch_id="gateway-batch-20261227-abcd1234", created_at="2026-12-27T06:00:00Z", worker_count=None, target_concurrency=None, concurrency_profile=None):
     manifest = {
         "schema_version": 1,
         "batch_id": batch_id,
@@ -95,6 +97,36 @@ class GatewayBatchRequestTests(unittest.TestCase):
             worker_count=5,
         )
         self.assertEqual(parse_batch_body(built_body).worker_count, 5)
+
+    def test_target_concurrency_defaults_to_one_and_is_digest_bound(self):
+        entries = [item(request("gateway-20261227-0001", "mojtaba-arvin/repo-one"), "idempotency-key-0001")]
+        self.assertEqual(parse_batch_body(batch_body(entries)).target_concurrency, 1)
+        configured = batch_body(entries, worker_count=1, target_concurrency=5)
+        parsed = parse_batch_body(configured)
+        self.assertEqual(parsed.target_concurrency, 5)
+        self.assertEqual(parsed.effective_target_slots, 1)
+        tampered = json.loads(configured.split("\\n", 1)[1])
+        tampered["target_concurrency"] = 4
+        with self.assertRaisesRegex(BatchRequestError, "digest"):
+            parse_batch_body(BATCH_MARKER + "\\n" + json.dumps(tampered))
+        _, built = build_batch_issue(
+            "gateway-batch-20261227-abcd1234",
+            ["mojtaba-arvin/repo-one", "mojtaba-arvin/repo-two"],
+            "2026-12-27T06:00:00Z",
+            worker_count=1,
+            target_concurrency=5,
+        )
+        self.assertEqual(parse_batch_body(built).target_concurrency, 5)
+        self.assertEqual(parse_batch_body(built).effective_target_slots, 2)
+
+    def test_target_concurrency_rejects_invalid_values_and_more_than_twenty_slots(self):
+        entries = [item(request("gateway-20261227-0001", "mojtaba-arvin/repo-one"), "idempotency-key-0001")]
+        for value in (True, 0, 6, "5"):
+            with self.subTest(target_concurrency=value):
+                with self.assertRaisesRegex(BatchRequestError, "target_concurrency"):
+                    parse_batch_body(raw_batch_body(entries, target_concurrency=value))
+        with self.assertRaisesRegex(BatchRequestError, "must not exceed 20"):
+            parse_batch_body(raw_batch_body(entries, worker_count=5, target_concurrency=5))
 
     def test_concurrency_profile_defaults_to_serial_and_is_digest_bound(self):
         entries = [item(request("gateway-20261227-0001", "mojtaba-arvin/repo-one"), "idempotency-key-0001")]
