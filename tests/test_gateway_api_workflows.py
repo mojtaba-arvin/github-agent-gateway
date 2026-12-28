@@ -782,15 +782,22 @@ class GatewayBatchFinalizationRecoveryWorkflowTests(unittest.TestCase):
         self.assertIn("Gateway Batch Apply ${{ inputs.batch_id }} ${{ inputs.dispatch_key }}", workflow)
 
 
-    def test_finalization_artifact_is_verified_inside_finalize_job_before_queue_wake(self):
+    def test_finalization_artifact_is_verified_by_exact_id_with_bounded_readback_retry_before_queue_wake(self):
         workflow = (ROOT / ".github/workflows/gateway-inbox-batch-apply.yml").read_text(encoding="utf-8")
         self.assertNotIn("\n  verify:\n", workflow)
         finalize = workflow.split("\n  finalize:\n", 1)[1]
-        self.assertIn("Download persisted finalization report", finalize)
-        self.assertIn("actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093", finalize)
+        self.assertIn("id: upload-finalization", finalize)
+        self.assertIn("steps.upload-finalization.outputs.artifact-id", finalize)
+        readback = finalize.split("Download and verify persisted finalization report by exact artifact ID", 1)[1].split(
+            "Wake the durable batch queue after verified completion", 1
+        )[0]
+        self.assertIn("actions/artifacts/${ARTIFACT_ID}/zip", readback)
+        self.assertIn("for attempt in 1 2 3 4 5 6", readback)
+        self.assertIn("sleep \"${delay}\"", readback)
+        self.assertIn("delay=$((delay * 2))", readback)
         self.assertIn("EXPECTED_REPORT_SHA: ${{ steps.finalize.outputs.report_sha }}", finalize)
-        self.assertIn("verify_gateway_batch_finalization.py --report-file finalization-readback/gateway-batch-finalization-report.json", finalize)
+        self.assertIn("verify_gateway_batch_finalization.py", readback)
         self.assertIn("if: success() && steps.finalize.outputs.final_status == 'COMPLETED'", finalize)
-        self.assertLess(finalize.index("Upload finalization report"), finalize.index("Download persisted finalization report"))
-        self.assertLess(finalize.index("Verify uploaded report bytes and final digest"), finalize.index("Wake the durable batch queue after verified completion"))
+        self.assertLess(finalize.index("Upload finalization report"), finalize.index("Download and verify persisted finalization report by exact artifact ID"))
+        self.assertLess(finalize.index("Download and verify persisted finalization report by exact artifact ID"), finalize.index("Wake the durable batch queue after verified completion"))
         self.assertNotIn("needs.finalize", workflow)
