@@ -18,7 +18,7 @@ on:
         default: ""
         type: string
       exact_stale_run_ids:
-        description: Optional comma-separated list of up to five exact stale PR workflow run IDs for targeted recovery
+        description: Optional comma-separated list of up to five exact stale PR runs or pending no-op Batch Admission runs for targeted recovery
         required: false
         default: ""
         type: string
