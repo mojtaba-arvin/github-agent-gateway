@@ -47,7 +47,6 @@ class TrustedBootstrapRepair:
     profile: str
     actor_id: int
     actor_login: str
-    installation_id: int
     source_issue_number: int
     changes: tuple[RepairChange, ...]
 
@@ -81,7 +80,7 @@ def parse_trusted_bootstrap_repair(body: str) -> TrustedBootstrapRepair:
         raise TrustedBootstrapRepairError("request payload must be valid JSON without duplicate keys") from exc
     root = _exact_keys(payload, {
         "schema_version", "request_id", "repository", "default_branch", "base_sha",
-        "head_sha", "profile", "actor", "installation_id", "source_issue_number", "changes"
+        "head_sha", "profile", "actor", "source_issue_number", "changes"
     }, "request")
     if type(root["schema_version"]) is not int or root["schema_version"] != 1:
         raise TrustedBootstrapRepairError("unsupported schema_version")
@@ -107,7 +106,6 @@ def parse_trusted_bootstrap_repair(body: str) -> TrustedBootstrapRepair:
     actor_login = actor["login"]
     if not isinstance(actor_login, str) or not re.fullmatch(r"[A-Za-z0-9-]{1,39}", actor_login):
         raise TrustedBootstrapRepairError("invalid actor.login")
-    installation_id = _positive_int(root["installation_id"], "installation_id")
     source_issue_number = _positive_int(root["source_issue_number"], "source_issue_number")
     raw_changes = root["changes"]
     if not isinstance(raw_changes, list) or len(raw_changes) != len(allowed_paths):
@@ -130,7 +128,7 @@ def parse_trusted_bootstrap_repair(body: str) -> TrustedBootstrapRepair:
         raise TrustedBootstrapRepairError("repair profile requires its complete exact path set")
     return TrustedBootstrapRepair(
         request_id, repository, branch, base_sha, head_sha, profile, actor_id,
-        actor_login, installation_id, source_issue_number, tuple(changes)
+        actor_login, source_issue_number, tuple(changes)
     )
 
 def validate_trusted_bootstrap_repair(
@@ -143,8 +141,8 @@ def validate_trusted_bootstrap_repair(
     """Bind proposal to independently observed actor, installation, refs and bytes."""
     if request.actor_id != authenticated_actor_id or request.actor_login != authenticated_actor_login:
         raise TrustedBootstrapRepairError("request actor does not match authenticated event actor")
-    if request.installation_id != authenticated_installation_id:
-        raise TrustedBootstrapRepairError("request installation does not match authenticated App installation")
+    if type(authenticated_installation_id) is not int or authenticated_installation_id <= 0:
+        raise TrustedBootstrapRepairError("authenticated App installation identity is unavailable")
     if request.repository != actual_repository or request.default_branch != actual_default_branch:
         raise TrustedBootstrapRepairError("target repository or default branch changed")
     if request.base_sha != actual_base_sha or request.head_sha != actual_head_sha:
@@ -159,7 +157,7 @@ def validate_trusted_bootstrap_repair(
         "repository": request.repository, "default_branch": request.default_branch,
         "base_sha": request.base_sha, "head_sha": request.head_sha,
         "profile": request.profile, "actor": {"id": request.actor_id, "login": request.actor_login},
-        "installation_id": request.installation_id, "source_issue_number": request.source_issue_number,
+        "installation_id": authenticated_installation_id, "source_issue_number": request.source_issue_number,
         "changes": [{"path": c.path, "expected_current_sha256": c.expected_current_sha256, "proposed_sha256": c.proposed_sha256} for c in request.changes],
     }
     encoded = json.dumps(canonical, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")

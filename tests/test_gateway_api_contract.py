@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 import unittest
 
-from gateway.api_contract import BOOTSTRAP_INITIAL_ADOPTION_APPLY_SOURCE_COMMITS, BOOTSTRAP_INITIAL_ADOPTION_PREVIOUS_SOURCE_COMMIT, BOOTSTRAP_INITIAL_ADOPTION_PREVIOUS_V1_0_12_SOURCE_COMMIT, BOOTSTRAP_PREVIOUS_RELEASE_SOURCE_COMMIT, BOOTSTRAP_OLDER_RELEASE_SOURCE_COMMIT, BOOTSTRAP_THIRD_RELEASE_SOURCE_COMMIT, BOOTSTRAP_LEGACY_SOURCE_COMMIT, BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS, CAPABILITY_TRANSPORTS, MARKER, OPERATIONS, PERMISSION_INPUTS, parse_request, permission_outputs, required_permissions_for_request, template_update_idempotency_key
+from gateway.api_contract import workflow_dispatch_idempotency_key, BOOTSTRAP_INITIAL_ADOPTION_APPLY_SOURCE_COMMITS, BOOTSTRAP_INITIAL_ADOPTION_PREVIOUS_SOURCE_COMMIT, BOOTSTRAP_INITIAL_ADOPTION_PREVIOUS_V1_0_12_SOURCE_COMMIT, BOOTSTRAP_PREVIOUS_RELEASE_SOURCE_COMMIT, BOOTSTRAP_OLDER_RELEASE_SOURCE_COMMIT, BOOTSTRAP_THIRD_RELEASE_SOURCE_COMMIT, BOOTSTRAP_LEGACY_SOURCE_COMMIT, BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS, CAPABILITY_TRANSPORTS, MARKER, OPERATIONS, PERMISSION_INPUTS, parse_request, permission_outputs, required_permissions_for_request, template_update_idempotency_key
 from gateway.api_executor import GitHubAPIError, GitHubClient, TaskError, _run_name_contains_request_input, _workflow_declares_dispatch_input
 
 REPOSITORY = "example-org/example-repo"
@@ -647,6 +647,7 @@ class GatewayRequestContractTests(unittest.TestCase):
             "source_issue_number_input": "gateway_source_issue_number",
             "actor_id_input": "gateway_requester_id",
             "actor_login_input": "gateway_requester_login",
+            "installation_id_input": "gateway_installation_id",
         }))
         self.assertEqual(parsed.permissions, {"actions": "write", "contents": "read"})
         for invalid in (
@@ -654,6 +655,7 @@ class GatewayRequestContractTests(unittest.TestCase):
             {"source_issue_number_input": "gateway_source_issue_number", "actor_id_input": "gateway_requester_id"},
             {"source_issue_number_input": "gateway_request_id", "actor_id_input": "gateway_requester_id", "actor_login_input": "gateway_requester_login"},
             {"source_issue_number_input": "gateway_source_issue_number", "actor_id_input": "gateway_requester_id", "actor_login_input": "gateway_requester_login", "inputs": {"gateway_source_issue_number": "spoofed"}},
+            {"installation_id_input": "gateway_installation_id"},
         ):
             params = {
                 "workflow": "initialize-template.yml", "ref": SHA,
@@ -661,6 +663,25 @@ class GatewayRequestContractTests(unittest.TestCase):
             }
             with self.subTest(params=params), self.assertRaises(TaskError):
                 parse_request(body("workflow.dispatch", params))
+
+    def test_workflow_dispatch_idempotency_binds_injected_installation_selector(self):
+        base = {
+            "operation": "workflow.dispatch",
+            "target": {"repository": REPOSITORY},
+            "params": {
+                "workflow": "trusted-bootstrap-repair.yml",
+                "ref": "main",
+                "inputs": {"task_body": "trusted-bootstrap-repair:v1"},
+                "request_id_input": "gateway_request_id",
+                "source_issue_number_input": "gateway_source_issue_number",
+                "actor_id_input": "gateway_requester_id",
+                "actor_login_input": "gateway_requester_login",
+            },
+        }
+        without_selector = workflow_dispatch_idempotency_key(base)
+        with_selector = json.loads(json.dumps(base))
+        with_selector["params"]["installation_id_input"] = "gateway_installation_id"
+        self.assertNotEqual(without_selector, workflow_dispatch_idempotency_key(with_selector))
 
     def test_workflow_dispatch_rejects_urls_and_credential_inputs(self):
         valid = {"ref": "main", "inputs": {}, "request_id_input": "gateway_request_id"}
