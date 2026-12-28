@@ -3,6 +3,8 @@ import os
 import subprocess
 import sys
 import unittest
+import urllib.parse
+import tempfile
 from datetime import datetime, timezone
 from unittest.mock import patch
 from pathlib import Path
@@ -85,6 +87,10 @@ class UnadmittedGatewayRequestRecoveryTests(unittest.TestCase):
         def fake_api(token, method, path, payload=None):
             calls.append((method, path, payload))
             if path.startswith("/search/issues?"):
+                query = urllib.parse.parse_qs(urllib.parse.urlsplit(path).query)
+                self.assertEqual(query["per_page"], ["25"])
+                for marker in recovery.LIFECYCLE_MARKERS:
+                    self.assertIn(f'-in:comments "{marker}"', query["q"][0])
                 return {"total_count": 1, "items": [source]}, {}
             if path.endswith("/issues/10/comments?per_page=100"):
                 return [], {}
@@ -105,6 +111,61 @@ class UnadmittedGatewayRequestRecoveryTests(unittest.TestCase):
         receipt = next(call for call in calls if call[1].endswith("/issues/10/comments"))
         self.assertTrue(receipt[2]["body"].startswith(recovery.RECOVERY_MARKER + "\n"))
         self.assertIn('"attempt": 1', receipt[2]["body"])
+
+    def test_run_reports_incomplete_inventory_from_bounded_search_page(self):
+        sources = [issue(number) for number in range(10, 35)]
+        calls = []
+        search_queries = []
+
+        def fake_api(token, method, path, payload=None):
+            calls.append((method, path, payload))
+            if path.startswith("/search/issues?"):
+                query = urllib.parse.parse_qs(urllib.parse.urlsplit(path).query)
+                search_queries.append(query)
+                return {"total_count": 26, "items": sources}, {}
+            if path.endswith("/actions/workflows/gateway-inbox-preview.yml/runs?per_page=100"):
+                return {"workflow_runs": []}, {}
+            if path.endswith("/comments?per_page=100"):
+                return [], {}
+            if path.endswith("/actions/workflows/gateway-inbox-preview.yml/dispatches"):
+                return None, {}
+            if path.endswith("/comments"):
+                return {"id": 123}, {}
+            raise AssertionError(path)
+
+        with patch.object(recovery.queue, "api", side_effect=fake_api):
+            result = recovery.run("token", "owner/gateway", now=NOW)
+
+        self.assertEqual(search_queries[0]["per_page"], ["25"])
+        for marker in recovery.LIFECYCLE_MARKERS:
+            self.assertIn(f'-in:comments "{marker}"', search_queries[0]["q"][0])
+        self.assertEqual(result["search_total"], 26)
+        self.assertEqual(result["search_page_size"], 25)
+        self.assertFalse(result["inventory_complete"])
+        self.assertEqual(result["scanned"], 3)
+        self.assertEqual(len(result["dispatched_issue_numbers"]), 3)
+
+    def test_main_exports_bounded_inventory_metadata(self):
+        result = {
+            "scanned": 3,
+            "dispatched_issue_numbers": [10, 11],
+            "search_total": 26,
+            "search_page_size": 25,
+            "inventory_complete": False,
+            "skipped": {},
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "github-output"
+            with patch.object(recovery, "run", return_value=result), patch.dict(
+                os.environ, {"GITHUB_OUTPUT": str(output), "GH_TOKEN": "token", "GITHUB_REPOSITORY": "owner/gateway"}
+            ):
+                self.assertEqual(recovery.main(), 0)
+            rendered = output.read_text(encoding="utf-8")
+        self.assertIn("dispatch_count=2", rendered)
+        self.assertIn("scanned=3", rendered)
+        self.assertIn("search_total=26", rendered)
+        self.assertIn("search_page_size=25", rendered)
+        self.assertIn("inventory_complete=false", rendered)
 
     def test_active_preview_run_prevents_duplicate_dispatch(self):
         source = issue()
