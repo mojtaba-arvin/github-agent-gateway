@@ -209,7 +209,7 @@ This qualifies five observations for the `workflow.dispatch/default` App-install
 
 ### `rest.refs.delete/default` — GH-005
 
-Fourteen completed attempts were read back, with six successful mutations and eight fail-closed rejections (seven `STALE_DEFAULT_BRANCH_SHA`, one `GITHUB_NOT_FOUND`). All 14 have App-installation REST Core telemetry; the six successful runs also have Search telemetry (n=6). Capacity statistics below use the **six successful mutations only**, so early precondition rejects do not dilute the mutation-path cost:
+At the 2026-12-27 cutoff, fourteen completed attempts were read back, with six successful mutations and eight fail-closed rejections (seven `STALE_DEFAULT_BRANCH_SHA`, one `GITHUB_NOT_FOUND`). All 14 had App-installation REST Core telemetry; the six successful runs also had Search telemetry (n=6). The 2026-12-28 addendum below adds a seventh successful mutation (15 attempts total). The capacity statistics in this historical section remain the original **six-success sample**; early precondition rejects do not dilute mutation-path cost:
 
 - Operation elapsed p50/p95: **10,682 / 11,078 ms**.
 - REST Core attempts and known cost units p50/p95: **29 / 31**.
@@ -236,7 +236,7 @@ The rejected attempts remain in the ledger because they consumed real API and ru
 | 51371107039 | 17678623246 | 9,273 | 29 | 2 | 8 | 30 | success |
 | 51371287233 | 17679585769 | 10,682 | 29 | 2 | 7 | 41 | success |
 
-The eight rejected runs did not perform the requested ref mutation. Seven were rejected at `branch_ref_precondition` with `STALE_DEFAULT_BRANCH_SHA`; one failed at `branch_ref_lookup` with `GITHUB_NOT_FOUND`. The 14-run overall population is strongly bimodal because fail-closed precondition checks are much cheaper than the full mutation path. Do not combine the two modes to derive a single mutation cost. The six successful samples meet the five-observation threshold for this narrow GH-005 operation bucket, but do not by themselves establish a representative cross-capability write-heavy baseline or sustained 100/min throughput.
+The eight rejected runs did not perform the requested ref mutation. Seven were rejected at `branch_ref_precondition` with `STALE_DEFAULT_BRANCH_SHA`; one failed at `branch_ref_lookup` with `GITHUB_NOT_FOUND`. The original 14-run population is strongly bimodal because fail-closed precondition checks are much cheaper than the full mutation path. Do not combine the two modes to derive a single mutation cost. The original six successful samples met the five-observation threshold for this narrow GH-005 operation bucket; the seventh success is recorded separately below. These samples do not establish a representative cross-capability write-heavy baseline or sustained 100/min throughput.
 ### `rest.pull_requests.update_branch/default` — GH-020
 
 Six completed attempts are available, five successful and one fail-closed rejection. All six have App-installation REST Core telemetry. The five successful executions satisfy the five-run minimum for this operation bucket. Across all six attempts, nearest-rank p50/p95 operation elapsed was **4,705 / 6,421 ms**; runner wait p50/p95 was **7 / 22 s** and execute-job duration p50/p95 was **30 / 36 s**. The failed attempt was rejected because the PR was already closed/merged; it did not perform a branch update.
@@ -705,3 +705,54 @@ Batch #18110 executed one read-only `rest.repository.metadata.get` request for e
 The target-shard execution window was approximately 59 seconds, but the batch waited about 15 minutes between durable admission and the first target shard. The formal end-to-end metric intentionally includes that queue/dispatch delay and the terminal-state read-back; the shorter shard window and aggregate API elapsed are not substitutes for end-to-end throughput. The report records no secondary-rate-limit signal.
 
 This is one completed read-heavy, distinct-target observation (n=1), not a five-sample population. It does not complete the repeated-target workload, does not prove sustainable 100/minute ingress, and does not justify production admission, concurrency, reservation, or retry defaults. Keep #9898, #13643, and #13790 open. No target reads were replayed for the successful artifact-readback retry.
+
+
+## Evidence addendum — 2026-12-28
+
+### GH-005 successful branch deletion — request #18271
+
+Request #18271 deleted `docs/issue-13790-batch-capacity-evidence` after the Gateway proved that the branch's two changed paths were already preserved on `main` by merged PR #18230. The operation used expected-default-branch SHA preflight (non-atomic guard), complete branch/Issue/PR/workflow inventories, merged-tree comparison, and exact post-delete ref read-back.
+
+| Measure | Observed value |
+|---|---:|
+| Target workflow run | [#52228158629](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/52228158629) |
+| API usage artifact | #18022617406 |
+| REST Core calls | 31 |
+| Search calls | 2 |
+| Total API calls | 33 |
+| Total API elapsed | 11,296 ms (10,592 ms Core; 704 ms Search) |
+| Runner wait / execution | 15 s / 22 s |
+| Branch DELETE | HTTP 204, 913 ms |
+| Post-delete ref read-back | HTTP 404, 234 ms |
+| Content preservation | 2 changed paths preserved; no unique content discarded |
+| Secondary rate limit | Not observed |
+
+This increases the GH-005 ledger to **15 completed attempts: 7 successful mutations and 8 fail-closed rejections** (7 stale-default-SHA, 1 ref-not-found). The six-sample percentile summary above is intentionally retained as a historical snapshot; recompute percentiles only after all seven raw successful artifacts are aggregated consistently.
+
+### Queue-drain runner wait — run #52227682486
+
+The queue-drain workflow run [#52227682486](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/52227682486) completed successfully. It was created at 04:55:39Z; the first runner log line was 05:03:27Z, giving **468 seconds (7m48s) of runner wait**, followed by about 15 seconds of execution. Its API usage artifact #18021784411 records 10 calls and 4,743 ms summed API elapsed: 2 App-installation Core calls plus 8 job-token Core calls, with no Search calls. This is a queue-drain sample, not an active-queue scan or target-worker sample; do not mix it into those populations.
+
+### Five-worker 100-distinct-target read-only batch — Issue #18272
+
+Batch #18272 / workflow run [#52229590918](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/52229590918) used manifest-bound `worker_count=5` and completed five shards of 20 distinct targets each. All 100 `rest.repository.metadata.get` requests succeeded; failed=0, unresolved=0, telemetry complete, and no secondary-rate-limit signal. Finalization artifact #18024170824 records manifest digest `sha256:220b4f7b68273ebe3112db52a7e482a75a462b85a8a911f3620660e1ffffd8cd` and final-result digest `sha256:7c04653097dd1657f06566e68f762eea0be071c1ba29a75ddb7416df4b88e61e`.
+
+| Measure | Observed value |
+|---|---:|
+| Logical requests | 100 |
+| Succeeded / failed / unresolved | 100 / 0 / 0 |
+| REST Core GET calls | 100 |
+| Aggregate API elapsed | 39,931 ms (sum of per-request durations, not wall-clock) |
+| Core remaining / limit | 11,414 / 12,300 |
+| Secondary rate limit | Not observed |
+| Durable Issue created / admitted_at | 04:58:34Z |
+| First target shard started | 05:12:08.860Z |
+| Last target shard completed | 05:12:36.498Z |
+| Finalizer started | 05:13:13.159Z |
+| Terminal state read-back | 05:13:17.724Z |
+| Admission-to-terminal elapsed | 883,724 ms |
+| Formal end-to-end rate | 6.79 logical requests/minute |
+| Worker-start-to-terminal interval | 68.864 s (87.13/minute) |
+| Capacity qualification | **False** — `END_TO_END_RATE_BELOW_100_PER_MINUTE` |
+
+The target execution itself was successful, but the batch waited more than 12 minutes from durable Issue creation to first worker start; the finalizer then began 36.66 seconds after the last shard completed. The 39,931 ms API elapsed is a sum of 100 individual HTTP durations and must not be interpreted as end-to-end wall-clock time. This is a completed capacity-failure sample, not a 100/minute pass. It was created before PR #18298 moved Batch Admission concurrency to the filtered job; repeat the cohort after the pre-merge queue drains to measure the corrected path. The four-worker production default remains unchanged.
