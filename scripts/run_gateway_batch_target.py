@@ -405,6 +405,9 @@ def main() -> int:
     print(json.dumps({
         "status": "TARGET_SHARD_COMPLETED",
         "batch_id": batch.batch_id,
+        "worker_count": batch.worker_count,
+        "target_concurrency": batch.target_concurrency,
+        "effective_target_slots": batch.effective_target_slots,
         "target_group_count": len(summaries),
         "subrequest_count": sum(item["subrequest_count"] for item in summaries),
         "unresolved_count": sum(item["unresolved_count"] for item in summaries),
