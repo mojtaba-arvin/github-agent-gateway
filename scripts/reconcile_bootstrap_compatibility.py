@@ -157,6 +157,14 @@ class GitHub:
         content = base64.b64decode(item["content"]).decode("utf-8")
         return content, item["sha"]
 
+    def get_bootstrap_file(self, path: str, ref: str):
+        encoded = urllib.parse.quote(path, safe="/")
+        item = self.api("GET", f"/repos/{BOOTSTRAP_REPOSITORY}/contents/{encoded}?ref={urllib.parse.quote(ref, safe='')}")
+        if item.get("encoding") != "base64":
+            raise ReconcileError(f"Unexpected Bootstrap content encoding for {path}")
+        content = base64.b64decode(item["content"]).decode("utf-8")
+        return content, item["sha"]
+
     def put_file(self, path: str, ref: str, content: str, sha: str, message: str):
         encoded = urllib.parse.quote(path, safe="/")
         return self.api("PUT", f"/repos/{GATEWAY_REPOSITORY}/contents/{encoded}", {
