@@ -12,6 +12,7 @@ from types import SimpleNamespace
 
 from gateway.api_contract import (
     BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
+    BOOTSTRAP_TEMPLATE_PREVIEW_SOURCE_COMMITS,
     BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS,
     BOOTSTRAP_TEMPLATE_UPDATE_THREE_VALUE_SOURCE_COMMITS,
 )
@@ -715,6 +716,38 @@ class BootstrapTemplateUpdateAdapterTests(unittest.TestCase):
         ))
         self.assertEqual(result["status"], "error")
         self.assertEqual(result["data"]["adoption_status"], "STALE_PLAN")
+        self.apply_function.assert_not_called()
+
+    def test_preview_only_source_commit_is_allowed_for_preview(self):
+        preview_source = "7176bfa1abe557fa8dedac64aa273c56201ea761"
+        self.assertIn(preview_source, BOOTSTRAP_TEMPLATE_PREVIEW_SOURCE_COMMITS)
+        request = self.request("template_update_preview")
+        request.params["source_commit"] = preview_source
+        self.preview["source_commit"] = preview_source
+        result = self.execute_with_mocks(request)
+        self.assertEqual(result["status"], "ok")
+        self.preview_function.assert_called_once()
+
+    def test_preview_only_source_commit_is_rejected_for_apply(self):
+        preview_source = "7176bfa1abe557fa8dedac64aa273c56201ea761"
+        self.assertIn(preview_source, BOOTSTRAP_TEMPLATE_PREVIEW_SOURCE_COMMITS)
+        request = self.request(
+            "template_update_apply",
+            destination_base_sha=BASE,
+            plan_digest=DIGEST,
+            idempotency_key=KEY,
+        )
+        request.params["source_commit"] = preview_source
+        with self.assertRaisesRegex(TaskError, "source revision for this mode"):
+            execute(
+                request,
+                target_app_token=TARGET_TOKEN,
+                child_app_token=CHILD_TOKEN,
+                gateway_token="gateway-source-read-token",
+                target_app_id=6081322,
+                target_installation_id=189590100,
+                target_repository_id=4242,
+            )
         self.apply_function.assert_not_called()
 
     def test_unpinned_source_commit_is_rejected(self):
