@@ -2506,6 +2506,7 @@
           },
           "accepted_source_commits": [
             "8c2fb383426f0c8123d285a7e80034011f2c8adf",
+            "7176bfa1abe557fa8dedac64aa273c56201ea761",
             "2a4f666e054a3973f2c461c8621ea45b2e12068e",
             "b00b2acac7c59a15b074aa71c5a049b4d317ac7b",
             "b1fe300e15876651e47d5302eb70f2abca2c988c",
@@ -2577,7 +2578,10 @@
           "gateway_child": {
             "gateway_version": "0.8.3",
             "gateway_ref": "e2735e19014b2be88633d346fc465056b153a3f2"
-          }
+          },
+          "preview_only_source_commits": [
+            "7176bfa1abe557fa8dedac64aa273c56201ea761"
+          ]
         },
         "repository_admin_record": {
           "required": [
