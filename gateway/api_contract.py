@@ -1128,8 +1128,13 @@ def parse_request(body: str) -> GatewayRequest:
             raise TaskError("unsupported Bootstrap adoption contract version")
         mode = params.get("operation")
         if mode in {"template_update_preview", "template_update_apply"}:
-            if params.get("source_commit") not in BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS:
-                raise TaskError("source_commit must match the Gateway-approved immutable Template Update source revision")
+            allowed_source_commits = BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS
+            if mode == "template_update_preview":
+                allowed_source_commits = (
+                    BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS | BOOTSTRAP_TEMPLATE_PREVIEW_SOURCE_COMMITS
+                )
+            if params.get("source_commit") not in allowed_source_commits:
+                raise TaskError("source_commit must match the Gateway-approved immutable Template Update source revision for this mode")
             existing_pr = params.get("existing_pr")
             if existing_pr is not None:
                 _validate_template_update_existing_pr(existing_pr)

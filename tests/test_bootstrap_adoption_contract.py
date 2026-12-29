@@ -395,17 +395,17 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
                     "source_commit": source,
                 }))
 
-    def test_preview_only_consumer_source_cannot_authorize_gh021_template_update(self):
+    def test_preview_only_consumer_source_authorizes_preview_but_not_apply(self):
         self.assertTrue(BOOTSTRAP_TEMPLATE_PREVIEW_SOURCE_COMMITS.isdisjoint(
             BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS
         ))
         source = next(iter(BOOTSTRAP_TEMPLATE_PREVIEW_SOURCE_COMMITS))
-        with self.assertRaisesRegex(TaskError, "source_commit must match"):
-            parse_request(make({
-                "contract_version": 1,
-                "operation": "template_update_preview",
-                "source_commit": source,
-            }))
+        preview_request = parse_request(make({
+            "contract_version": 1,
+            "operation": "template_update_preview",
+            "source_commit": source,
+        }))
+        self.assertEqual(preview_request.params["source_commit"], source)
         apply_params = {
             "contract_version": 1,
             "operation": "template_update_apply",
@@ -416,7 +416,7 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
         apply_params["idempotency_key"] = template_update_idempotency_key(
             "example/project", source, BASE, DIGEST
         )
-        with self.assertRaisesRegex(TaskError, "source_commit must match"):
+        with self.assertRaisesRegex(TaskError, "source revision for this mode"):
             parse_request(make(apply_params))
 
     def test_template_update_apply_preserves_compatibility_source_for_exact_plan_binding(self):

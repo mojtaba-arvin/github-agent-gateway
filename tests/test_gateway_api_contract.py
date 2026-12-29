@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 import unittest
 
-from gateway.api_contract import workflow_dispatch_idempotency_key, BOOTSTRAP_INITIAL_ADOPTION_APPLY_SOURCE_COMMITS, BOOTSTRAP_INITIAL_ADOPTION_PREVIOUS_SOURCE_COMMIT, BOOTSTRAP_INITIAL_ADOPTION_PREVIOUS_V1_0_13_SOURCE_COMMIT, BOOTSTRAP_INITIAL_ADOPTION_PREVIOUS_V1_0_12_SOURCE_COMMIT, BOOTSTRAP_PREVIOUS_RELEASE_SOURCE_COMMIT, BOOTSTRAP_OLDER_RELEASE_SOURCE_COMMIT, BOOTSTRAP_THIRD_RELEASE_SOURCE_COMMIT, BOOTSTRAP_LEGACY_SOURCE_COMMIT, BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS, CAPABILITY_TRANSPORTS, MARKER, OPERATIONS, PERMISSION_INPUTS, parse_request, permission_outputs, required_permissions_for_request, template_update_idempotency_key
+from gateway.api_contract import workflow_dispatch_idempotency_key, BOOTSTRAP_INITIAL_ADOPTION_APPLY_SOURCE_COMMITS, BOOTSTRAP_INITIAL_ADOPTION_PREVIOUS_SOURCE_COMMIT, BOOTSTRAP_INITIAL_ADOPTION_PREVIOUS_V1_0_13_SOURCE_COMMIT, BOOTSTRAP_INITIAL_ADOPTION_PREVIOUS_V1_0_12_SOURCE_COMMIT, BOOTSTRAP_PREVIOUS_RELEASE_SOURCE_COMMIT, BOOTSTRAP_OLDER_RELEASE_SOURCE_COMMIT, BOOTSTRAP_THIRD_RELEASE_SOURCE_COMMIT, BOOTSTRAP_LEGACY_SOURCE_COMMIT, BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_PREVIEW_SOURCE_COMMITS, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS, CAPABILITY_TRANSPORTS, MARKER, OPERATIONS, PERMISSION_INPUTS, parse_request, permission_outputs, required_permissions_for_request, template_update_idempotency_key
 from gateway.api_executor import GitHubAPIError, GitHubClient, TaskError, _run_name_contains_request_input, _workflow_declares_dispatch_input
 
 REPOSITORY = "example-org/example-repo"
@@ -53,7 +53,10 @@ class GatewayRequestContractTests(unittest.TestCase):
         bootstrap = next(item for item in schema["allOf"] if item.get("if", {}).get("properties", {}).get("operation", {}).get("const") == "bootstrap.adoption")
         preview = next(item for item in bootstrap["then"]["properties"]["params"]["oneOf"] if item.get("properties", {}).get("operation", {}).get("const") == "template_update_preview")
         policy = preview["allOf"][0]
-        self.assertEqual(policy["if"]["properties"]["source_commit"]["not"]["const"], BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT)
+        self.assertEqual(
+            policy["if"]["properties"]["source_commit"]["not"]["enum"],
+            [BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, "7176bfa1abe557fa8dedac64aa273c56201ea761"],
+        )
         self.assertEqual(policy["then"]["required"], ["existing_pr"])
 
     def test_gh021_0_1_1_release_note_distinguishes_primary_and_compatibility_pins(self):
@@ -2091,6 +2094,34 @@ class BootstrapTemplateUpdateContractTests(unittest.TestCase):
         }
         params.update(extra)
         return parse_request(body("bootstrap.adoption", params))
+
+    def test_template_update_preview_accepts_preview_only_source(self):
+        preview_source = "7176bfa1abe557fa8dedac64aa273c56201ea761"
+        self.assertIn(preview_source, BOOTSTRAP_TEMPLATE_PREVIEW_SOURCE_COMMITS)
+        request = parse_request(body("bootstrap.adoption", {
+            "contract_version": 1,
+            "operation": "template_update_preview",
+            "source_commit": preview_source,
+        }))
+        self.assertEqual(request.params["source_commit"], preview_source)
+        self.assertEqual(request.permissions, {"contents": "read"})
+        self.assertFalse(request.spec.high_risk)
+
+    def test_template_update_apply_rejects_preview_only_source(self):
+        preview_source = "7176bfa1abe557fa8dedac64aa273c56201ea761"
+        base_sha = "b" * 40
+        plan_digest = "c" * 64
+        with self.assertRaisesRegex(TaskError, "source revision for this mode"):
+            parse_request(body("bootstrap.adoption", {
+                "contract_version": 1,
+                "operation": "template_update_apply",
+                "source_commit": preview_source,
+                "destination_base_sha": base_sha,
+                "plan_digest": plan_digest,
+                "idempotency_key": template_update_idempotency_key(
+                    REPOSITORY, preview_source, base_sha, plan_digest
+                ),
+            }))
 
     def test_template_update_preview_is_read_only_and_pinned(self):
         request = self.make_request("template_update_preview")
