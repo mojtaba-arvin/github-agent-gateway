@@ -42,6 +42,9 @@ def admit_batch_issue(
     app_token: str,
     gateway_sha: str,
     existing_comments: list[dict[str, Any]],
+    admission_run_id: int = 0,
+    admission_run_attempt: int = 0,
+    admission_workflow_ref: str = "",
 ) -> BatchAdmission:
     """Validate an open Issue and either reuse its exact state or create its first marker.
 
@@ -106,6 +109,9 @@ def admit_batch_issue(
             issue_number=issue_number,
             gateway_sha=gateway_sha,
             admitted_at=issue.get("created_at", ""),
+            admission_run_id=admission_run_id,
+            admission_run_attempt=admission_run_attempt,
+            admission_workflow_ref=admission_workflow_ref,
         )
         marker = render_batch_state(state)
     except (BatchLifecycleError, TypeError, ValueError) as exc:
