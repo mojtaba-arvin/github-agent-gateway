@@ -284,6 +284,13 @@ class ReadOnlyReconciliationTests(unittest.TestCase):
         self.assertEqual(decision["status"], "unresolved")
         self.assertIs(decision["retry_authorized"], False)
 
+    def test_issue_update_missing_label_readback_stays_unresolved(self):
+        issue = {"state": "closed", "state_reason": "not_planned"}
+        request, record, result, read_public, _calls = self._issue_update_fixture(issue)
+        decision = diagnose_read_only(request, record, result, read_public)
+        self.assertEqual(decision["status"], "unresolved")
+        self.assertIs(decision["retry_authorized"], False)
+
     def test_issue_update_unsupported_fields_are_rejected_before_readback(self):
         body = {
             "state": "closed",
