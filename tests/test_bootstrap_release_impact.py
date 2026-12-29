@@ -127,11 +127,16 @@ class FakeStateGitHub:
         self.files = dict(files or {})
         self.requested_path = None
         self.requested_refs = []
+        self.bootstrap_requested_refs = []
 
     def get_file(self, path, ref):
         self.requested_path = path
         self.requested_refs.append((path, ref))
         return self.files.get(path, self.content), "state-sha"
+
+    def get_bootstrap_file(self, path, ref):
+        self.bootstrap_requested_refs.append((path, ref))
+        return self.files.get(path, self.content), "bootstrap-state-sha"
 
 
 class BootstrapReleaseImpactTests(unittest.TestCase):
@@ -244,7 +249,8 @@ class BootstrapReleaseImpactTests(unittest.TestCase):
         self.assertEqual(result["target"]["release_commit"], "f" * 40)
         self.assertEqual(result["preview_source_commit"], preview_commit)
         self.assertEqual(result["preview_source_version"], "1.2.3")
-        self.assertIn(("VERSION", preview_commit), fake.requested_refs)
+        self.assertIn(("VERSION", preview_commit), fake.bootstrap_requested_refs)
+        self.assertNotIn(("VERSION", preview_commit), fake.requested_refs)
 
     def test_classifier_rejects_preview_source_outside_gateway_allowlist(self):
         baseline_pin = self.rollout_baseline_fixture()
