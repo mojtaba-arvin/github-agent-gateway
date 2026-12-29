@@ -395,7 +395,7 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
                     "source_commit": source,
                 }))
 
-    def test_preview_only_consumer_source_cannot_authorize_gh021_template_update(self):
+    def test_preview_only_consumer_source_authorizes_preview_but_not_apply(self):
         self.assertTrue(BOOTSTRAP_TEMPLATE_PREVIEW_SOURCE_COMMITS.isdisjoint(
             BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS
         ))
