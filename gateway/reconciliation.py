@@ -1896,9 +1896,15 @@ def diagnose_read_only(
             if read_status != 200 or not isinstance(issue, dict):
                 return _unresolved(ReasonCode.READBACK_UNAVAILABLE.value, "Issue update read-back is unavailable; mutation outcome remains unresolved.")
             expected_labels = set(body.get("labels", [])) if "labels" in body else None
+            labels_value = issue.get("labels")
+            if expected_labels is not None and (
+                not isinstance(labels_value, list)
+                or any(not isinstance(item, dict) or not isinstance(item.get("name"), str) for item in labels_value)
+            ):
+                return _unresolved(ReasonCode.READBACK_UNAVAILABLE.value, "Issue update read-back omitted a complete label list.")
             actual_labels = {
                 item.get("name")
-                for item in issue.get("labels", [])
+                for item in (labels_value if isinstance(labels_value, list) else [])
                 if isinstance(item, dict) and isinstance(item.get("name"), str)
             }
             state_matches = issue.get("state") == body["state"]
