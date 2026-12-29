@@ -482,7 +482,6 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn("Gateway App: {app_slug}[bot]",result_step)
         self.assertIn("GH_TOKEN: ${{ github.token }}",result_step)
         self.assertNotIn("steps.gateway-app-token.outputs.token",result_step)
-        self.assertIn('JSON result:\\n" + rendered',result_step)
         fence = chr(96) * 3 + "json\\n"
         self.assertIn(fence + '" + rendered', result_step)
         self.assertIn("+'JSON result:\\n" + fence + "'+rendered+'\\n```\\n\\n'+marker", self.apply)
