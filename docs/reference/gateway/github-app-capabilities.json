@@ -2577,10 +2577,7 @@
           "gateway_child": {
             "gateway_version": "0.8.3",
             "gateway_ref": "e2735e19014b2be88633d346fc465056b153a3f2"
-          },
-          "preview_only_source_commits": [
-            "7176bfa1abe557fa8dedac64aa273c56201ea761"
-          ]
+          }
         },
         "repository_admin_record": {
           "required": [
@@ -2618,6 +2615,12 @@
             }
           },
           "behavior": "Independently re-read target settings, active rulesets, default-branch protection and manifest blob SHA; invoke pinned pure Bootstrap recorder; create or reuse deterministic manifest-only branch and normal PR; no repository settings mutation."
+        },
+        "consumer_rollout_preview": {
+          "description": "Read-only Bootstrap consumer-rollout Preview source override. This is separate from GH-021 Template Update source authorization and never authorizes Apply.",
+          "preview_only_source_commits": [
+            "7176bfa1abe557fa8dedac64aa273c56201ea761"
+          ]
         }
       },
       "bootstrap_child_schema": "schemas/bootstrap-child-v1.schema.json",
