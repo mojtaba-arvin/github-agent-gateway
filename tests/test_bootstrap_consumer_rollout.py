@@ -731,6 +731,30 @@ class BootstrapConsumerRolloutTests(unittest.TestCase):
         self.assertIn('update_policy=consumer.get("update_policy") or LEGACY_DEFAULT_UPDATE_POLICY', runner)
         self.assertIn("Never log repository names", runner)
 
+    def test_preview_only_source_is_allowed_only_for_exact_preview_override(self):
+        preview_sha = "7176bfa1abe557fa8dedac64aa273c56201ea761"
+        stable_sha = rollout.BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT
+        self.assertTrue(
+            rollout._template_source_candidate_allowed(
+                preview_sha, mode="preview", preview_source_commit=preview_sha
+            )
+        )
+        self.assertFalse(
+            rollout._template_source_candidate_allowed(
+                preview_sha, mode="preview", preview_source_commit=""
+            )
+        )
+        self.assertFalse(
+            rollout._template_source_candidate_allowed(
+                preview_sha, mode="apply", preview_source_commit=preview_sha
+            )
+        )
+        self.assertTrue(
+            rollout._template_source_candidate_allowed(
+                stable_sha, mode="apply", preview_source_commit=""
+            )
+        )
+
     def test_preview_source_pin_is_forwarded_to_rollout_runner(self):
         workflow = (rollout.ROOT / ".github/workflows/bootstrap-consumer-rollout.yml").read_text(encoding="utf-8")
         runner_step = workflow.split("id: rollout", 1)[1].split(
