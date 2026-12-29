@@ -382,6 +382,7 @@ def _request(repository: str, request_id: str, source_commit: str, mode: str,
         "contract_version": 1,
         "operation": mode,
         "source_commit": source_commit,
+        "profile": "standard-agent",
     }
     if binding:
         params.update(binding)
