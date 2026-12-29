@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import unittest
 
 from gateway.batch_timing import (
@@ -144,7 +143,10 @@ class BatchStageTimingTests(unittest.TestCase):
         self.assertEqual(timing["reasons"], ["ADMISSION_RUN_ID_UNAVAILABLE"])
         self.assertIsNone(timing["admission_to_terminal_readback_ms"])
         self.assertIsNone(timing["worker_start_skew_ms"])
-        self.assertEqual(json.dumps(timing), json.dumps(timing))
+        self.assertIsNone(timing["admission"])
+        self.assertIsNone(timing["apply"])
+        self.assertIsNone(timing["finalizer"])
+        self.assertEqual(timing["worker_shards"], [])
 
 
 if __name__ == "__main__":
