@@ -155,6 +155,8 @@ def validate_report(report: dict) -> dict:
         raise SystemExit("Finalization report outcome counts do not reconcile")
 
     validate_stage_timing(report.get("stage_timing"))
+    if report["stage_timing"]["complete"] and report["stage_timing"]["admission_to_terminal_readback_ms"] != report.get("end_to_end_elapsed_ms"):
+        raise SystemExit("Stage timing does not reconcile to the end-to-end capacity window")
 
     usage = report.get("api_usage")
     if not isinstance(usage, dict) or usage.get("schema_version") != 1:
