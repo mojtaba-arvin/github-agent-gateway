@@ -148,8 +148,14 @@ def _adapter_error(exc: Exception, stage: str) -> BootstrapAdapterError:
         "STALE_DESTINATION_BASE": ("DESTINATION_BASE_STALE", "The destination default branch changed after Preview; create a fresh Preview against the current base."),
         "READ_ONLY_CONTRACT_VIOLATION": ("SOURCE_CONTRACT_FAILED", "The Bootstrap Preview violated its read-only contract; no Apply was started and the source contract must be corrected."),
     }
-    if not code and str(exc) in stable_errors:
-        code = str(exc)
+    if not code:
+        message = str(exc).strip()
+        if message in stable_errors:
+            code = message
+        else:
+            prefix, separator, _detail = message.partition(":")
+            if separator and prefix in stable_errors:
+                code = prefix
     if code in stable_errors:
         category, summary = stable_errors[code]
         return BootstrapAdapterError(category, stage, summary, error_code=code)
