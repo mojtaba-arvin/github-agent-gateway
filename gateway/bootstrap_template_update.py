@@ -62,7 +62,7 @@ def _install_informational_branch_policy_overlay(template_update_module: Any) ->
         source_entries = kwargs.get("source_entries")
         if not isinstance(source_entries, dict):
             return original(repository, entries, cache, *args, **kwargs)
-        filtered_entries = dict(entries)
+        filtered_entries = entries
         for path in INFORMATIONAL_BRANCH_POLICY_PATHS:
             actual = entries.get(path)
             expected = source_entries.get(path)
@@ -73,6 +73,8 @@ def _install_informational_branch_policy_overlay(template_update_module: Any) ->
                 and expected.get("sha256")
                 and actual["sha256"] != expected["sha256"]
             ):
+                if filtered_entries is entries:
+                    filtered_entries = dict(entries)
                 filtered_entries.pop(path, None)
         return original(repository, filtered_entries, cache, *args, **kwargs)
 
