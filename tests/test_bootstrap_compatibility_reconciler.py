@@ -743,5 +743,41 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
         self.assertIn("schema_text.count(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT), 13)", updated)
 
 
+    def test_get_bootstrap_file_uses_bootstrap_repository_and_read_token(self):
+        requests = []
+
+        class Response:
+            headers = {}
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return None
+
+            def read(self, _size=-1):
+                return json.dumps({
+                    "encoding": "base64",
+                    "content": "MS4yLjMK",
+                    "sha": "bootstrap-version-sha",
+                }).encode("utf-8")
+
+        def capture(request, timeout):
+            requests.append(request)
+            return Response()
+
+        client = reconciler.GitHub("bootstrap-read-token", "gateway-write-token")
+        with patch("reconcile_bootstrap_compatibility.urllib.request.urlopen", side_effect=capture):
+            content, sha = client.get_bootstrap_file("VERSION", "a" * 40)
+
+        self.assertEqual(content, "1.2.3\n")
+        self.assertEqual(sha, "bootstrap-version-sha")
+        self.assertEqual(
+            requests[0].full_url,
+            f"https://api.github.com/repos/{reconciler.BOOTSTRAP_REPOSITORY}/contents/VERSION?ref={'a' * 40}",
+        )
+        self.assertEqual(requests[0].get_header("Authorization"), "Bearer bootstrap-read-token")
+
+
 if __name__ == "__main__":
     unittest.main()
