@@ -61,6 +61,23 @@ def classify_latest(
     preview_source_commit: str = "",
     mode: str = "preview",
 ) -> dict[str, Any]:
+    preview_source_commit = (
+        preview_source_commit.strip()
+        if isinstance(preview_source_commit, str)
+        else ""
+    )
+    # Reject an unsafe override before release discovery or archive analysis.
+    # This keeps preview-only pins from reaching the Apply path and makes the
+    # source boundary independently testable without release fixtures.
+    if preview_source_commit:
+        if mode != "preview":
+            raise ReconcileError("A preview-only Bootstrap source override cannot authorize Apply")
+        if (
+            not re.fullmatch(r"[0-9a-f]{40}", preview_source_commit)
+            or preview_source_commit not in BOOTSTRAP_TEMPLATE_PREVIEW_SOURCE_COMMITS
+        ):
+            raise ReconcileError("Bootstrap preview source commit is not an approved immutable Gateway pin")
+
     baseline_pin = rollout_baseline(gh)
     verified_releases = discover(gh)
     baseline = next(
@@ -113,29 +130,22 @@ def classify_latest(
         }
 
     target = max(newer, key=lambda item: semver(item["version"]))
+    if preview_source_commit:
+        preview_version, _ = gh.get_file("VERSION", preview_source_commit)
+        preview_version = preview_version.strip()
+        if preview_version != target["version"]:
+            raise ReconcileError("Bootstrap preview source version does not match the verified release version")
+
     result = classify_release_impact(baseline, target)
     result["gateway_repository"] = GATEWAY_REPOSITORY
     result["rollout_baseline_version"] = baseline_pin["version"]
     result["release_discovery_diagnostics"] = target.get(
         "skipped_release_diagnostics", discovery_diagnostics
     )
-    preview_source_commit = preview_source_commit.strip() if isinstance(preview_source_commit, str) else ""
     if preview_source_commit:
-        if mode != "preview":
-            raise ReconcileError("A preview-only Bootstrap source override cannot authorize Apply")
-        if (
-            not re.fullmatch(r"[0-9a-f]{40}", preview_source_commit)
-            or preview_source_commit not in BOOTSTRAP_TEMPLATE_PREVIEW_SOURCE_COMMITS
-        ):
-            raise ReconcileError("Bootstrap preview source commit is not an approved immutable Gateway pin")
-        preview_version, _ = gh.get_file("VERSION", preview_source_commit)
-        preview_version = preview_version.strip()
-        if preview_version != target["version"]:
-            raise ReconcileError("Bootstrap preview source version does not match the verified release version")
         result["preview_source_commit"] = preview_source_commit
         result["preview_source_version"] = preview_version
     return result
-
 
 def write_release_discovery_summary(result: dict[str, Any]) -> None:
     diagnostics = result.get("release_discovery_diagnostics", [])
