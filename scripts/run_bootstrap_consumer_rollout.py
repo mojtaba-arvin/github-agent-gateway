@@ -30,6 +30,7 @@ from reconcile_bootstrap_compatibility import GitHub as ReleaseGitHub, Reconcile
 from gateway.api_contract import (
     BOOTSTRAP_SOURCE_COMMIT,
     BOOTSTRAP_SOURCE_REPOSITORY,
+    BOOTSTRAP_TEMPLATE_PREVIEW_SOURCE_COMMITS,
     BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
     BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS,
     parse_request,
@@ -247,15 +248,30 @@ def _record_rollout_diagnostic(
     return diagnostic
 
 
-def _template_source_pin_status(source_commit: str) -> dict[str, Any]:
+def _template_source_pin_status(
+    source_commit: str,
+    *,
+    mode: str = "preview",
+    preview_source_commit: str = "",
+) -> dict[str, Any]:
     normalized = source_commit.strip() if isinstance(source_commit, str) else ""
+    preview_normalized = preview_source_commit.strip() if isinstance(preview_source_commit, str) else ""
     primary_match = normalized == BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT
-    allowlist_match = normalized in BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS
+    template_update_allowlist_match = normalized in BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS
+    preview_only_allowlist_match = normalized in BOOTSTRAP_TEMPLATE_PREVIEW_SOURCE_COMMITS
+    allowlist_match = template_update_allowlist_match or preview_only_allowlist_match
+    preview_override = bool(
+        mode == "preview"
+        and normalized
+        and normalized == preview_normalized
+        and preview_only_allowlist_match
+    )
     return {
-        "ready": bool(normalized and primary_match and allowlist_match),
+        "ready": bool(normalized and allowlist_match and (primary_match or preview_override)),
         "source_sha_present": bool(normalized),
         "primary_match": primary_match,
         "allowlist_match": allowlist_match,
+        "preview_override": preview_override,
     }
 
 
@@ -899,7 +915,12 @@ def run() -> int:
             os.environ.get("GATEWAY_GITHUB_TOKEN", inventory_token),
         )
         try:
-            classification = classify_latest(release_gh)
+            preview_source_commit = os.environ.get("BOOTSTRAP_TEMPLATE_PREVIEW_SOURCE_COMMIT", "").strip()
+            classification = classify_latest(
+                release_gh,
+                preview_source_commit=preview_source_commit,
+                mode=rollout_mode,
+            )
         except Exception:
             classification = {
                 "classification": "CLASSIFICATION_UNAVAILABLE",
@@ -918,13 +939,27 @@ def run() -> int:
         )
         template_update_allowed = False
         source_commit = ""
-        pin_status = _template_source_pin_status(expected_source)
+        preview_source_commit = os.environ.get("BOOTSTRAP_TEMPLATE_PREVIEW_SOURCE_COMMIT", "").strip()
+        pin_status = _template_source_pin_status(
+            expected_source,
+            mode=rollout_mode,
+            preview_source_commit=preview_source_commit,
+        )
         if (classification.get("blocked") is not True
                 and classification.get("consumer_update_required") is True
                 and template_source_ready and pin_status["ready"]):
-            if not isinstance(target, dict) or target.get("release_commit") != expected_source:
-                raise RolloutError("CLASSIFIED_RELEASE_SOURCE_CHANGED")
-            candidate_source = target.get("release_commit")
+            if preview_source_commit:
+                if (
+                    rollout_mode != "preview"
+                    or expected_source != preview_source_commit
+                    or classification.get("preview_source_commit") != preview_source_commit
+                ):
+                    raise RolloutError("PREVIEW_SOURCE_OVERRIDE_MISMATCH")
+                candidate_source = preview_source_commit
+            else:
+                if not isinstance(target, dict) or target.get("release_commit") != expected_source:
+                    raise RolloutError("CLASSIFIED_RELEASE_SOURCE_CHANGED")
+                candidate_source = target.get("release_commit")
             if isinstance(candidate_source, str) and candidate_source in BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS:
                 root = Path(source_root).resolve()
                 if not root.is_dir():
