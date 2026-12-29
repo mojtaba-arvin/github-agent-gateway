@@ -129,7 +129,11 @@ def _validate_state(state: dict[str, Any]) -> None:
     admission_run_id = state.get("admission_run_id", 0)
     admission_run_attempt = state.get("admission_run_attempt", 0)
     admission_workflow_ref = state.get("admission_workflow_ref", "")
-    legacy_admission_identity = admission_run_id == 0 and admission_run_attempt == 0 and admission_workflow_ref == ""
+    legacy_admission_identity = (
+        type(admission_run_id) is int and admission_run_id == 0
+        and type(admission_run_attempt) is int and admission_run_attempt == 0
+        and admission_workflow_ref == ""
+    )
     valid_admission_identity = (
         type(admission_run_id) is int and admission_run_id > 0
         and type(admission_run_attempt) is int and admission_run_attempt > 0
