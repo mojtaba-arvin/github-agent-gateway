@@ -80,6 +80,31 @@ class BootstrapDiagnosticTests(unittest.TestCase):
                 self.assertFalse(result.retryable)
                 self.assertNotIn("ValueError", result.summary)
 
+    def test_allow_listed_error_prefix_is_classified_and_sanitized(self):
+        result = _adapter_error(
+            ValueError(
+                "GATEWAY_CAPABILITY_BASE_UNKNOWN: destination Gateway ref has no verified immutable migration base"
+            ),
+            "bootstrap_preview",
+        )
+        self.assertEqual(result.category, "SOURCE_VALIDATION_FAILED")
+        self.assertEqual(result.error_code, "GATEWAY_CAPABILITY_BASE_UNKNOWN")
+        self.assertEqual(
+            result.summary,
+            "The destination Gateway ref has no verified immutable migration base; refresh the approved source revision before Preview.",
+        )
+        self.assertFalse(result.retryable)
+
+    def test_unrecognized_error_prefix_remains_internal(self):
+        result = _adapter_error(
+            ValueError("UNKNOWN_PRIVATE_CODE: secret destination details"),
+            "bootstrap_preview",
+        )
+        self.assertEqual(result.category, "INTERNAL_ERROR")
+        self.assertEqual(result.error_code, "BOOTSTRAP_UNEXPECTED_EXCEPTION")
+        self.assertFalse(result.retryable)
+        self.assertNotIn("secret destination details", result.summary)
+
     def test_unknown_bootstrap_error_code_is_internal(self):
         exc = ValueError("unrecognized failure")
         exc.code = "UNRECOGNIZED_PRIVATE_CODE"
