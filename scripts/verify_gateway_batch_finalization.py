@@ -78,12 +78,22 @@ def validate_stage_timing(timing: dict) -> None:
         if type(value) is not int or value < 0:
             raise SystemExit(f"Stage timing {label} is invalid")
 
+    expected_paths = (
+        (admission, ".github/workflows/gateway-inbox-batch-admission.yml"),
+        (apply, ".github/workflows/gateway-inbox-batch-apply.yml"),
+        (finalizer, ".github/workflows/gateway-inbox-batch-apply.yml"),
+    )
+    for stage, expected_path in expected_paths:
+        if stage.get("workflow_path") != expected_path:
+            raise SystemExit("Stage timing workflow path is invalid")
+
     for stage, required_times, required_durations in (
         (admission, ("created_at", "run_started_at", "job_started_at", "job_completed_at"),
          ("request_to_job_start_ms", "runner_wait_ms", "job_duration_ms")),
         (apply, ("created_at", "run_started_at", "prepare_job_started_at", "prepare_job_completed_at"),
          ("workflow_queue_wait_ms", "prepare_runner_wait_ms", "prepare_job_duration_ms")),
-        (finalizer, ("started_at", "terminal_state_readback_at"), ("duration_to_terminal_readback_ms",)),
+        (finalizer, ("run_created_at", "run_started_at", "started_at", "terminal_state_readback_at"),
+         ("workflow_queue_wait_ms", "duration_to_terminal_readback_ms")),
     ):
         for key in required_times:
             timestamp(stage.get(key), key)
