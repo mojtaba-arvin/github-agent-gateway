@@ -257,12 +257,14 @@ def _template_source_pin_status(
     normalized = source_commit.strip() if isinstance(source_commit, str) else ""
     preview_normalized = preview_source_commit.strip() if isinstance(preview_source_commit, str) else ""
     primary_match = normalized == BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT
-    allowlist_match = normalized in BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS
+    template_update_allowlist_match = normalized in BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS
+    preview_only_allowlist_match = normalized in BOOTSTRAP_TEMPLATE_PREVIEW_SOURCE_COMMITS
+    allowlist_match = template_update_allowlist_match or preview_only_allowlist_match
     preview_override = bool(
         mode == "preview"
         and normalized
         and normalized == preview_normalized
-        and normalized in BOOTSTRAP_TEMPLATE_PREVIEW_SOURCE_COMMITS
+        and preview_only_allowlist_match
     )
     return {
         "ready": bool(normalized and allowlist_match and (primary_match or preview_override)),
