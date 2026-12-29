@@ -731,6 +731,20 @@ class BootstrapConsumerRolloutTests(unittest.TestCase):
         self.assertIn('update_policy=consumer.get("update_policy") or LEGACY_DEFAULT_UPDATE_POLICY', runner)
         self.assertIn("Never log repository names", runner)
 
+    def test_preview_source_pin_is_forwarded_to_rollout_runner(self):
+        workflow = (rollout.ROOT / ".github/workflows/bootstrap-consumer-rollout.yml").read_text(encoding="utf-8")
+        runner_step = workflow.split("id: rollout", 1)[1].split(
+            "\n      - name: Upload privacy-safe per-consumer rollout report", 1
+        )[0]
+        self.assertIn(
+            "BOOTSTRAP_TEMPLATE_PREVIEW_SOURCE_COMMIT: ${{ inputs.preview_source_commit || '' }}",
+            runner_step,
+        )
+        self.assertIn(
+            "BOOTSTRAP_SOURCE_COMMIT: ${{ steps.source-pin.outputs.source_commit || steps.classify.outputs.source_commit }}",
+            runner_step,
+        )
+
     def test_scheduled_rollout_is_preview_and_manual_apply_remains_confirmed(self):
         self.assertEqual(rollout._rollout_execution_mode({
             "GITHUB_EVENT_NAME": "schedule",

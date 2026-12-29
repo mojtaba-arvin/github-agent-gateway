@@ -185,6 +185,7 @@ jobs:
           GATEWAY_REQUEST_ID: ${{ inputs.gateway_request_id || '' }}
           BOOTSTRAP_SOURCE_ROOT: ${{ steps.source-pin.outputs.ready == 'true' && 'bootstrap-source' || '' }}
           BOOTSTRAP_SOURCE_COMMIT: ${{ steps.source-pin.outputs.source_commit || steps.classify.outputs.source_commit }}
+          BOOTSTRAP_TEMPLATE_PREVIEW_SOURCE_COMMIT: ${{ inputs.preview_source_commit || '' }}
           BOOTSTRAP_TEMPLATE_SOURCE_READY: ${{ steps.source-pin.outputs.ready || 'false' }}
           BOOTSTRAP_LEGACY_SOURCE_ROOT: bootstrap-legacy-source
           BOOTSTRAP_ROLLOUT_SCOPE_EXPANDED: ${{ inputs.scope_expanded || 'false' }}
