@@ -5,6 +5,7 @@ import ast
 import base64
 import hashlib
 import json
+import re
 from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import quote
@@ -51,9 +52,214 @@ def _audit_result(request: Any, state: str, data: dict[str, Any]) -> dict[str, A
     return _result("bootstrap.adoption", "ok", payload)
 
 
+def _destination_branch_policy_attestation_observation(
+    client: Any,
+    *,
+    repository: str,
+    merge_sha: str,
+    manifest: dict[str, Any],
+    source_contract: dict[str, Any],
+    require_attestation: bool,
+) -> dict[str, Any] | None:
+    """Verify a destination-owned branch-policy attestation without executing target code.
+
+    Return None only for a supported legacy source with no attestation. Every
+    present attestation is strict and fail-closed; v1.2.3 requires one.
+    """
+    from .bootstrap_repository_admin_apply import (
+        BRANCH_POLICY_ATTESTATION_PATHS,
+        BRANCH_POLICY_ATTESTATION_VALIDATOR_PATHS,
+    )
+
+    repo_path = f"/repos/{repository}"
+    try:
+        tree_response = client.get(f"{repo_path}/git/trees/{merge_sha}?recursive=1")
+        if not isinstance(tree_response, dict) or tree_response.get("truncated") is True:
+            raise ValueError("destination branch-policy tree is incomplete")
+        entries = tree_response.get("tree")
+        if not isinstance(entries, list):
+            raise ValueError("destination branch-policy tree is unavailable")
+        tree_paths = {
+            entry.get("path")
+            for entry in entries
+            if isinstance(entry, dict) and entry.get("type") == "blob" and isinstance(entry.get("path"), str)
+        }
+        attestation_paths = [
+            path for path in ("branch-policy.json", ".github/branch-policy.json")
+            if path in tree_paths
+        ]
+        if not attestation_paths:
+            if require_attestation:
+                return {
+                    "mode": "POST_CREATE_CLEANUP",
+                    "status": "NOT_CONFIGURED",
+                    "reason": "DESTINATION_BRANCH_POLICY_ATTESTATION_MISSING",
+                    "pre_create_blocking": False,
+                    "pinned_source_commit": source_contract.get("source_commit"),
+                }
+            return None
+        if len(attestation_paths) != 1:
+            return {
+                "mode": "POST_CREATE_CLEANUP",
+                "status": "CONFLICT",
+                "reason": "DESTINATION_BRANCH_POLICY_ATTESTATION_AMBIGUOUS",
+                "pre_create_blocking": False,
+                "attestation_paths": attestation_paths,
+            }
+        attestation_path = attestation_paths[0]
+
+        desired_state = manifest.get("desired_state")
+        managed_paths = desired_state.get("managed_paths") if isinstance(desired_state, dict) else None
+        if isinstance(managed_paths, dict) and attestation_path in managed_paths:
+            ownership = managed_paths.get(attestation_path)
+            owner = ownership.get("owner") if isinstance(ownership, dict) else None
+            if owner != "repository-owned":
+                raise ValueError("destination branch-policy attestation is not repository-owned")
+        elif isinstance(managed_paths, list) and attestation_path in managed_paths:
+            raise ValueError("destination branch-policy attestation is listed as Bootstrap-managed")
+
+        def read_text(path: str) -> tuple[str, dict[str, Any]]:
+            response = client.get(
+                f"{repo_path}/contents/{quote(path, safe='/')}?ref={merge_sha}"
+            )
+            return _decode_contents_api_text(response, path), response
+
+        attestation_text, attestation_response = read_text(attestation_path)
+        attestation = json.loads(attestation_text)
+        expected_keys = {
+            "schema_version", "branch_pattern", "preferred_branch_template", "validator", "bound_files"
+        }
+        if not isinstance(attestation, dict) or set(attestation) != expected_keys:
+            raise ValueError("destination branch-policy attestation has an invalid v1 shape")
+        if type(attestation.get("schema_version")) is not int or attestation["schema_version"] != 1:
+            raise ValueError("destination branch-policy attestation schema_version is unsupported")
+
+        branch_pattern = attestation.get("branch_pattern")
+        preferred_template = attestation.get("preferred_branch_template")
+        validator = attestation.get("validator")
+        bound_files = attestation.get("bound_files")
+        if not isinstance(branch_pattern, str) or not 1 <= len(branch_pattern) <= 4096:
+            raise ValueError("destination branch pattern is invalid")
+        if not isinstance(preferred_template, str) or not 1 <= len(preferred_template) <= 256:
+            raise ValueError("destination preferred branch template is invalid")
+        if preferred_template.count("{issue_number}") != 1:
+            raise ValueError("destination preferred branch template must contain exactly one issue placeholder")
+        rendered_template = preferred_template.replace("{issue_number}", "1")
+        if "{" in rendered_template or "}" in rendered_template:
+            raise ValueError("destination preferred branch template contains an unknown placeholder")
+        if not isinstance(validator, dict) or set(validator) != {"path", "sha256"}:
+            raise ValueError("destination branch validator binding is invalid")
+        validator_path = validator.get("path")
+        validator_sha256 = validator.get("sha256")
+        if validator_path not in BRANCH_POLICY_ATTESTATION_VALIDATOR_PATHS:
+            raise ValueError("destination selected validator path is unsupported")
+        if not isinstance(validator_sha256, str) or re.fullmatch(r"[0-9a-f]{64}", validator_sha256) is None:
+            raise ValueError("destination selected validator SHA-256 is invalid")
+        if not isinstance(bound_files, dict) or not bound_files:
+            raise ValueError("destination branch-policy bound_files is invalid")
+        if any(
+            not isinstance(path, str)
+            or not isinstance(digest, str)
+            or re.fullmatch(r"[0-9a-f]{64}", digest) is None
+            for path, digest in bound_files.items()
+        ):
+            raise ValueError("destination branch-policy bound-file digest is invalid")
+
+        attestation_paths_set = {"branch-policy.json", ".github/branch-policy.json"}
+        expected_bound_paths = {
+            path for path in BRANCH_POLICY_ATTESTATION_PATHS
+            if path not in attestation_paths_set and path in tree_paths
+        }
+        if set(bound_files) != expected_bound_paths:
+            missing = sorted(expected_bound_paths - set(bound_files))
+            extra = sorted(set(bound_files) - expected_bound_paths)
+            raise ValueError(
+                "destination branch-policy bound-file inventory mismatch "
+                f"(missing={missing}, extra={extra})"
+            )
+        if validator_path not in expected_bound_paths or bound_files.get(validator_path) != validator_sha256:
+            raise ValueError("selected destination validator is not correctly bound")
+
+        pattern = re.compile(branch_pattern)
+        if not pattern.fullmatch("main"):
+            raise ValueError("destination branch pattern does not accept the repository default branch")
+        for issue_number in ("1", "123456"):
+            candidate = preferred_template.replace("{issue_number}", issue_number)
+            segments = candidate.split("/")
+            if any(
+                not segment or segment in {".", ".."} or segment.startswith(".")
+                or segment.endswith(".") or segment.lower().endswith(".lock")
+                for segment in segments
+            ):
+                raise ValueError("destination preferred branch template renders an invalid Git ref")
+            if not pattern.fullmatch(candidate):
+                raise ValueError("destination preferred branch template does not match branch_pattern")
+
+        source_paths = [
+            (source_contract.get("workflow_path"), source_contract.get("workflow_blob_sha")),
+            (source_contract.get("enforcer_path"), source_contract.get("enforcer_blob_sha")),
+        ]
+        if source_contract.get("loader_path"):
+            source_paths.append((source_contract.get("loader_path"), source_contract.get("loader_blob_sha")))
+        source_blob_evidence = []
+        response_cache: dict[str, tuple[str, dict[str, Any]]] = {}
+        for path, expected_blob_sha in source_paths:
+            if not isinstance(path, str) or not isinstance(expected_blob_sha, str):
+                raise ValueError("pinned Bootstrap source registry entry is incomplete")
+            text, response = read_text(path)
+            if response.get("sha") != expected_blob_sha:
+                raise ValueError(f"pinned Bootstrap source blob mismatch for {path}")
+            response_cache[path] = (text, response)
+            source_blob_evidence.append({"path": path, "blob_sha": response.get("sha")})
+
+        verified_files = []
+        for path in sorted(expected_bound_paths):
+            if path in response_cache:
+                text, response = response_cache[path]
+            else:
+                text, response = read_text(path)
+            digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+            if digest != bound_files[path]:
+                raise ValueError(f"destination branch-policy SHA-256 mismatch for {path}")
+            verified_files.append({
+                "path": path,
+                "sha256": digest,
+                "blob_sha": response.get("sha"),
+            })
+
+        attestation_sha256 = hashlib.sha256(attestation_text.encode("utf-8")).hexdigest()
+        return {
+            "mode": "POST_CREATE_CLEANUP",
+            "status": "POST_CREATE_CLEANUP_VERIFIED",
+            "reason": "DESTINATION_BRANCH_POLICY_ATTESTATION_VERIFIED",
+            "pre_create_blocking": False,
+            "post_create_cleanup_verified": True,
+            "pinned_source_commit": source_contract.get("source_commit"),
+            "pinned_blob_shas_verified": True,
+            "destination_attestation_verified": True,
+            "attestation_path": attestation_path,
+            "attestation_sha256": attestation_sha256,
+            "bound_files_sha256_verified": True,
+            "verified_files": verified_files,
+            "pinned_source_blobs": source_blob_evidence,
+            "expected_branch_name_pattern": branch_pattern,
+            "preferred_branch_template": preferred_template,
+            "validator_path": validator_path,
+        }
+    except Exception as exc:
+        return {
+            "mode": "POST_CREATE_CLEANUP",
+            "status": "NOT_CONFIGURED",
+            "reason": "DESTINATION_BRANCH_POLICY_ATTESTATION_INVALID",
+            "pre_create_blocking": False,
+            "error_type": type(exc).__name__,
+        }
+
+
 def _branch_enforcement_observation(
     client: Any,
     *,
+    manifest: dict[str, Any],
     repository: str,
     repository_id: int,
     target_info: dict[str, Any],
@@ -68,6 +274,7 @@ def _branch_enforcement_observation(
         BRANCH_NAME_POLICY_WORKFLOW_BLOB_SHA,
         BRANCH_NAME_POLICY_VALIDATOR_BLOB_SHA,
         BRANCH_RULESET_NAME,
+        BOOTSTRAP_BRANCH_POLICY_SOURCE_REGISTRY,
         branch_name_metadata_supported,
     )
 
@@ -134,8 +341,34 @@ def _branch_enforcement_observation(
             "pre_create_blocking": False,
         }
 
-    workflow_path = ".github/workflows/branch-name-enforcement.yml"
-    validator_path = "scripts/enforce_branch_name.py"
+    applied_state = manifest.get("applied_state")
+    applied_source = applied_state.get("source_commit") if isinstance(applied_state, dict) else None
+    provenance = manifest.get("template_provenance")
+    provenance_source = provenance.get("source_commit") if isinstance(provenance, dict) else None
+    source_commit = applied_source if isinstance(applied_source, str) and applied_source else provenance_source
+    source_contract = BOOTSTRAP_BRANCH_POLICY_SOURCE_REGISTRY.get(source_commit)
+    if not isinstance(source_contract, dict):
+        return {
+            "mode": mode,
+            "status": "NOT_CONFIGURED",
+            "reason": "UNSUPPORTED_BOOTSTRAP_BRANCH_POLICY_SOURCE_COMMIT",
+            "pre_create_blocking": False,
+            "observed_source_commit": source_commit,
+        }
+
+    attestation_result = _destination_branch_policy_attestation_observation(
+        client,
+        repository=repository,
+        merge_sha=merge_sha,
+        manifest=manifest,
+        source_contract=source_contract,
+        require_attestation=source_contract.get("version") == "v1.2.3",
+    )
+    if attestation_result is not None:
+        return attestation_result
+
+    workflow_path = source_contract["workflow_path"]
+    validator_path = source_contract["enforcer_path"]
     try:
         workflow_response = client.get(
             f"/repos/{repository}/contents/{workflow_path}?ref={merge_sha}"
@@ -182,8 +415,8 @@ def _branch_enforcement_observation(
         and "BRANCH_NAME_RE.fullmatch(name)" in valid_branch_function
     )
     pinned_blob_shas_verified = (
-        workflow_response.get("sha") == BRANCH_NAME_POLICY_WORKFLOW_BLOB_SHA
-        and validator_response.get("sha") == BRANCH_NAME_POLICY_VALIDATOR_BLOB_SHA
+        workflow_response.get("sha") == source_contract["workflow_blob_sha"]
+        and validator_response.get("sha") == source_contract["enforcer_blob_sha"]
     )
     verified = workflow_verified and validator_verified and pinned_blob_shas_verified
     return {
@@ -192,7 +425,7 @@ def _branch_enforcement_observation(
         "reason": capability.get("reason") if verified else "POST_CREATE_GUARD_POLICY_MISMATCH",
         "pre_create_blocking": False,
         "post_create_cleanup_verified": verified,
-        "pinned_source_commit": BOOTSTRAP_RULESET_SOURCE_SHA,
+        "pinned_source_commit": source_commit,
         "pinned_blob_shas_verified": pinned_blob_shas_verified,
         "verified_files": [
             {"path": workflow_path, "blob_sha": workflow_response.get("sha")},
@@ -326,6 +559,7 @@ def execute(
         rulesets = client.paginate(f"{repo_path}/rulesets?per_page=100")
         branch_enforcement = _branch_enforcement_observation(
             client,
+            manifest=manifest,
             repository=request.repository,
             repository_id=repository_id,
             target_info=target_info,
