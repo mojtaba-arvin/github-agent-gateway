@@ -160,7 +160,7 @@ Example request parameters (replace every value with the exact inspected target 
 
 Use `rest.pull_requests.update_branch` when an open pull request's head branch is behind its base branch. This is different from changing the PR's base branch (which only retargets the PR and does not update its head).
 
-The operation requires `pull_requests:write` and, for GitHub App execution, `contents:write` on the exact head repository. The current Gateway implementation supports same-repository PR heads only; fork-head PRs are rejected because the installation token is scoped to one repository.
+The operation requires `pull_requests:write`, `contents:write`, and `workflows:write` on the exact head repository. GitHub requires the workflow permission in addition to the pull-request and contents permissions for this endpoint. The current Gateway implementation supports same-repository PR heads only; fork-head PRs are rejected because the installation token is scoped to one repository.
 
 Supply the exact PR number and the full lowercase 40-character head SHA observed during preflight:
 
