@@ -137,14 +137,18 @@ def build_stage_timing(
         apply_run, run_id=apply_run_id, run_attempt=apply_attempt,
         expected_path=APPLY_WORKFLOW_PATH, label="Apply",
     )
+    if apply_run.get("head_branch") != "main":
+        raise BatchTimingError("Apply workflow source branch mismatch")
     finalizer_run_id = finalizer_run.get("id") if isinstance(finalizer_run, dict) else None
     finalizer_attempt = finalizer_run.get("run_attempt") if isinstance(finalizer_run, dict) else None
     if type(finalizer_run_id) is not int or type(finalizer_attempt) is not int:
         raise BatchTimingError("finalizer run identity is unavailable")
-    _validate_run(
+    finalizer_created, finalizer_run_started = _validate_run(
         finalizer_run, run_id=finalizer_run_id, run_attempt=finalizer_attempt,
         expected_path=APPLY_WORKFLOW_PATH, label="finalizer",
     )
+    if finalizer_run.get("head_branch") != "main":
+        raise BatchTimingError("finalizer workflow source branch mismatch")
 
     admission_job = _one_job(admission_jobs, "admit")
     admission_job_started, admission_job_completed = _job_times(admission_job, "admission_job")
@@ -240,6 +244,10 @@ def build_stage_timing(
         "finalizer": {
             "run_id": finalizer_run_id,
             "run_attempt": finalizer_attempt,
+            "workflow_path": APPLY_WORKFLOW_PATH,
+            "run_created_at": finalizer_created.isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+            "run_started_at": finalizer_run_started.isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+            "workflow_queue_wait_ms": _elapsed_ms(finalizer_created.isoformat(), finalizer_run_started.isoformat(), "finalizer_workflow_queue_wait"),
             "started_at": finalizer_started.isoformat(timespec="milliseconds").replace("+00:00", "Z"),
             "completed_at": finalizer_completed.isoformat(timespec="milliseconds").replace("+00:00", "Z") if finalizer_completed else None,
             "runner_wait_after_workers_ms": finalizer_wait,
