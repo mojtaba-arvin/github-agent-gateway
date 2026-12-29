@@ -55,7 +55,11 @@ class BootstrapTemplateUpdateAdapterTests(unittest.TestCase):
         }
         original_snapshot = dict(original_entries)
         cache = {"scripts/check_branch_name.py": b"validator"}
-        source_entries = {"scripts/check_branch_name.py": {"sha256": "validator"}}
+        source_entries = {
+            "scripts/check_branch_name.py": {"sha256": "validator"},
+            "docs/branch-naming-policy.md": {"sha256": "source-doc"},
+            ".agents/skills/branch-naming/SKILL.md": {"sha256": "source-skill"},
+        }
 
         self.assertTrue(_install_informational_branch_policy_overlay(module))
         result = module.load_destination_branch_policy(
@@ -76,6 +80,23 @@ class BootstrapTemplateUpdateAdapterTests(unittest.TestCase):
         self.assertEqual(original_entries, original_snapshot)
         self.assertIs(observed["cache"], cache)
         self.assertIs(observed["source_entries"], source_entries)
+
+    def test_matching_informational_documents_remain_in_policy_contract(self):
+        module = types.ModuleType("template_update")
+        observed = {}
+
+        def loader(repository, entries, cache, *, source_entries=None):
+            observed["entries"] = entries
+            return {"contract": "bootstrap-default"}
+
+        module.load_destination_branch_policy = loader
+        entries = {"docs/branch-naming-policy.md": {"sha256": "same-doc"}}
+        source_entries = {"docs/branch-naming-policy.md": {"sha256": "same-doc"}}
+        _install_informational_branch_policy_overlay(module)
+        module.load_destination_branch_policy(
+            REPOSITORY, entries, {}, source_entries=source_entries
+        )
+        self.assertIs(observed["entries"], entries)
 
     def test_existing_attestation_is_passed_through_unchanged(self):
         module = types.ModuleType("template_update")
@@ -111,9 +132,12 @@ class BootstrapTemplateUpdateAdapterTests(unittest.TestCase):
             ".github/workflows/branch-name-enforcement.yml": {"sha256": "custom-enforcement"},
             "docs/branch-naming-policy.md": {"sha256": "custom-doc"},
         }
+        source_entries = {"docs/branch-naming-policy.md": {"sha256": "pinned-doc"}}
         _install_informational_branch_policy_overlay(module)
         with self.assertRaisesRegex(ValueError, "DESTINATION_BRANCH_POLICY_UNSUPPORTED"):
-            module.load_destination_branch_policy(REPOSITORY, entries, {})
+            module.load_destination_branch_policy(
+                REPOSITORY, entries, {}, source_entries=source_entries
+            )
         self.assertIn(".github/workflows/branch-name-enforcement.yml", observed["entries"])
         self.assertNotIn("docs/branch-naming-policy.md", observed["entries"])
 
