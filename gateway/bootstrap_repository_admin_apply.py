@@ -24,6 +24,68 @@ BRANCH_NAME_VALIDATOR_PATTERN = (
     r"(?:feat|fix|test|docs|refactor|perf|ci|build|chore|audit|quality)/"
     r"issue-[1-9][0-9]*(?:-recovery-[1-9][0-9]*)?"
 )
+# Immutable GH-021 source registry. Never accept caller-supplied source/blob hashes.
+BOOTSTRAP_BRANCH_POLICY_SOURCE_REGISTRY = {
+    # Legacy v1.0.4 source and the self-adopted candidate commit both map to
+    # the same exact branch-enforcement contract.
+    "92b040156a49e87f9dce5b8cb03bfb64d4ae9659": {
+        "source_commit": "92b040156a49e87f9dce5b8cb03bfb64d4ae9659",
+        "version": "v1.0.4",
+        "workflow_path": ".github/workflows/branch-name-enforcement.yml",
+        "workflow_blob_sha": "9c815d0f3c0095ce833e3f70ac67fcf4feaa782b",
+        "enforcer_path": "scripts/enforce_branch_name.py",
+        "enforcer_blob_sha": "4f9001029885575760609c3309330a7c1e75cafa",
+    },
+    "7851d6633de8749b8567cd02bcc12e2fa36025fd": {
+        "source_commit": "7851d6633de8749b8567cd02bcc12e2fa36025fd",
+        "version": "v1.0.4",
+        "workflow_path": ".github/workflows/branch-name-enforcement.yml",
+        "workflow_blob_sha": "9c815d0f3c0095ce833e3f70ac67fcf4feaa782b",
+        "enforcer_path": "scripts/enforce_branch_name.py",
+        "enforcer_blob_sha": "4f9001029885575760609c3309330a7c1e75cafa",
+    },
+    "8c2fb383426f0c8123d285a7e80034011f2c8adf": {
+        "source_commit": "8c2fb383426f0c8123d285a7e80034011f2c8adf",
+        "version": "v1.2.3",
+        "workflow_path": ".github/workflows/branch-name-enforcement.yml",
+        "workflow_blob_sha": "4847e872fc6d97848e82336e342cf9288422376b",
+        "enforcer_path": "scripts/enforce_branch_name.py",
+        "enforcer_blob_sha": "aadc0be8f79c9d4465ae47b85ab75937639feff4",
+        "loader_path": "scripts/branch_name_policy.py",
+        "loader_blob_sha": "1c00ec2016c230f80841cbe9f82f0e2f7fd5f95f",
+    },
+}
+
+# This inventory mirrors the Bootstrap branch-policy attestation v1 contract.
+# It is deliberately explicit: an unbound support/enforcement path fails closed.
+BRANCH_POLICY_ATTESTATION_PATHS = (
+    "scripts/check_branch_name.py",
+    "scripts/validate_branch_name.py",
+    "scripts/branch_name_policy.py",
+    "scripts/policy.py",
+    "scripts/agent_branch_name_hook.py",
+    "scripts/enforce_branch_name.py",
+    "scripts/github-repository-bootstrap/pending_actions.py",
+    "branch-policy.json",
+    ".github/branch-policy.json",
+    "docs/branch-naming-policy.md",
+    "docs/architecture/branch-naming-agent-enforcement.md",
+    "docs/migrations/1.0.0-branch-naming.md",
+    ".agents/skills/branch-naming/SKILL.md",
+    "docs/governance/branch-naming.md",
+    "docs/governance/branch-naming-policy.md",
+    "docs/governance/branch-and-commit-policy.md",
+    ".github/workflows/branch-name-enforcement.yml",
+    ".github/hooks/branch-name-enforcement.json",
+    ".codex/hooks.json",
+)
+
+BRANCH_POLICY_ATTESTATION_VALIDATOR_PATHS = frozenset({
+    "scripts/validate_branch_name.py",
+    "scripts/policy.py",
+    "scripts/check_branch_name.py",
+})
+
 TRUSTED_PR_GATE_APP_ID = 15368
 TRUSTED_PR_GATE_APP_SLUG = "github-actions"
 
