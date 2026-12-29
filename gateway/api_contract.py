@@ -50,6 +50,7 @@ BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT = "8c2fb383426f0c8123d285a7e80034011f2c8ad
 BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT = "8c2fb383426f0c8123d285a7e80034011f2c8adf"
 BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS = frozenset({
     BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
+    "7176bfa1abe557fa8dedac64aa273c56201ea761",  # Merged Bootstrap 1.2.3 preview-only migration-base fix; not a release tag.
     "2a4f666e054a3973f2c461c8621ea45b2e12068e",
     "b00b2acac7c59a15b074aa71c5a049b4d317ac7b",
     "b1fe300e15876651e47d5302eb70f2abca2c988c",
@@ -141,10 +142,16 @@ BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS = frozenset({
     "dd88da09f93df369efea093e99c3cc1a148c1951",
 })
 
+# Exact source revisions approved for read-only Preview; never authorize Apply.
+BOOTSTRAP_TEMPLATE_PREVIEW_SOURCE_COMMITS = frozenset({
+    "7176bfa1abe557fa8dedac64aa273c56201ea761",
+})
+
 # These immutable Template Update consumers destructure the complete three-value
 # Gateway source contract. Older approved revisions still use the two-value shape.
 BOOTSTRAP_TEMPLATE_UPDATE_THREE_VALUE_SOURCE_COMMITS = frozenset({
     BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
+    "7176bfa1abe557fa8dedac64aa273c56201ea761",
     "75fb12ba67215479cb8a706900b64f2b5318c1fc",
     "9e297a267ea102606bc31cdea201d23c57e8c0a8",
     "20bbb2863a341c8cf78095afef59fff6f3b9f6b7",
