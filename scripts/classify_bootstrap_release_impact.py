@@ -131,7 +131,7 @@ def classify_latest(
 
     target = max(newer, key=lambda item: semver(item["version"]))
     if preview_source_commit:
-        preview_version, _ = gh.get_file("VERSION", preview_source_commit)
+        preview_version, _ = gh.get_bootstrap_file("VERSION", preview_source_commit)
         preview_version = preview_version.strip()
         if preview_version != target["version"]:
             raise ReconcileError("Bootstrap preview source version does not match the verified release version")
