@@ -111,6 +111,8 @@ def collect_stage_timing(
     if not isinstance(source_run_text, str) or not source_run_text.isdigit() or type(source_run_attempt) is not int or source_run_attempt <= 0:
         return incomplete_stage_timing("APPLY_RUN_ID_UNAVAILABLE")
     source_run_id = int(source_run_text)
+    if current_run_id != source_run_id or current_run_attempt != source_run_attempt:
+        return incomplete_stage_timing("FINALIZATION_RECOVERY_TIMING_UNAVAILABLE")
     try:
         admission_run, admission_jobs = fetch_workflow_attempt(
             token, repository, admission_run_id, admission_run_attempt
@@ -118,20 +120,14 @@ def collect_stage_timing(
         apply_run, apply_jobs = fetch_workflow_attempt(
             token, repository, source_run_id, source_run_attempt
         )
-        if current_run_id == source_run_id and current_run_attempt == source_run_attempt:
-            finalizer_run, finalizer_jobs = apply_run, apply_jobs
-        else:
-            finalizer_run, finalizer_jobs = fetch_workflow_attempt(
-                token, repository, current_run_id, current_run_attempt
-            )
         return build_stage_timing(
             state=state,
             admission_run=admission_run,
             admission_jobs=admission_jobs,
             apply_run=apply_run,
             apply_jobs=apply_jobs,
-            finalizer_run=finalizer_run,
-            finalizer_jobs=finalizer_jobs,
+            finalizer_run=apply_run,
+            finalizer_jobs=apply_jobs,
             expected_worker_count=expected_worker_count,
             terminal_state_readback_at=terminal_state_readback_at,
         )
