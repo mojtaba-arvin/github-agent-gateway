@@ -9,6 +9,7 @@ from gateway.batch_timing import (
     build_stage_timing,
     incomplete_stage_timing,
 )
+from scripts.verify_gateway_batch_finalization import validate_stage_timing
 
 
 class BatchStageTimingTests(unittest.TestCase):
@@ -100,6 +101,9 @@ class BatchStageTimingTests(unittest.TestCase):
         self.assertEqual(timing["worker_shards"][3]["runner_wait_ms"], 36151)
         self.assertEqual(timing["finalizer"]["runner_wait_after_workers_ms"], 9664)
         self.assertEqual(timing["finalizer"]["duration_to_terminal_readback_ms"], 10686)
+
+    def test_complete_timing_passes_finalization_artifact_validator(self):
+        validate_stage_timing(self.build())
 
     def test_mismatched_admission_attempt_fails_closed(self):
         state, admission_run, admission_jobs, apply_run, apply_jobs = self.fixtures()
