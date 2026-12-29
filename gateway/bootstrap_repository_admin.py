@@ -80,11 +80,12 @@ def _destination_branch_policy_attestation_observation(
         entries = tree_response.get("tree")
         if not isinstance(entries, list):
             raise ValueError("destination branch-policy tree is unavailable")
-        tree_paths = {
-            entry.get("path")
+        tree_modes = {
+            entry.get("path"): entry.get("mode")
             for entry in entries
             if isinstance(entry, dict) and entry.get("type") == "blob" and isinstance(entry.get("path"), str)
         }
+        tree_paths = set(tree_modes)
         attestation_paths = [
             path for path in ("branch-policy.json", ".github/branch-policy.json")
             if path in tree_paths
@@ -109,8 +110,10 @@ def _destination_branch_policy_attestation_observation(
             }
         attestation_path = attestation_paths[0]
 
-        desired_state = manifest.get("desired_state")
-        managed_paths = desired_state.get("managed_paths") if isinstance(desired_state, dict) else None
+        managed_paths = manifest.get("managed_paths")
+        if not isinstance(managed_paths, (dict, list)):
+            desired_state = manifest.get("desired_state")
+            managed_paths = desired_state.get("managed_paths") if isinstance(desired_state, dict) else None
         if isinstance(managed_paths, dict) and attestation_path in managed_paths:
             ownership = managed_paths.get(attestation_path)
             owner = ownership.get("owner") if isinstance(ownership, dict) else None
@@ -180,6 +183,25 @@ def _destination_branch_policy_attestation_observation(
             )
         if validator_path not in expected_bound_paths or bound_files.get(validator_path) != validator_sha256:
             raise ValueError("selected destination validator is not correctly bound")
+        if any(tree_modes.get(path) not in {"100644", "100755"} for path in expected_bound_paths):
+            raise ValueError("destination branch-policy binding includes a non-regular file")
+
+        if "scripts/validate_branch_name.py" in tree_paths:
+            active_validator_path = "scripts/validate_branch_name.py"
+        elif "scripts/policy.py" in tree_paths:
+            active_validator_path = "scripts/policy.py"
+        elif any(
+            path in tree_paths for path in (
+                "docs/governance/branch-naming.md",
+                "docs/governance/branch-naming-policy.md",
+                "docs/governance/branch-and-commit-policy.md",
+            )
+        ):
+            active_validator_path = None
+        else:
+            active_validator_path = "scripts/check_branch_name.py"
+        if validator_path != active_validator_path:
+            raise ValueError("attested validator path is not the active v1.2.3 loader selection")
 
         pattern = re.compile(branch_pattern)
         if not pattern.fullmatch(default_branch):
@@ -348,6 +370,19 @@ def _branch_enforcement_observation(
     provenance_source = provenance.get("source_commit") if isinstance(provenance, dict) else None
     source_commit = applied_source if isinstance(applied_source, str) and applied_source else provenance_source
     source_contract = BOOTSTRAP_BRANCH_POLICY_SOURCE_REGISTRY.get(source_commit)
+    source_repository = (
+        applied_state.get("source_repository") if isinstance(applied_state, dict) else None
+    ) or (
+        provenance.get("source_repository") if isinstance(provenance, dict) else None
+    )
+    if source_repository and source_repository != "mojtaba-arvin/github-repository-bootstrap":
+        return {
+            "mode": mode,
+            "status": "NOT_CONFIGURED",
+            "reason": "UNSUPPORTED_BOOTSTRAP_BRANCH_POLICY_SOURCE_REPOSITORY",
+            "pre_create_blocking": False,
+            "observed_source_repository": source_repository,
+        }
     if not isinstance(source_contract, dict):
         return {
             "mode": mode,
