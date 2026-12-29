@@ -301,7 +301,7 @@ class ReadOnlyReconciliationTests(unittest.TestCase):
         request, record, result, read_public, calls = self._issue_update_fixture({}, body=body)
         decision = diagnose_read_only(request, record, result, read_public)
         self.assertEqual(decision["status"], "unresolved")
-        self.assertEqual(len(calls), 1)
+        self.assertEqual(len(calls), 0)
         self.assertIs(decision["retry_authorized"], False)
 
     def _update_branch_fixture(
