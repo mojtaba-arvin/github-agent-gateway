@@ -175,7 +175,20 @@ def main() -> int:
     gh_token = os.environ.get("GH_TOKEN", "")
     app_token = os.environ.get("GATEWAY_APP_TOKEN", "")
     gateway_sha = os.environ.get("GITHUB_SHA", "")
-    if "/" not in repository or not gh_token or not app_token or args.issue_number <= 0:
+    try:
+        admission_run_id = int(os.environ.get("GITHUB_RUN_ID", "0") or "0")
+        admission_run_attempt = int(os.environ.get("GITHUB_RUN_ATTEMPT", "0") or "0")
+    except (TypeError, ValueError) as exc:
+        raise SystemExit("Gateway batch admission workflow identity is invalid") from exc
+    admission_workflow_ref = os.environ.get("GITHUB_WORKFLOW_REF", "")
+    expected_workflow_ref = (
+        repository + "/.github/workflows/gateway-inbox-batch-admission.yml@refs/heads/main"
+    )
+    if (
+        "/" not in repository or not gh_token or not app_token or args.issue_number <= 0
+        or admission_run_id <= 0 or admission_run_attempt <= 0
+        or admission_workflow_ref != expected_workflow_ref
+    ):
         raise SystemExit("Gateway batch admission context is incomplete")
 
     try:
@@ -201,6 +214,9 @@ def main() -> int:
             app_token=app_token,
             gateway_sha=gateway_sha,
             existing_comments=comments,
+            admission_run_id=admission_run_id,
+            admission_run_attempt=admission_run_attempt,
+            admission_workflow_ref=admission_workflow_ref,
         )
         if admission.state_created:
             persist_state_marker(
