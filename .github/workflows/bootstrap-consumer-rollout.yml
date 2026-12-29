@@ -36,6 +36,10 @@ on:
           - preview
           - apply
         default: preview
+      preview_source_commit:
+        description: Optional immutable Bootstrap source commit for read-only Preview only; must be allowlisted and match the latest verified release version
+        required: false
+        type: string
       apply_scope_confirmed:
         description: Confirm this run is authorized to mutate enrolled consumer repositories
         required: true
@@ -61,6 +65,7 @@ jobs:
     env:
       BOOTSTRAP_REPORT_REQUEST_ID: ${{ inputs.gateway_request_id || format('scheduled-{0}-{1}', github.run_id, github.run_attempt) }}
       BOOTSTRAP_REPORT_MODE: ${{ github.event_name == 'schedule' && 'preview' || inputs.mode || 'preview' }}
+      BOOTSTRAP_TEMPLATE_PREVIEW_SOURCE_COMMIT: ${{ inputs.preview_source_commit || '' }}
       BOOTSTRAP_REPORT_DIR: artifacts/bootstrap-consumer-rollout-report
       BOOTSTRAP_REPORT_SCOPE_EXPANDED: ${{ inputs.scope_expanded || 'false' }}
     steps:
@@ -94,30 +99,40 @@ jobs:
         env:
           BOOTSTRAP_GITHUB_TOKEN: ${{ steps.inventory-token.outputs.token }}
           GATEWAY_GITHUB_TOKEN: ${{ steps.inventory-token.outputs.token }}
+          BOOTSTRAP_TEMPLATE_PREVIEW_SOURCE_COMMIT: ${{ inputs.preview_source_commit || '' }}
         run: python scripts/classify_bootstrap_release_impact.py
 
       - name: Require the verified release to be approved by Gateway GH-021
         id: source-pin
         if: steps.classify.outputs.consumer_update_required == 'true' && steps.classify.outputs.classification != 'INCOMPATIBLE_UNSAFE'
         env:
-          SOURCE_COMMIT: ${{ steps.classify.outputs.source_commit }}
+          SOURCE_COMMIT: ${{ steps.classify.outputs.preview_source_commit || steps.classify.outputs.source_commit }}
+          BOOTSTRAP_TEMPLATE_PREVIEW_SOURCE_COMMIT: ${{ inputs.preview_source_commit || '' }}
+          BOOTSTRAP_ROLLOUT_MODE: ${{ github.event_name == 'schedule' && 'preview' || inputs.mode || 'preview' }}
         run: |
           set -euo pipefail
           python - <<'PY'
           import json
           import os
           import gateway.api_contract as contract
-          # Only the current primary release pin may authorize a new rollout.
+          # The primary release pin authorizes rollout; one exact allowlisted source may authorize read-only Preview only.
           from scripts.run_bootstrap_consumer_rollout import _template_source_pin_status
 
           source = os.environ.get("SOURCE_COMMIT", "")
-          status = _template_source_pin_status(source)
+          status = _template_source_pin_status(
+              source,
+              mode=os.environ.get("BOOTSTRAP_ROLLOUT_MODE", "preview"),
+              preview_source_commit=os.environ.get("BOOTSTRAP_TEMPLATE_PREVIEW_SOURCE_COMMIT", ""),
+          )
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
               output.write("ready=" + str(status["ready"]).lower() + "\n")
+              output.write("source_commit=" + source + "\n")
+              output.write("preview_override=" + str(status["preview_override"]).lower() + "\n")
           print(json.dumps({
               "source_sha_present": status["source_sha_present"],
               "primary_match": status["primary_match"],
               "allowlist_match": status["allowlist_match"],
+              "preview_override": status["preview_override"],
               "contract_module": contract.__file__,
           }, sort_keys=True))
           if not status["ready"]:
@@ -129,7 +144,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: mojtaba-arvin/github-repository-bootstrap
-          ref: ${{ steps.classify.outputs.source_commit }}
+          ref: ${{ steps.source-pin.outputs.source_commit }}
           path: bootstrap-source
           fetch-depth: 0
           persist-credentials: false
@@ -169,7 +184,7 @@ jobs:
           GATEWAY_SOURCE_ISSUE_NUMBER: ${{ inputs.source_issue_number || '' }}
           GATEWAY_REQUEST_ID: ${{ inputs.gateway_request_id || '' }}
           BOOTSTRAP_SOURCE_ROOT: ${{ steps.source-pin.outputs.ready == 'true' && 'bootstrap-source' || '' }}
-          BOOTSTRAP_SOURCE_COMMIT: ${{ steps.classify.outputs.source_commit }}
+          BOOTSTRAP_SOURCE_COMMIT: ${{ steps.source-pin.outputs.source_commit || steps.classify.outputs.source_commit }}
           BOOTSTRAP_TEMPLATE_SOURCE_READY: ${{ steps.source-pin.outputs.ready || 'false' }}
           BOOTSTRAP_LEGACY_SOURCE_ROOT: bootstrap-legacy-source
           BOOTSTRAP_ROLLOUT_SCOPE_EXPANDED: ${{ inputs.scope_expanded || 'false' }}
