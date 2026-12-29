@@ -66,6 +66,12 @@ class BatchAdmissionTests(unittest.TestCase):
                 app_token="installation-token",
                 gateway_sha=GATEWAY_SHA,
                 existing_comments=[] if comments is None else comments,
+                admission_run_id=12345,
+                admission_run_attempt=1,
+                admission_workflow_ref=(
+                    "mojtaba-arvin/github-agent-gateway/"
+                    ".github/workflows/gateway-inbox-batch-admission.yml@refs/heads/main"
+                ),
             )
         preflight.assert_called_once()
         return result
@@ -75,6 +81,9 @@ class BatchAdmissionTests(unittest.TestCase):
         self.assertTrue(result.state_created)
         self.assertEqual(result.state["issue_number"], 17708)
         self.assertEqual(result.state["batch_id"], BATCH_ID)
+        self.assertEqual(result.state["admission_run_id"], 12345)
+        self.assertEqual(result.state["admission_run_attempt"], 1)
+        self.assertIn("gateway-inbox-batch-admission.yml@refs/heads/main", result.state["admission_workflow_ref"])
         self.assertTrue(result.state_marker.startswith("gateway-batch-state:v1\n"))
 
     def test_exact_existing_state_is_reused_idempotently(self):

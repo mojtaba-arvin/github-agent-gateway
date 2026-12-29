@@ -37,6 +37,11 @@ from gateway.batch_observability import (
     canonical_digest as usage_digest,
     normalize_api_usage_snapshot,
 )
+from gateway.batch_timing import (
+    BatchTimingError,
+    build_stage_timing,
+    incomplete_stage_timing,
+)
 
 
 API = "https://api.github.com"
@@ -65,6 +70,71 @@ def api(token: str, method: str, path: str, payload=None):
             return json.loads(raw.decode("utf-8")) if raw else {}
     except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, OSError, ValueError, TypeError):
         raise RuntimeError("Gateway batch finalization API operation failed") from None
+
+
+def fetch_workflow_attempt(token: str, repository: str, run_id: int, run_attempt: int):
+    if type(run_id) is not int or run_id <= 0 or type(run_attempt) is not int or run_attempt <= 0:
+        raise RuntimeError("exact workflow run identity is invalid")
+    run = api(token, "GET", f"/repos/{repository}/actions/runs/{run_id}/attempts/{run_attempt}")
+    jobs_payload = api(
+        token, "GET",
+        f"/repos/{repository}/actions/runs/{run_id}/attempts/{run_attempt}/jobs?per_page=100",
+    )
+    if not isinstance(run, dict) or not isinstance(jobs_payload, dict):
+        raise RuntimeError("exact workflow run metadata is incomplete")
+    jobs = jobs_payload.get("jobs")
+    total_count = jobs_payload.get("total_count")
+    if not isinstance(jobs, list) or type(total_count) is not int or total_count != len(jobs) or total_count > 100:
+        raise RuntimeError("exact workflow job inventory is incomplete")
+    return run, jobs
+
+
+def collect_stage_timing(
+    token: str,
+    repository: str,
+    state: dict,
+    *,
+    current_run_id: int,
+    current_run_attempt: int,
+    expected_worker_count: int,
+    terminal_state_readback_at: str,
+) -> dict:
+    admission_run_id = state.get("admission_run_id")
+    admission_run_attempt = state.get("admission_run_attempt")
+    source_run_text = state.get("dispatch_run_id")
+    source_run_attempt = state.get("dispatch_run_attempt")
+    if (
+        type(admission_run_id) is not int or admission_run_id <= 0
+        or type(admission_run_attempt) is not int or admission_run_attempt <= 0
+    ):
+        return incomplete_stage_timing("ADMISSION_RUN_ID_UNAVAILABLE")
+    if not isinstance(source_run_text, str) or not source_run_text.isdigit() or type(source_run_attempt) is not int or source_run_attempt <= 0:
+        return incomplete_stage_timing("APPLY_RUN_ID_UNAVAILABLE")
+    source_run_id = int(source_run_text)
+    if current_run_id != source_run_id or current_run_attempt != source_run_attempt:
+        return incomplete_stage_timing("FINALIZATION_RECOVERY_TIMING_UNAVAILABLE")
+    try:
+        admission_run, admission_jobs = fetch_workflow_attempt(
+            token, repository, admission_run_id, admission_run_attempt
+        )
+        apply_run, apply_jobs = fetch_workflow_attempt(
+            token, repository, source_run_id, source_run_attempt
+        )
+        return build_stage_timing(
+            state=state,
+            admission_run=admission_run,
+            admission_jobs=admission_jobs,
+            apply_run=apply_run,
+            apply_jobs=apply_jobs,
+            finalizer_run=apply_run,
+            finalizer_jobs=apply_jobs,
+            expected_worker_count=expected_worker_count,
+            terminal_state_readback_at=terminal_state_readback_at,
+        )
+    except BatchTimingError:
+        return incomplete_stage_timing("WORKFLOW_TIMING_VALIDATION_FAILED")
+    except (RuntimeError, ValueError, TypeError):
+        return incomplete_stage_timing("WORKFLOW_TIMING_READBACK_UNAVAILABLE")
 
 
 def latest_state_with_timestamp(token: str, repository: str, issue_number: int, batch):
@@ -130,6 +200,7 @@ def build_finalization_report(
     run_id: int,
     run_attempt: int,
     terminal_state_readback_at: str,
+    stage_timing: dict | None = None,
 ) -> dict:
     succeeded = sum(1 for item in state["subrequests"] if item["status"] == "succeeded")
     failed = sum(1 for item in state["subrequests"] if item["status"] == "failed")
@@ -158,6 +229,7 @@ def build_finalization_report(
         "admitted_at": state.get("admitted_at"),
         "finalized_at": state.get("finalized_at"),
         "terminal_state_readback_at": terminal_state_readback_at,
+        "stage_timing": stage_timing or incomplete_stage_timing("STAGE_TIMING_NOT_COLLECTED"),
         "final_result_digest": state["final_result_digest"],
         "api_usage": usage_summary,
         **qualification,
@@ -336,6 +408,7 @@ def main() -> int:
         run_id, run_attempt = resolve_source_run_identity(
             args.source_run_id, args.source_run_attempt, os.environ
         )
+        current_run_id, current_run_attempt = resolve_source_run_identity(None, None, os.environ)
     except RuntimeError as exc:
         raise SystemExit(str(exc)) from exc
     if not token or "/" not in repository:
@@ -380,6 +453,13 @@ def main() -> int:
             run_id=run_id,
             run_attempt=run_attempt,
             terminal_state_readback_at=terminal_state_readback_at,
+            stage_timing=collect_stage_timing(
+                token, repository, state,
+                current_run_id=current_run_id,
+                current_run_attempt=current_run_attempt,
+                expected_worker_count=min(batch.worker_count, len(batch.target_groups())),
+                terminal_state_readback_at=terminal_state_readback_at,
+            ),
         )
     elif (
         state.get("status") == "running"
@@ -538,6 +618,13 @@ def main() -> int:
             run_id=run_id,
             run_attempt=run_attempt,
             terminal_state_readback_at=terminal_state_readback_at,
+            stage_timing=collect_stage_timing(
+                token, repository, state,
+                current_run_id=current_run_id,
+                current_run_attempt=current_run_attempt,
+                expected_worker_count=min(batch.worker_count, len(batch.target_groups())),
+                terminal_state_readback_at=terminal_state_readback_at,
+            ),
         )
     elif (
         args.finalization_only
@@ -570,6 +657,13 @@ def main() -> int:
             run_id=run_id,
             run_attempt=run_attempt,
             terminal_state_readback_at=state_comment_created_at,
+            stage_timing=collect_stage_timing(
+                token, repository, state,
+                current_run_id=current_run_id,
+                current_run_attempt=current_run_attempt,
+                expected_worker_count=min(batch.worker_count, len(batch.target_groups())),
+                terminal_state_readback_at=state_comment_created_at,
+            ),
         )
     else:
         raise SystemExit("Gateway batch finalizer run does not match the durable dispatch state")

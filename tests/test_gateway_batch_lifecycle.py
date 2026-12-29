@@ -170,6 +170,40 @@ class BatchLifecycleTests(unittest.TestCase):
         with self.assertRaisesRegex(BatchLifecycleError, "duplicate-key JSON"):
             parse_batch_state(body)
 
+    def test_initial_state_binds_exact_admission_workflow_identity(self):
+        state = create_batch_state(
+            make_batch(),
+            issue_number=17706,
+            gateway_sha=GATEWAY_SHA,
+            admitted_at="2026-12-27T06:01:00Z",
+            admission_run_id=9002,
+            admission_run_attempt=2,
+            admission_workflow_ref=(
+                "mojtaba-arvin/github-agent-gateway/"
+                ".github/workflows/gateway-inbox-batch-admission.yml@refs/heads/main"
+            ),
+        )
+        marker = render_batch_state(state)
+        self.assertEqual(parse_batch_state(marker), state)
+        self.assertEqual(state["admission_run_id"], 9002)
+        self.assertEqual(state["admission_run_attempt"], 2)
+
+    def test_initial_state_rejects_partial_admission_workflow_identity(self):
+        state = create_batch_state(
+            make_batch(),
+            issue_number=17706,
+            gateway_sha=GATEWAY_SHA,
+            admitted_at="2026-12-27T06:01:00Z",
+            admission_run_id=9002,
+            admission_run_attempt=0,
+            admission_workflow_ref=(
+                "mojtaba-arvin/github-agent-gateway/"
+                ".github/workflows/gateway-inbox-batch-admission.yml@refs/heads/main"
+            ),
+        )
+        with self.assertRaisesRegex(BatchLifecycleError, "admission workflow identity is invalid"):
+            render_batch_state(state)
+
     def test_initial_state_preserves_each_subrequest_identity_and_digest(self):
         state = initial_state()
         self.assertEqual(state["status"], "pending")

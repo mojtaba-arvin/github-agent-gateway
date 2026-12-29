@@ -24,20 +24,70 @@
     "final_result_digest"
   ],
   "properties": {
-    "schema_version": { "const": 1 },
-    "batch_id": { "type": "string", "pattern": "^gateway-batch-[0-9]{8}-[a-z0-9]{8,24}$" },
-    "manifest_digest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
-    "issue_number": { "type": "integer", "minimum": 1 },
-    "gateway_sha": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
-    "admitted_at": { "type": "string", "format": "date-time" },
-    "status": { "enum": ["pending", "dispatching", "running", "completed", "manual_review"] },
-    "dispatch_key": { "type": "string", "maxLength": 128 },
-    "dispatch_authorized_at": { "type": "string", "maxLength": 32 },
-    "dispatch_attempt": { "type": "integer", "minimum": 0 },
-    "dispatch_outcome": { "enum": ["not_started", "authorized", "dispatched", "ambiguous"] },
-    "dispatch_run_id": { "type": "string", "maxLength": 20 },
-    "dispatch_run_attempt": { "type": "integer", "minimum": 0 },
-    "lease_until": { "type": "string", "maxLength": 32 },
+    "schema_version": {
+      "const": 1
+    },
+    "batch_id": {
+      "type": "string",
+      "pattern": "^gateway-batch-[0-9]{8}-[a-z0-9]{8,24}$"
+    },
+    "manifest_digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "issue_number": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "gateway_sha": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$"
+    },
+    "admitted_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "status": {
+      "enum": [
+        "pending",
+        "dispatching",
+        "running",
+        "completed",
+        "manual_review"
+      ]
+    },
+    "dispatch_key": {
+      "type": "string",
+      "maxLength": 128
+    },
+    "dispatch_authorized_at": {
+      "type": "string",
+      "maxLength": 32
+    },
+    "dispatch_attempt": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "dispatch_outcome": {
+      "enum": [
+        "not_started",
+        "authorized",
+        "dispatched",
+        "ambiguous"
+      ]
+    },
+    "dispatch_run_id": {
+      "type": "string",
+      "maxLength": 20
+    },
+    "dispatch_run_attempt": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "lease_until": {
+      "type": "string",
+      "maxLength": 32
+    },
     "subrequests": {
       "type": "array",
       "minItems": 1,
@@ -60,27 +110,104 @@
           "result_digest"
         ],
         "properties": {
-          "request_id": { "type": "string", "minLength": 1, "maxLength": 128 },
-          "request_digest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
-          "idempotency_key": { "type": "string", "minLength": 8, "maxLength": 128 },
-          "repository": { "type": "string", "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$" },
-          "operation": { "const": "rest.repository.metadata.get" },
-          "status": { "enum": ["pending", "leased", "succeeded", "failed", "deferred", "cancelled", "unresolved"] },
-          "attempt": { "type": "integer", "minimum": 0 },
-          "retry_safe": { "type": "boolean" },
-          "retry_at": { "type": "string", "maxLength": 32 },
-          "lease_until": { "type": "string", "maxLength": 32 },
-          "worker_id": { "type": "string", "maxLength": 128 },
-          "result_digest": { "type": "string", "pattern": "^$|^sha256:[0-9a-f]{64}$" },
-          "completed_at": { "type": "string", "maxLength": 32 },
-          "dispatch_run_id": { "type": "string", "maxLength": 20 },
-          "dispatch_run_attempt": { "type": "integer", "minimum": 1 },
-          "error_code": { "type": "string", "maxLength": 64 },
-          "result_worker_id": { "type": "string", "maxLength": 128 }
+          "request_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "request_digest": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$"
+          },
+          "idempotency_key": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 128
+          },
+          "repository": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"
+          },
+          "operation": {
+            "const": "rest.repository.metadata.get"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "leased",
+              "succeeded",
+              "failed",
+              "deferred",
+              "cancelled",
+              "unresolved"
+            ]
+          },
+          "attempt": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "retry_safe": {
+            "type": "boolean"
+          },
+          "retry_at": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "lease_until": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "worker_id": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "result_digest": {
+            "type": "string",
+            "pattern": "^$|^sha256:[0-9a-f]{64}$"
+          },
+          "completed_at": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "dispatch_run_id": {
+            "type": "string",
+            "maxLength": 20
+          },
+          "dispatch_run_attempt": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "error_code": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "result_worker_id": {
+            "type": "string",
+            "maxLength": 128
+          }
         }
       }
     },
-    "finalized_at": { "type": "string", "maxLength": 32 },
-    "final_result_digest": { "type": "string", "pattern": "^$|^sha256:[0-9a-f]{64}$" }
+    "finalized_at": {
+      "type": "string",
+      "maxLength": 32
+    },
+    "final_result_digest": {
+      "type": "string",
+      "pattern": "^$|^sha256:[0-9a-f]{64}$"
+    },
+    "admission_run_id": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "admission_run_attempt": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "admission_workflow_ref": {
+      "type": "string",
+      "maxLength": 512,
+      "pattern": "^(?:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/\\.github/workflows/gateway-inbox-batch-admission\\.yml@refs/heads/main)?$"
+    }
   }
 }

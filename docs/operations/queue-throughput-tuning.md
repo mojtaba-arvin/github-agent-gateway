@@ -195,3 +195,33 @@ The finalizer reported `capacity_qualified=false` with the sole reason `END_TO_E
 The manifest now supports an optional digest-bound `concurrency_profile`. `serial` remains the default. The opt-in `parallel-experiment` profile permits at most four concurrent batch Issues, disjoint target sets, and twenty aggregate target slots (`worker_count × target_concurrency`; no more than five per batch runner shard). The queue-state writer remains serialized, ambiguous/manual-review states fail closed, and all target reservations remain held through terminal reconciliation. This is a controlled read-only experiment, not a production concurrency default.
 
 The next capacity cohort should split the validated 100 distinct targets into four disjoint 25-request batches and admit them in one serialized queue pass. Measure aggregate admission-to-latest-terminal-read-back throughput and runner wait across all four exact workflow runs; do not infer capacity from per-batch rates or from the theoretical runner limit.
+
+## 2026-12-29 single-envelope 100-read cohort
+
+The follow-up to the four-envelope cohort used one durable 100-subrequest envelope with four workers, five target groups per worker, and the bounded 20-slot parallel-experiment profile. It reused the same 100 distinct public repositories, with fresh request and idempotency identities and read-only metadata operations.
+
+- Batch Issue #18878; Apply run #52442439556.
+- 100/100 logical requests succeeded; zero failed or unresolved.
+- All four shard artifacts and the finalization artifact passed exact persisted-artifact ID and SHA-256 read-back.
+- REST Core telemetry was complete: 100 GET requests, 48,172 ms summed HTTP elapsed, and no secondary-rate-limit signal.
+- End-to-end request-to-terminal-read-back was 254,686 ms, or 23.56 logical reads/minute. The 100/minute gate did not pass.
+
+The stage timestamps show the dominant delay was orchestration scheduling rather than target API latency:
+
+| Stage | UTC timestamp / duration |
+|---|---:|
+| Durable batch Issue creation | 03:35:00 |
+| Admission job runner start | 03:37:29 (149 s after request creation) |
+| Durable admission/state read-back | 03:37:35 |
+| Apply workflow start | 03:38:04 |
+| Correlation job | 03:38:04.629–03:38:14.094 |
+| Worker shard 1 start | 03:38:23.693 |
+| Worker shard 2 start | 03:38:24.462 |
+| Worker shard 3 start | 03:38:26.188 |
+| Worker shard 4 start | 03:38:40.151 |
+| Last shard artifact upload | 03:38:54.336 |
+| Terminal finalization-state read-back | 03:39:14.686 |
+
+The admission runner wait and the 16.458-second worker start skew dominate the measured window. Increasing target concurrency or changing production defaults is not justified by this evidence. Keep the 100/minute acceptance open and preserve the existing no-loss, exact-run, single-writer, lease, and artifact-read-back invariants.
+
+Issue #18889 adds privacy-safe stage timing to the finalization artifact so future cohorts can report exact admission, Apply workflow, worker-shard, and finalizer wait/duration fields without exposing repository identities or request payloads.

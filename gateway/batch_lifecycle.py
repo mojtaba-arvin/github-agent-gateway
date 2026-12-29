@@ -63,6 +63,9 @@ def create_batch_state(
     issue_number: int,
     gateway_sha: str,
     admitted_at: str,
+    admission_run_id: int = 0,
+    admission_run_attempt: int = 0,
+    admission_workflow_ref: str = "",
 ) -> dict[str, Any]:
     """Create the initial state for a validated immutable batch manifest."""
     if type(issue_number) is not int or issue_number <= 0:
@@ -93,6 +96,9 @@ def create_batch_state(
         "issue_number": issue_number,
         "gateway_sha": gateway_sha,
         "admitted_at": admitted_at,
+        "admission_run_id": admission_run_id,
+        "admission_run_attempt": admission_run_attempt,
+        "admission_workflow_ref": admission_workflow_ref,
         "status": "pending",
         "dispatch_key": "",
         "dispatch_authorized_at": "",
@@ -120,6 +126,25 @@ def _validate_state(state: dict[str, Any]) -> None:
         raise BatchLifecycleError("batch state Issue number is invalid")
     if not isinstance(state.get("gateway_sha"), str) or not re.fullmatch(r"[0-9a-f]{40}", state["gateway_sha"]):
         raise BatchLifecycleError("batch state Gateway SHA is invalid")
+    admission_run_id = state.get("admission_run_id", 0)
+    admission_run_attempt = state.get("admission_run_attempt", 0)
+    admission_workflow_ref = state.get("admission_workflow_ref", "")
+    legacy_admission_identity = (
+        type(admission_run_id) is int and admission_run_id == 0
+        and type(admission_run_attempt) is int and admission_run_attempt == 0
+        and admission_workflow_ref == ""
+    )
+    valid_admission_identity = (
+        type(admission_run_id) is int and admission_run_id > 0
+        and type(admission_run_attempt) is int and admission_run_attempt > 0
+        and isinstance(admission_workflow_ref, str)
+        and re.fullmatch(
+            r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/\.github/workflows/gateway-inbox-batch-admission\.yml@refs/heads/main",
+            admission_workflow_ref,
+        ) is not None
+    )
+    if not (legacy_admission_identity or valid_admission_identity):
+        raise BatchLifecycleError("batch admission workflow identity is invalid")
     if state.get("status") not in {"pending", "dispatching", "running", "completed", "manual_review"}:
         raise BatchLifecycleError("batch state status is invalid")
     if not isinstance(state.get("dispatch_run_id"), str) or type(state.get("dispatch_run_attempt")) is not int:

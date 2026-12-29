@@ -124,6 +124,33 @@ class FinalizerCapacityReportTests(unittest.TestCase):
         validate_report(report)
 
 
+    def test_missing_stage_timing_is_explicitly_incomplete_not_zero(self):
+        report = self.make_report()
+        timing = report["stage_timing"]
+        self.assertFalse(timing["complete"])
+        self.assertEqual(timing["reasons"], ["STAGE_TIMING_NOT_COLLECTED"])
+        self.assertIsNone(timing["admission_to_terminal_readback_ms"])
+        validate_report(report)
+
+    def test_stage_timing_rejects_target_identity_fields(self):
+        report = self.make_report()
+        tampered = dict(report)
+        tampered["stage_timing"] = {
+            "schema_version": 1,
+            "complete": False,
+            "reasons": ["STAGE_TIMING_UNAVAILABLE"],
+            "admission": {"repository": "owner/private-repo"},
+            "apply": None,
+            "worker_shards": [],
+            "finalizer": None,
+            "admission_to_terminal_readback_ms": None,
+            "admission_to_first_worker_start_ms": None,
+            "worker_start_skew_ms": None,
+        }
+        with self.assertRaisesRegex(SystemExit, "target or request identity"):
+            validate_report(tampered)
+
+
 
 
 class FinalizationOnlyRecoveryTests(unittest.TestCase):
