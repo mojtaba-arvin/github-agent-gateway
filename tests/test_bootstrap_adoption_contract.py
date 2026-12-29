@@ -440,8 +440,9 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
         capability = next(item for item in catalog["capabilities"] if item["id"] == "GH-021")
         template_update = capability["parameters"]["template_update"]
         self.assertEqual(set(template_update["accepted_source_commits"]), set(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS))
-        self.assertEqual(set(template_update["preview_only_source_commits"]), set(BOOTSTRAP_TEMPLATE_PREVIEW_SOURCE_COMMITS))
-        self.assertTrue(set(template_update["accepted_source_commits"]).isdisjoint(template_update["preview_only_source_commits"]))
+        rollout_preview = capability["parameters"]["consumer_rollout_preview"]
+        self.assertEqual(set(rollout_preview["preview_only_source_commits"]), set(BOOTSTRAP_TEMPLATE_PREVIEW_SOURCE_COMMITS))
+        self.assertTrue(set(template_update["accepted_source_commits"]).isdisjoint(rollout_preview["preview_only_source_commits"]))
         self.assertEqual(template_update["preview"]["values"]["source_commit"], BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT)
         self.assertEqual(template_update["apply"]["values"]["source_commit"], BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT)
 
