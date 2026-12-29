@@ -91,7 +91,7 @@ class BootstrapDiagnosticTests(unittest.TestCase):
         self.assertEqual(result.error_code, "GATEWAY_CAPABILITY_BASE_UNKNOWN")
         self.assertEqual(
             result.summary,
-            "The destination Gateway ref has no verified immutable migration base; refresh the approved source revision before Preview.",
+            "The pinned Bootstrap source capability base cannot be verified; refresh the approved source revision before Preview.",
         )
         self.assertFalse(result.retryable)
 
