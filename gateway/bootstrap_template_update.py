@@ -13,6 +13,7 @@ from typing import Any
 from .api_contract import (
     BOOTSTRAP_SOURCE_REPOSITORY,
     BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS,
+    BOOTSTRAP_TEMPLATE_PREVIEW_SOURCE_COMMITS,
     BOOTSTRAP_TEMPLATE_UPDATE_THREE_VALUE_SOURCE_COMMITS,
 )
 from .bootstrap_adoption import (
@@ -589,8 +590,13 @@ def execute(
     source_commit = params.get("source_commit")
     if mode not in {"template_update_preview", "template_update_apply"}:
         raise TaskError("unsupported Gateway Template Update mode")
-    if source_commit not in BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS:
-        raise TaskError("request does not match the Gateway-approved immutable Template Update source revision")
+    allowed_source_commits = BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS
+    if mode == "template_update_preview":
+        allowed_source_commits = (
+            BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS | BOOTSTRAP_TEMPLATE_PREVIEW_SOURCE_COMMITS
+        )
+    if source_commit not in allowed_source_commits:
+        raise TaskError("request does not match the Gateway-approved immutable Template Update source revision for this mode")
     if not isinstance(target_app_token, str) or not target_app_token:
         raise TaskError("the target-scoped Gateway App installation token is unavailable")
     if (
