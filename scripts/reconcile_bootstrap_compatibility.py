@@ -1182,13 +1182,16 @@ def find_capability(catalog: dict[str, Any]) -> dict[str, Any]:
 
 
 def update_compatibility_discriminator(node: Any, primary_source: str) -> None:
-    """Keep the schema's existing-PR requirement aligned with the primary and preview-only sources."""
+    """Keep the Template Update source discriminator aligned with primary and preview-only pins."""
     if isinstance(node, dict):
-        not_policy = node.get("not")
-        if isinstance(not_policy, dict) and "const" in not_policy:
-            not_policy["const"] = primary_source
-        elif isinstance(not_policy, dict) and isinstance(not_policy.get("enum"), list) and not_policy["enum"]:
-            not_policy["enum"][0] = primary_source
+        properties = node.get("properties")
+        if isinstance(properties, dict):
+            source_schema = properties.get("source_commit")
+            not_policy = source_schema.get("not") if isinstance(source_schema, dict) else None
+            if isinstance(not_policy, dict) and "const" in not_policy:
+                not_policy["const"] = primary_source
+            elif isinstance(not_policy, dict) and isinstance(not_policy.get("enum"), list) and not_policy["enum"]:
+                not_policy["enum"][0] = primary_source
         for value in node.values():
             update_compatibility_discriminator(value, primary_source)
     elif isinstance(node, list):
