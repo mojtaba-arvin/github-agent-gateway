@@ -232,7 +232,7 @@ class BootstrapReleaseImpactTests(unittest.TestCase):
         preview_commit = next(iter(BOOTSTRAP_TEMPLATE_PREVIEW_SOURCE_COMMITS))
         fake = FakeStateGitHub(
             json.dumps({"schema_version": 1, "baseline_release": baseline_pin}),
-            files={"VERSION": "1.2.3\\n"},
+            files={"VERSION": "1.2.3\n"},
         )
         with (
             mock.patch.object(impact, "discover", return_value=[baseline, target]),
@@ -261,7 +261,7 @@ class BootstrapReleaseImpactTests(unittest.TestCase):
         target = {**baseline_pin, "version": "1.2.3", "tag": "v1.2.3", "release_commit": "f" * 40}
         fake = FakeStateGitHub(
             json.dumps({"schema_version": 1, "baseline_release": baseline_pin}),
-            files={"VERSION": "9.9.9\\n"},
+            files={"VERSION": "9.9.9\n"},
         )
         preview_commit = next(iter(BOOTSTRAP_TEMPLATE_PREVIEW_SOURCE_COMMITS))
         with mock.patch.object(impact, "discover", return_value=[baseline, target]):
