@@ -769,6 +769,16 @@ class BootstrapConsumerRolloutTests(unittest.TestCase):
             runner_step,
         )
 
+    def test_report_artifact_readback_uses_exact_artifact_id_with_bounded_retry(self):
+        workflow = (rollout.ROOT / ".github/workflows/bootstrap-consumer-rollout.yml").read_text(encoding="utf-8")
+        self.assertIn("actions: read", workflow)
+        self.assertIn("ARTIFACT_ID: ${{ steps.upload-report.outputs.artifact-id }}", workflow)
+        self.assertIn("EXPECTED_REPORT_SHA256", workflow)
+        self.assertIn("actions/artifacts/${ARTIFACT_ID}/zip", workflow)
+        self.assertIn("for attempt in 1 2 3 4 5 6; do", workflow)
+        self.assertIn("sha256sum", workflow)
+        self.assertNotIn("actions/download-artifact@", workflow)
+
     def test_scheduled_rollout_is_preview_and_manual_apply_remains_confirmed(self):
         self.assertEqual(rollout._rollout_execution_mode({
             "GITHUB_EVENT_NAME": "schedule",
