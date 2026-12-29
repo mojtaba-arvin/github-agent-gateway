@@ -5941,6 +5941,10 @@ class BootstrapRepositoryAdministrationAuditTests(unittest.TestCase):
             self.manifest = {
                 "schema_version": 2,
                 "repository": REPO,
+                "template_provenance": {
+                    "source_repository": "mojtaba-arvin/github-repository-bootstrap",
+                    "source_commit": "92b040156a49e87f9dce5b8cb03bfb64d4ae9659",
+                },
             }
             if include_contract:
                 self.manifest["repository_administration"] = {
@@ -5981,6 +5985,11 @@ class BootstrapRepositoryAdministrationAuditTests(unittest.TestCase):
                 return self.pull
             if path == f"/repos/{REPO}/commits/{SHA}":
                 return {"sha": SHA}
+            if path == f"/repos/{REPO}/git/trees/{SHA}?recursive=1":
+                return {"truncated": False, "tree": [
+                    {"path": ".github/workflows/branch-name-enforcement.yml", "type": "blob", "mode": "100644"},
+                    {"path": "scripts/enforce_branch_name.py", "type": "blob", "mode": "100644"},
+                ]}
             if path == f"/repos/{REPO}/contents/bootstrap-manifest.json?ref={SHA}":
                 raw = json.dumps(self.manifest).encode("utf-8")
                 return {
