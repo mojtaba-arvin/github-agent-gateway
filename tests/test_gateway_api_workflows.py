@@ -482,11 +482,471 @@ class GatewayInboxWorkflowTests(unittest.TestCase):
         self.assertIn("Gateway App: {app_slug}[bot]",result_step)
         self.assertIn("GH_TOKEN: ${{ github.token }}",result_step)
         self.assertNotIn("steps.gateway-app-token.outputs.token",result_step)
+        self.assertIn('JSON result:\\n" + rendered',result_step)
         fence = chr(96) * 3 + "json\\n"
         self.assertIn(fence + '" + rendered', result_step)
-        self.assertIn(" + "'+'JSON result:\\n" + fence + "'+rendered+'\\n```\\n\\n'+marker", self.apply)
+        self.assertIn("+'JSON result:\\n" + fence + "'+rendered+'\\n```\\n\\n'+marker", self.apply)
         self.assertNotIn('JSON result:\\n" + rendered', result_step)
-        self.assertNotIn(" + "'+'JSON result:\\n'+rendered", self.apply)
+        self.assertNotIn("+'JSON result:\\n'+rendered", self.apply)
+        self.assertNotIn("GATEWAY_APP_ID", publisher)
+        self.assertIn("GATE_RESULT: ${{ needs.pr-gate.result }}", publisher)
+        self.assertIn("HEAD_SHA: ${{ github.event.pull_request.head.sha }}", publisher)
+        self.assertIn('success) STATE=success', publisher)
+        self.assertIn('failure) STATE=failure', publisher)
+        self.assertIn('cancelled) STATE=error', publisher)
+        self.assertIn('context="PR gate"', publisher)
+        self.assertIn('target_url="$RUN_URL"', publisher)
+        self.assertIn('gh api --method POST', publisher)
+        self.assertNotIn('state="success"', publisher)
+
+    def test_queue_recovery_and_preview_publish_credential_separated_api_usage(self):
+        queue = (ROOT / ".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
+        recovery = (ROOT / ".github/workflows/gateway-inbox-recovery.yml").read_text(encoding="utf-8")
+        self.assertIn("GATEWAY_API_USAGE_FILE: gateway-queue-api-usage.json", queue)
+        self.assertIn("GATEWAY_GH_TOKEN_CREDENTIAL_KIND: job_token", queue)
+        self.assertIn("Upload sanitized queue API usage evidence", queue)
+        self.assertIn("if: always() && hashFiles('gateway-queue-api-usage.json') != ''", queue)
+        self.assertIn("GATEWAY_API_USAGE_FILE: gateway-recovery-api-usage.json", recovery)
+        self.assertIn("GATEWAY_GH_TOKEN_CREDENTIAL_KIND: job_token", recovery)
+        self.assertIn("Upload sanitized recovery API usage evidence", recovery)
+        self.assertIn("Dispatch durable Apply queue scan directly from the admitted preview run", self.preview)
+        self.assertIn("GH_TOKEN: ${{ github.token }}", self.preview)
+        self.assertNotIn("gateway-preview-wake-api-usage.json", self.preview)
+
+    def test_preview_checks_out_the_exact_event_revision_it_records(self):
+        checkout=self.preview.split("Check out protected Gateway source",1)[1].split("Set up Python",1)[0]
+        self.assertIn("ref: ${{ github.sha }}",checkout)
+        self.assertNotIn("ref: main",checkout)
+        self.assertIn('"gateway_sha": os.environ["GATEWAY_SHA"]',self.preview)
+
+    def test_explicit_retry_restores_original_admission_and_blocks_manual_review(self):
+        source=(ROOT/"scripts/process_gateway_queue.py").read_text(encoding="utf-8")
+        self.assertIn("restore_retry_admission_record",self.preview)
+        self.assertIn('if labels & {"gateway-result-unconfirmed", "gateway-manual-review", "gateway-reconciliation-required"}:',self.preview)
+        self.assertIn("retry_preview_gateway_sha",source)
+        self.assertIn("retry_preview_run",source)
+        self.assertIn("MANUAL_REVIEW_REQUIRED",source)
+        self.assertIn("retry_authorized",source)
+
+    def test_apply_uses_validate_contract_for_exact_request_identity(self):
+        contract = self.apply.split("id: contract", 1)[1].split("\n      - name:", 1)[0]
+        self.assertIn("validate-contract", contract)
+        self.assertIn("--request-digest", self.apply)
+        self.assertIn("--expected-request-id", contract)
+        self.assertIn("--expected-digest", contract)
+        self.assertIn("--expected-repository", contract)
+        self.assertIn('actual_request_id.strip() != expected_request_id.strip()', self.apply)
+        self.assertIn('actual_repository.strip().casefold() != expected_repository.strip().casefold()', self.apply)
+        self.assertIn('actual={safe_identity(actual_request_id)}', self.apply)
+        self.assertIn('actual={safe_identity(actual_repository)}', self.apply)
+        self.assertNotIn('validated.get("request_id") != os.environ["EXPECTED_REQUEST_ID"]', self.apply)
+        self.assertNotIn('validated.get("repository") != os.environ["EXPECTED_REPOSITORY"]', self.apply)
+
+    def test_initialization_ruleset_gate_runs_only_for_bootstrap_adoption(self):
+        step = self.apply.split(
+            "Derive the exact initialization PR binding for branch Ruleset verification", 1
+        )[1].split("\n      - name:", 1)[0]
+        self.assertIn("steps.validate-request.outputs.operation == 'bootstrap.adoption'", step)
+        self.assertIn("steps.validate-request.outputs.operation == 'bootstrap.self_adoption'", step)
+        self.assertNotIn("if: success() && steps.execute.outcome == 'success'\n", step)
+        self.assertNotIn("rest.pull_requests.update_branch", step)
+
+    def test_apply_result_requires_complete_request_correlation_fields(self):
+        self.assertIn("run-name: Gateway Issue Inbox / ${{ inputs.request_id }} / ${{ inputs.request_digest }} / ${{ inputs.gateway_request_id || 'queue' }}",self.apply)
+        self.assertIn("gateway_request_id",self.apply)
+        for field in ("queue_run_id:", "preview_run_url:", "Request digest:", "Target repository:", "Preview workflow run:", "Queue workflow run:"):
+            self.assertIn(field,self.apply)
+
+    def test_apply_preserves_admitted_gateway_sha_on_rate_limit_retry(self):
+        retry=self.apply.split("Queue an explicitly rate-limited request for scheduled retry",1)[1]
+        self.assertIn("GATEWAY_SHA: ${{ inputs.gateway_sha }}",retry)
+        self.assertNotIn("GATEWAY_SHA: ${{ github.sha }}",retry)
+        self.assertIn("PREVIEW_RUN_URL: ${{ inputs.preview_run_url }}",retry)
+        self.assertIn('"preview_run":os.environ["PREVIEW_RUN_URL"]',retry)
+        queue_source=(ROOT/"scripts/process_gateway_queue.py").read_text(encoding="utf-8")
+        self.assertIn("record=merge_queue_marker_history(markers)",queue_source)
+
+    def test_gateway_inbox_control_plane_and_target_tokens_are_separate(self):
+        preview = self.preview
+        queue = (ROOT/".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
+        apply = self.apply
+        self.assertIn("issues: write", preview)
+        self.assertIn("actions: write", preview)
+        self.assertIn('GH_TOKEN: ${{ github.token }}', preview)
+        self.assertIn('GATEWAY_APP_TOKEN: ${{ github.token }}', preview)
+        if "  wake_queue:" in preview:
+            preview_admission, wake_queue = preview.split("  wake_queue:", 1)
+            self.assertNotIn("actions/create-github-app-token@", preview_admission)
+            self.assertIn("actions/create-github-app-token@", wake_queue)
+        else:
+            self.assertNotIn("actions/create-github-app-token@", preview)
+        self.assertIn("issues: write", queue)
+        self.assertIn("pull-requests: read", queue)
+        self.assertIn('GH_TOKEN: ${{ github.token }}', queue)
+        self.assertIn("actions/create-github-app-token@", queue)
+        self.assertIn("id: actions-read-token", queue)
+        self.assertIn("permission-metadata: read", queue)
+        self.assertIn("permission-actions: read", queue)
+        self.assertIn('GATEWAY_ACTIONS_READ_TOKEN: ${{ steps.actions-read-token.outputs.token }}', queue)
+        self.assertIn("issues: write", apply)
+        self.assertIn('GH_TOKEN: ${{ github.token }}', apply)
+        self.assertIn('GATEWAY_DISCOVERY_TOKEN: ${{ steps.gateway-audit-read-token.outputs.token || steps.gateway-source-read-token.outputs.token || steps.gateway-app-token.outputs.token }}', apply)
+        self.assertIn('GH_APP_TOKEN: ${{ steps.release-app-token.outputs.token || steps.installation-token.outputs.token || steps.app-token.outputs.token }}', apply)
+        self.assertIn('GH_TOKEN: ${{ steps.release-app-token.outputs.token || steps.installation-token.outputs.token || steps.app-token.outputs.token }}', apply)
+        execute = apply.split("Execute only the registered GitHub API operation", 1)[1].split("Upload sanitized GitHub App API usage evidence", 1)[0]
+        self.assertIn('GATEWAY_CURRENT_RUN_ID: ${{ github.run_id }}', execute)
+
+    def test_dedicated_release_app_is_exact_target_operation_allowlisted_and_fail_closed(self):
+        profile=self.apply.split("Validate dedicated release App profile configuration",1)[1].split("Mint a single-repository, minimum-permission GitHub App token",1)[0]
+        self.assertIn("vars.GATEWAY_RELEASE_TARGET_REPOSITORY == steps.validate-request.outputs.repository",profile)
+        for operation in ("workflow.dispatch","rest.environments.create","rest.environments.update","rest.rulesets.create","rest.rulesets.update"):
+            self.assertIn("steps.validate-request.outputs.operation == '"+operation+"'",profile)
+        self.assertIn("vars.GATEWAY_RELEASE_APP_ID",profile)
+        self.assertIn("secrets.GATEWAY_RELEASE_APP_PRIVATE_KEY",profile)
+        self.assertIn("must be configured as a numeric App ID",profile)
+        self.assertIn("PRIVATE_KEY is missing",profile)
+
+        token=self.apply.split("Mint a single-repository, least-privilege Release App token",1)[1].split("Mint a single-repository, minimum-permission GitHub App token",1)[0]
+        self.assertIn("steps.release-app-profile.outcome == 'success'",token)
+        self.assertIn("vars.GATEWAY_RELEASE_APP_ID",token)
+        self.assertIn("secrets.GATEWAY_RELEASE_APP_PRIVATE_KEY",token)
+        self.assertIn("repositories: ${{ steps.validate-request.outputs.repository_name }}",token)
+        self.assertIn("permission-administration: ${{ steps.validate-request.outputs.permission_administration }}",token)
+        self.assertIn("permission-actions: ${{ steps.validate-request.outputs.permission_actions }}",token)
+
+        central=self.apply.split("Mint a single-repository, minimum-permission GitHub App token",1)[1].split("Mint a separate read-only target-scoped App token",1)[0]
+        self.assertIn("steps.release-app-profile.outcome == 'skipped'",central)
+        self.assertNotIn("steps.release-app-profile.outcome != 'success'",central)
+
+        execute=self.apply.split("Execute only the registered GitHub API operation",1)[1].split("Upload sanitized GitHub App API usage evidence",1)[0]
+        self.assertIn("steps.release-app-token.outputs.token || steps.installation-token.outputs.token || steps.app-token.outputs.token",execute)
+        self.assertIn("steps.release-app-token.outcome == 'success' && vars.GATEWAY_RELEASE_APP_ID || vars.GATEWAY_APP_ID",execute)
+        self.assertIn("steps.release-app-token.outputs.installation-id || steps.child-app-token.outputs.installation-id",execute)
+        self.assertIn("GATEWAY_DISCOVERY_TOKEN: ${{ steps.gateway-audit-read-token.outputs.token || steps.gateway-source-read-token.outputs.token || steps.gateway-app-token.outputs.token }}",execute)
+
+    def test_visibility_preflight_uses_gateway_repo_scoped_actions_token(self):
+        helper=(ROOT/"scripts/check_target_visibility.py").read_text(encoding="utf-8")
+        self.assertIn('os.environ.get("GATEWAY_APP_TOKEN", "")',helper)
+        self.assertIn('GATEWAY_APP_TOKEN: ${{ github.token }}',self.preview)
+        self.assertIn('GATEWAY_APP_TOKEN: ${{ github.token }}',self.apply)
+
+    def test_inbox_is_gateway_issue_event_not_custom_chatgpt_connection(self):
+        self.assertIn("issues:",self.preview)
+        self.assertIn("types: [opened]",self.preview)
+        self.assertIn("gateway-request:v1",self.preview)
+        self.assertIn("gateway-queue:v1",self.preview)
+        self.assertIn("gateway-inbox-queue.yml/dispatches",self.preview)
+        self.assertNotIn("uses: ./.github/workflows/gateway-inbox-apply.yml",self.preview)
+        self.assertNotIn("awaiting_gateway_environment_approval",self.preview)
+        self.assertNotIn("workflow_call:",self.preview)
+        self.assertNotIn("pull_request_target",self.preview)
+        self.assertNotIn("MCP",self.preview)
+
+    def test_preview_passes_reauthenticated_actor_login_to_gh023_validation(self):
+        validate = self.preview.split("Validate the request contract and trusted actor",1)[1].split("Redact a private or unverified request",1)[0]
+        self.assertIn("ACTOR_LOGIN: ${{ steps.extract-request.outputs.actor_login }}", validate)
+        self.assertIn('--actor-login "$ACTOR_LOGIN"', validate)
+        cli = (ROOT / "gateway/api_cli.py").read_text(encoding="utf-8")
+        self.assertIn('values["actor_login"] = args.actor_login', cli)
+
+    def test_contract_validation_and_duplicate_admission_precede_app_token_minting(self):
+        preview_order = (
+            "Extract and authenticate the exact source Issue without logging its contents",
+            "Validate envelope, schema, and operation parameters",
+            "Enforce visibility boundary before validation or dispatch",
+            "Validate the request contract and trusted actor",
+            "Reject duplicate request IDs before queue admission",
+            "Persist the validated request in the shared durable Apply queue",
+        )
+        positions = [self.preview.index(name) for name in preview_order]
+        self.assertEqual(positions, sorted(positions))
+
+        apply_order = (
+            "Re-fetch and authenticate the exact source Issue",
+            "Validate envelope, schema, and operation parameters",
+            "Re-check target visibility before App token creation",
+            "Validate the exact request digest and request ID",
+            "Reject duplicate request IDs and completed replays",
+            "Mint a Gateway-repository App token for Inbox control-plane operations",
+            "Mint installation-wide metadata-read token for GH-023 only",
+            "Mint a single-repository, minimum-permission GitHub App token",
+            "Execute only the registered GitHub API operation",
+        )
+        positions = [self.apply.index(name) for name in apply_order]
+        self.assertEqual(positions, sorted(positions))
+        self.assertIn("id: duplicate-validation", self.apply)
+        for token_step in (
+            "Mint a Gateway-repository App token for Inbox control-plane operations",
+            "Mint installation-wide metadata-read token for GH-023 only",
+            "Mint a single-repository, minimum-permission GitHub App token",
+        ):
+            step = self.apply.split(token_step, 1)[1].split("\n      - name:", 1)[0]
+            self.assertIn("steps.duplicate-validation.outcome == 'success'", step)
+
+        self.assertIn("Status: REJECTED", self.preview)
+        self.assertIn("ERROR_STAGE:", self.preview)
+        self.assertIn("ERROR_FIELD:", self.preview)
+        self.assertIn("ERROR_CODE:", self.preview)
+        self.assertIn("ERROR_MESSAGE:", self.preview)
+        self.assertIn("Publish structured request-validation rejection", self.apply)
+        privacy_cleanup = self.apply.split("  privacy-cleanup:", 1)[1]
+        self.assertNotIn("actions/create-github-app-token@", privacy_cleanup)
+        self.assertIn("Status: REJECTED", self.apply)
+        self.assertIn("ERROR_FIELD:", self.apply)
+        self.assertIn("ERROR_CODE:", self.apply)
+
+    def test_preview_persists_initial_queue_record_and_dispatches_shared_worker(self):
+        self.assertIn("actions: write",self.preview)
+        self.assertIn("issues: write",self.preview)
+        self.assertIn("gateway-queue:v1",self.preview)
+        self.assertIn("dispatch_authorized",self.preview)
+        self.assertIn("queue_reason",self.preview)
+        self.assertIn("gateway-inbox-queue.yml/dispatches",self.preview)
+        self.assertNotIn("uses: ./.github/workflows/gateway-inbox-apply.yml",self.preview)
+        self.assertNotIn("secrets.GATEWAY_APP_PRIVATE_KEY", self.preview)
+        self.assertNotIn("vars.GATEWAY_APP_ID", self.preview)
+        self.assertNotIn("id: gateway-app-token", self.preview)
+        dispatch = self.preview.split("Dispatch durable Apply queue scan directly from the admitted preview run", 1)[1]
+        self.assertIn("if: steps.enqueue.outputs.queued == 'true'", dispatch)
+        self.assertIn("GH_TOKEN: ${{ github.token }}", dispatch)
+    def test_apply_dispatcher_has_only_gateway_actions_permission(self):
+        queue=(ROOT/".github/workflows/gateway-inbox-queue.yml").read_text(encoding="utf-8")
+        discover=queue.split("  discover:\n",1)[1]
+        self.assertNotIn("  continue:\n",queue)
+        self.assertNotIn("needs: discover",queue)
+        self.assertIn("runs-on: ubuntu-latest",discover)
+        self.assertIn("timeout-minutes: 10",discover)
+        self.assertIn("contents: read",discover)
+        self.assertIn("issues: write",discover)
+        self.assertIn("actions: write",discover)
+        self.assertIn("pull-requests: read",discover)
+        self.assertNotIn("contents: write",discover)
+        self.assertNotIn("pull-requests: write",discover)
+        self.assertIn("scripts/dispatch_gateway_apply.py",discover)
+        self.assertIn("id: dispatch-apply",discover)
+        self.assertIn("id: upload",discover)
+        self.assertIn("id: wakeup",discover)
+        self.assertIn("Dispatch the next serialized queue scan",discover)
+        self.assertIn("Dispatch target lifecycle observer without holding queue serialization",discover)
+        self.assertIn("steps.scan.outcome == 'success'",discover)
+        self.assertNotIn("Check out the protected Gateway source for the continuation decision",queue)
+        self.assertNotIn("  apply:\n",queue)
+        self.assertNotIn("uses: ./.github/workflows/gateway-inbox-apply.yml",queue)
+        self.assertIn("issues: write", self.apply.split("  execute:\n",1)[1].split("  privacy-cleanup:\n",1)[0])
+        self.assertIn("issues: write", self.apply.split("  privacy-cleanup:\n",1)[1])
+        self.assertIn("actions: write", self.apply.split("  privacy-cleanup:",1)[1])
+        self.assertNotIn("uses: ./.github/workflows/gateway-inbox-apply.yml", self.preview)
+    def test_apply_uses_gateway_repo_secret_without_environment_gate(self):
+        self.assertNotIn("name: github-admin",self.apply)
+        self.assertIn("secrets.GATEWAY_APP_PRIVATE_KEY",self.apply)
+        self.assertIn("vars.GATEWAY_APP_ID",self.apply)
+        self.assertIn("actions/create-github-app-token@",self.apply)
+        self.assertIn("repository_name",self.apply)
+        self.assertIn("permission-metadata: read",self.apply)
+        self.assertNotIn("permission-environments:",self.apply)
+        self.assertNotIn("permission-secrets:",self.apply)
+        self.assertNotIn("environment:",self.apply)
+
+    def test_gh023_uses_installation_wide_metadata_only_token_and_authenticated_owner(self):
+        installation = self.apply.split("Mint installation-wide metadata-read token for GH-023 only",1)[1].split("Mint a single-repository",1)[0]
+        self.assertIn("steps.validate-request.outputs.operation == 'rest.installation.repositories.list'", installation)
+        self.assertIn("outputs.installation_owner", installation)
+        self.assertIn("permission-metadata: read", installation)
+        self.assertNotIn("repositories:", installation)
+        self.assertNotIn("permission-contents:", installation)
+        self.assertIn("--actor-login \"$ACTOR_LOGIN\"", self.apply)
+        validate = self.apply.split("Validate the exact request digest and request ID",1)[1].split("Reject duplicate request IDs",1)[0]
+        self.assertIn("ACTOR_LOGIN: ${{ steps.request.outputs.actor_login }}", validate)
+        execute = self.apply.split("Execute only the registered GitHub API operation",1)[1].split("Publish the sanitized result",1)[0]
+        self.assertIn("steps.release-app-token.outputs.token || steps.installation-token.outputs.token || steps.app-token.outputs.token", execute)
+        self.assertIn("steps.release-app-token.outputs.installation-id || steps.child-app-token.outputs.installation-id || steps.installation-token.outputs.installation-id || steps.app-token.outputs.installation-id", execute)
+
+    def test_gh023_generates_a_short_lived_app_jwt_only_for_the_validated_operation(self):
+        jwt_step = self.apply.split("Generate short-lived App JWT for GH-023 installation permission audit", 1)[1].split("Mint a single-repository", 1)[0]
+        self.assertIn("steps.validate-request.outputs.operation == 'rest.installation.repositories.list'", jwt_step)
+        self.assertIn("pip install --disable-pip-version-check -r requirements-collection.txt", jwt_step)
+        self.assertIn("jwt.encode(", jwt_step)
+        self.assertIn('"exp": now + 540', jwt_step)
+        self.assertIn('"iss": os.environ["GATEWAY_APP_ID"]', jwt_step)
+        self.assertIn("::add-mask::", jwt_step)
+        self.assertIn("GITHUB_OUTPUT", jwt_step)
+        execute = self.apply.split("Execute only the registered GitHub API operation", 1)[1].split("Publish the sanitized result", 1)[0]
+        self.assertIn("GATEWAY_APP_JWT: ${{ steps.app-installation-jwt.outputs.token }}", execute)
+        self.assertIn("steps.app-installation-jwt.outcome == 'success'", execute)
+
+    def test_bootstrap_child_keeps_its_separate_target_scoped_read_token(self):
+        child = self.apply.split("Mint a separate read-only target-scoped App token for Gateway Child",1)[1].split("Check out the exact public Bootstrap engine/source commit",1)[0]
+        self.assertIn("steps.app-token.outcome == 'success'", child)
+        self.assertIn("repositories: ${{ steps.validate-request.outputs.repository_name }}", child)
+        self.assertIn("permission-metadata: read", child)
+        self.assertIn("permission-contents: read", child)
+        execute = self.apply.split("Execute only the registered GitHub API operation",1)[1].split("Publish the sanitized result",1)[0]
+        self.assertIn("steps.child-app-token.outcome == 'success'", execute)
+        self.assertIn("GATEWAY_CHILD_APP_TOKEN: ${{ steps.child-app-token.outputs.token }}", execute)
+
+    def test_self_adoption_skips_gateway_child_token_and_installation_check(self):
+        child = self.apply.split("Mint a separate read-only target-scoped App token for Gateway Child",1)[1].split("Check out the exact public Bootstrap engine/source commit",1)[0]
+        self.assertIn("steps.validate-request.outputs.operation == 'bootstrap.adoption'", child)
+        self.assertNotIn("inputs.operation == 'bootstrap.self_adoption'", child)
+        execute = self.apply.split("Execute only the registered GitHub API operation",1)[1].split("Publish the sanitized result",1)[0]
+        self.assertIn("steps.validate-request.outputs.operation != 'bootstrap.adoption' || (steps.child-app-token.outcome == 'success' && steps.gateway-source-read-token.outcome == 'success')", execute)
+        self.assertIn("GATEWAY_CHILD_APP_TOKEN: ${{ steps.child-app-token.outputs.token }}", execute)
+
+    def test_child_token_installation_identity_is_checked_and_used(self):
+        self.assertIn("PARENT_INSTALLATION_ID: ${{ steps.app-token.outputs.installation-id }}", self.apply)
+        self.assertIn("CHILD_INSTALLATION_ID: ${{ steps.child-app-token.outputs.installation-id }}", self.apply)
+        self.assertIn("GATEWAY_CHILD_INSTALLATION_MISMATCH", self.apply)
+        verification = self.apply.split("Verify Parent and Child tokens share the target installation", 1)[1].split("Check out the exact public Bootstrap engine/source commit", 1)[0]
+        self.assertIn("tr -d '[:space:]'", verification)
+        self.assertIn('[[ "$parent_installation_id" =~ ^[0-9]+$ ]]', verification)
+        self.assertIn('[[ "$child_installation_id" =~ ^[0-9]+$ ]]', verification)
+        self.assertIn('"$parent_installation_id" != "$child_installation_id"', verification)
+        self.assertIn("printf 'Parent installation ID: %s\\n'", verification)
+        self.assertIn("printf 'Child installation ID: %s\\n'", verification)
+        self.assertLess(verification.index("Parent installation ID:"), verification.index("if ! [["))
+        self.assertLess(verification.index("Child installation ID:"), verification.index("if ! [["))
+        self.assertNotIn("GATEWAY_APP_TOKEN", verification)
+        self.assertIn("Verified target installation ID", verification)
+        self.assertIn(
+            "GATEWAY_INSTALLATION_ID: ${{ steps.release-app-token.outputs.installation-id || steps.child-app-token.outputs.installation-id || steps.installation-token.outputs.installation-id || steps.app-token.outputs.installation-id }}",
+            self.apply,
+        )
+
+    def test_gh023_result_is_never_silently_truncated(self):
+        publish = self.apply.split("Publish the sanitized result to the source Issue",1)[1].split("Close a terminal result",1)[0]
+        self.assertIn('result.get("operation") == "rest.installation.repositories.list"', publish)
+        self.assertIn("refusing to publish a partial inventory", publish)
+
+    def test_apply_forwards_actions_variables_permission_to_app_token(self):
+        central = self.apply.split("Mint a single-repository, minimum-permission GitHub App token",1)[1].split("Mint a separate read-only target-scoped App token",1)[0]
+        self.assertIn(
+            "permission-actions-variables: ${{ steps.validate-request.outputs.permission_actions_variables }}",
+            central,
+        )
+        contract=(ROOT/"gateway/api_contract.py").read_text(encoding="utf-8")
+        self.assertIn('"actions_variables": "actions-variables"', contract)
+        self.assertIn('"actions_variables":"read"', contract)
+        self.assertIn('"actions_variables":"write"', contract)
+
+    def test_apply_forwards_workflows_permission_to_app_token_only_when_derived(self):
+        self.assertIn(
+            "permission-workflows: ${{ steps.validate-request.outputs.permission_workflows }}",
+            self.apply,
+        )
+        contract=(ROOT/"gateway/api_contract.py").read_text(encoding="utf-8")
+        self.assertIn('"workflows": "workflows"', contract)
+        self.assertIn('permissions = {**permissions, "workflows": "write"}', contract)
+        self.assertIn("permission-pages: ${{ steps.validate-request.outputs.permission_pages }}", self.apply)
+        self.assertIn('"pages": "pages"', contract)
+        self.assertIn('"pages": "write", "administration": "write"', contract)
+
+    def test_policy_issue_and_commit_reads_use_job_scoped_token(self):
+        policy = (ROOT / ".github/workflows/policy.yml").read_text(encoding="utf-8")
+        branch = policy.split("  branch-name:", 1)[1].split("  commit-messages:", 1)[0]
+        commits = policy.split("  commit-messages:", 1)[1].split("  pr-gate:", 1)[0]
+        self.assertIn("issues: read", branch)
+        self.assertIn("GITHUB_TOKEN: ${{ github.token }}", branch)
+        self.assertNotIn("create-github-app-token", branch)
+        self.assertNotIn("permission-issues: read", branch)
+        self.assertNotIn("steps.gateway-read-token.outputs.token", branch)
+        self.assertIn("pull-requests: read", commits)
+        self.assertIn("contents: read", commits)
+        self.assertIn("GITHUB_TOKEN: ${{ github.token }}", commits)
+        self.assertNotIn("create-github-app-token", commits)
+        self.assertNotIn("gateway-read-token", commits)
+        self.assertNotIn("permission-pull-requests: write", commits)
+
+    def test_apply_reauthenticates_source_issue_with_scoped_gateway_app_token(self):
+        token = self.apply.split("Mint a read-only Gateway App token for source Issue verification", 1)[1].split("\n      - name:", 1)[0]
+        request = self.apply.split("Re-fetch and authenticate the exact source Issue", 1)[1].split("Queue transient source Issue read failure for scheduled retry", 1)[0]
+        self.assertIn("permission-issues: read", token)
+        self.assertIn("permission-metadata: read", token)
+        self.assertIn("repositories: ${{ github.event.repository.name }}", token)
+        self.assertIn("GH_TOKEN: ${{ steps.gateway-source-issue-token.outputs.token }}", request)
+        self.assertNotIn("GH_TOKEN: ${{ github.token }}", request)
+        self.assertNotIn("permission-issues: write", token)
+        self.assertNotIn("permission-actions: write", token)
+
+    def test_apply_revalidates_exact_issue_and_does_not_forward_app_token(self):
+        self.assertIn("EXPECTED_DIGEST",self.apply)
+        self.assertIn("EXPECTED_ACTOR_ID",self.apply)
+        self.assertNotIn("required_reviewers",self.apply)
+        self.assertNotIn("approval queue",self.preview)
+        self.assertNotIn("Record that the request was dispatched",self.preview)
+        self.assertIn("workflow_call:",self.apply)
+        self.assertNotIn("uses: ./.github/workflows/gateway-inbox-apply.yml",self.preview)
+        self.assertIn("gateway-queue:v1",self.preview)
+        self.assertNotIn("github-admin",self.apply)
+        self.assertIn("permission-actions: write",self.apply)
+        self.assertNotIn("search/issues",self.apply)
+        self.assertIn("Reject duplicate request IDs",self.apply)
+        self.assertIn("GH_APP_TOKEN:",self.apply)
+        self.assertIn("GATEWAY_DISCOVERY_TOKEN: ${{ steps.gateway-audit-read-token.outputs.token || steps.gateway-source-read-token.outputs.token || steps.gateway-app-token.outputs.token }}",self.apply)
+        self.assertIn("GATEWAY_APP_ID: ${{ vars.GATEWAY_APP_ID }}",self.apply)
+        self.assertIn("GATEWAY_INSTALLATION_ID: ${{ steps.release-app-token.outputs.installation-id || steps.child-app-token.outputs.installation-id || steps.installation-token.outputs.installation-id || steps.app-token.outputs.installation-id }}",self.apply)
+        self.assertIn("GATEWAY_APP_ID: ${{ vars.GATEWAY_APP_ID }}",self.apply)
+        self.assertIn("GATEWAY_INSTALLATION_ID: ${{ steps.release-app-token.outputs.installation-id || steps.child-app-token.outputs.installation-id || steps.installation-token.outputs.installation-id || steps.app-token.outputs.installation-id }}",self.apply)
+        self.assertNotIn("installation_token",self.apply.lower())
+
+    def test_apply_executor_supports_artifact_backed_release_upload_without_issue_binary(self):
+        self.assertIn("rest.releases.asset_upload_from_artifact", (ROOT/"gateway/api_contract.py").read_text(encoding="utf-8"))
+        executor=(ROOT/"gateway/api_executor.py").read_text(encoding="utf-8")
+        self.assertIn("gh",executor)
+        self.assertIn("artifact_run_id",executor)
+        self.assertIn("sha256",executor)
+        self.assertIn("TemporaryDirectory",executor)
+        self.assertIn("Actions: read", (ROOT/"docs/product/gateway-api-execution.md").read_text(encoding="utf-8"))
+
+    def test_release_artifact_upload_uses_only_actions_read_and_contents_write(self):
+        contract=(ROOT/"gateway/api_contract.py").read_text(encoding="utf-8")
+        self.assertIn('"actions":"read","contents":"write"',contract)
+        self.assertIn("artifact_run_id",contract)
+        self.assertNotIn("permission-secrets:",self.apply)
+
+    def test_preview_comment_renders_literal_status_and_posts_rejection_once(self):
+        preview=(ROOT/".github/workflows/gateway-inbox-preview.yml").read_text(encoding="utf-8")
+        self.assertNotIn("- Status: submitted_to_gateway_apply",preview)
+        self.assertIn("gateway-queue:v1",preview)
+        self.assertIn("gateway-inbox-queue.yml/dispatches",preview)
+        rejected=preview.split("Report rejected request without echoing its contents",1)[1]
+        self.assertEqual(rejected.count('gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments"'),2)
+        self.assertIn("gateway-preview:v1",rejected)
+        self.assertIn("gateway-inbox:v1",rejected)
+        self.assertIn("gateway-result-unconfirmed",rejected)
+        self.assertNotIn("name=gateway-manual-review",rejected)
+        self.assertIn("state_reason=not_planned",rejected)
+        self.assertIn("steps.enqueue.outputs.queued != 'true'",preview)
+        self.assertIn("|| 'admission'",rejected)
+
+    def test_workflow_dispatch_receives_reauthenticated_source_issue_identity(self):
+        request_step=self.apply.split("Re-fetch and authenticate the exact source Issue",1)[1].split("Queue transient source Issue read failure for scheduled retry",1)[0]
+        helper=(ROOT/"scripts/fetch_gateway_source_issue.py").read_text(encoding="utf-8")
+        self.assertIn("scripts/fetch_gateway_source_issue.py",request_step)
+        self.assertIn('user.get("type") != "User"',helper)
+        self.assertIn("actor_login={login}",helper)
+        self.assertIn('output.write(f"actor_login={login}\\n")',helper)
+        self.assertNotIn('output.write(f"actor_login={login}\\\\n")',helper)
+        execute_step=self.apply.split("Execute only the registered GitHub API operation",1)[1].split("Publish the sanitized result",1)[0]
+        self.assertIn("GATEWAY_SOURCE_ISSUE_NUMBER: ${{ inputs.issue_number }}",execute_step)
+        self.assertIn("GATEWAY_ACTOR_ID: ${{ inputs.actor_id }}",execute_step)
+        self.assertIn("GATEWAY_ACTOR_LOGIN: ${{ steps.request.outputs.actor_login }}",execute_step)
+        cli=(ROOT/"gateway/api_cli.py").read_text(encoding="utf-8")
+        self.assertIn("source_issue_number=source_issue_number_int",cli)
+        self.assertIn("actor_login=actor_login",cli)
+
+    def test_only_sanitized_result_is_written_back(self):
+        self.assertIn("gateway-result:v1",self.apply)
+        self.assertIn("Sensitive request data",self.apply)
+        self.assertIn("GATEWAY_APP_SLUG: ${{ steps.gateway-app-token.outputs.app-slug || steps.release-app-token.outputs.app-slug || steps.installation-token.outputs.app-slug || steps.app-token.outputs.app-slug }}",self.apply)
+        result_step=self.apply.split("Publish the sanitized result",1)[1].split("Close a terminal result",1)[0]
+        self.assertIn("Gateway App: {app_slug}[bot]",result_step)
+        self.assertIn("GH_TOKEN: ${{ github.token }}",result_step)
+        self.assertNotIn("steps.gateway-app-token.outputs.token",result_step)
+        self.assertIn('JSON result:\\n" + rendered',result_step)
+        fence = chr(96) * 3 + "json\\n"
+        self.assertNotIn(fence + '" + rendered', result_step)
+        self.assertIn("+'JSON result:\\n'+rendered+'\\n\\n'+marker",self.apply)
+        self.assertNotIn("+'JSON result:\\n" + fence + "'+rendered", self.apply)
         self.assertIn('re.fullmatch(r"[A-Za-z0-9-]+",app_slug)',result_step)
         self.assertNotIn("GATEWAY_APP_PRIVATE_KEY",result_step)
         self.assertNotIn("GH_APP_TOKEN",result_step)
