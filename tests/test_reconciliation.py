@@ -215,6 +215,88 @@ class ReadOnlyReconciliationTests(unittest.TestCase):
         self.assertEqual(decision["close_reason"], "completed")
         self.assertIs(decision["retry_authorized"], False)
 
+    def _issue_update_fixture(self, readback, *, status=200, body=None):
+        body = body or {
+            "state": "closed",
+            "state_reason": "not_planned",
+            "labels": ["gateway-result-unconfirmed"],
+        }
+        request = SimpleNamespace(
+            repository=self.repository,
+            operation="rest.request",
+            params={"method": "PATCH", "path": "/issues/18646", "body": body},
+        )
+        record = {"request_id": "r-issue-update", "request_digest": "e" * 64, "repository": self.repository}
+        result = {"status": "RESULT_UNCONFIRMED", "payload": {"mutation_evidence": [{
+            "accepted": True,
+            "method": "PATCH",
+            "path": f"repos/{self.repository}/issues/18646",
+            "outcome": "accepted",
+        }]}}
+        calls = []
+
+        def read_public(repository, path):
+            calls.append((repository, path))
+            if path == f"/repos/{self.repository}":
+                return 200, {"private": False, "default_branch": "main"}
+            if path == f"/repos/{self.repository}/issues/18646":
+                return status, readback
+            raise AssertionError(path)
+
+        return request, record, result, read_public, calls
+
+    def test_issue_update_postcondition_is_verified_by_exact_get(self):
+        issue = {
+            "state": "closed",
+            "state_reason": "not_planned",
+            "labels": [{"name": "gateway-result-unconfirmed"}],
+        }
+        request, record, result, read_public, calls = self._issue_update_fixture(issue)
+        decision = diagnose_read_only(request, record, result, read_public)
+        self.assertEqual(decision["status"], "resolved")
+        self.assertEqual(decision["reason_code"], ReasonCode.SEMANTIC_POSTCONDITION_VERIFIED.value)
+        self.assertEqual(decision["close_reason"], "completed")
+        self.assertEqual(decision["evidence"]["verified_fields"], ["state", "state_reason", "labels"])
+        self.assertEqual(len(calls), 2)
+        self.assertIs(decision["retry_authorized"], False)
+
+    def test_issue_update_state_mismatch_stays_unresolved(self):
+        issue = {
+            "state": "open",
+            "state_reason": None,
+            "labels": [{"name": "gateway-result-unconfirmed"}],
+        }
+        request, record, result, read_public, _calls = self._issue_update_fixture(issue)
+        decision = diagnose_read_only(request, record, result, read_public)
+        self.assertEqual(decision["status"], "unresolved")
+        self.assertIs(decision["retry_authorized"], False)
+
+    def test_issue_update_label_mismatch_stays_unresolved(self):
+        issue = {"state": "closed", "state_reason": "not_planned", "labels": []}
+        request, record, result, read_public, _calls = self._issue_update_fixture(issue)
+        decision = diagnose_read_only(request, record, result, read_public)
+        self.assertEqual(decision["status"], "unresolved")
+        self.assertIs(decision["retry_authorized"], False)
+
+    def test_issue_update_unavailable_readback_stays_unresolved(self):
+        request, record, result, read_public, _calls = self._issue_update_fixture({}, status=404)
+        decision = diagnose_read_only(request, record, result, read_public)
+        self.assertEqual(decision["status"], "unresolved")
+        self.assertIs(decision["retry_authorized"], False)
+
+    def test_issue_update_unsupported_fields_are_rejected_before_readback(self):
+        body = {
+            "state": "closed",
+            "state_reason": "not_planned",
+            "labels": ["gateway-result-unconfirmed"],
+            "title": "not allowed by this verifier",
+        }
+        request, record, result, read_public, calls = self._issue_update_fixture({}, body=body)
+        decision = diagnose_read_only(request, record, result, read_public)
+        self.assertEqual(decision["status"], "unresolved")
+        self.assertEqual(len(calls), 1)
+        self.assertIs(decision["retry_authorized"], False)
+
     def _update_branch_fixture(
         self, *, old_head, head, observed_base, current_base=None,
         ahead_by=12, behind_by=0, parents=None, labels=None, author="mojtaba-repository-automation[bot]",
