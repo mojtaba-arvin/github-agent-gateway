@@ -227,7 +227,6 @@
                     "type": "string",
                     "enum": [
                       "8c2fb383426f0c8123d285a7e80034011f2c8adf",
-                      "7176bfa1abe557fa8dedac64aa273c56201ea761",
                       "2a4f666e054a3973f2c461c8621ea45b2e12068e",
                       "b00b2acac7c59a15b074aa71c5a049b4d317ac7b",
                       "b1fe300e15876651e47d5302eb70f2abca2c988c",
@@ -291,7 +290,7 @@
                       "069145619687583c7f3bf0143cf6dc9c0007e9d5"
                     ],
                     "pattern": "^[0-9a-f]{40}$",
-                    "description": "Exact approved immutable Bootstrap 1.2.3 release commit 8c2fb383426f0c8123d285a7e80034011f2c8adf for new existing-consumer Template Update requests; the release manifest binds functional source commit 4425b2a7695008e03a6a14f072566727ee01992f and Gateway child v0.8.3 at e2735e19014b2be88633d346fc465056b153a3f2. Older immutable revisions are compatibility-only and require the exact existing PR binding for Preview or exact prior Preview bindings for Apply. The 7176bfa1abe557fa8dedac64aa273c56201ea761 revision is preview-only and cannot authorize Apply; execution rejects it for Apply.",
+                    "description": "Exact approved immutable Bootstrap 1.2.3 release commit 8c2fb383426f0c8123d285a7e80034011f2c8adf for new existing-consumer Template Update requests; the release manifest binds functional source commit 4425b2a7695008e03a6a14f072566727ee01992f and Gateway child v0.8.3 at e2735e19014b2be88633d346fc465056b153a3f2. Older immutable revisions are compatibility-only and require the exact existing PR binding for Preview or exact prior Preview bindings for Apply.",
                     "default": "8c2fb383426f0c8123d285a7e80034011f2c8adf"
                   },
                   "existing_pr": {
@@ -369,7 +368,6 @@
                     "type": "string",
                     "enum": [
                       "8c2fb383426f0c8123d285a7e80034011f2c8adf",
-                      "7176bfa1abe557fa8dedac64aa273c56201ea761",
                       "2a4f666e054a3973f2c461c8621ea45b2e12068e",
                       "b00b2acac7c59a15b074aa71c5a049b4d317ac7b",
                       "b1fe300e15876651e47d5302eb70f2abca2c988c",
@@ -433,7 +431,7 @@
                       "069145619687583c7f3bf0143cf6dc9c0007e9d5"
                     ],
                     "pattern": "^[0-9a-f]{40}$",
-                    "description": "Exact approved immutable Bootstrap 1.2.3 release commit 8c2fb383426f0c8123d285a7e80034011f2c8adf for new existing-consumer Template Update requests; the release manifest binds functional source commit 4425b2a7695008e03a6a14f072566727ee01992f and Gateway child v0.8.3 at e2735e19014b2be88633d346fc465056b153a3f2. Older immutable revisions are compatibility-only and require the exact existing PR binding for Preview or exact prior Preview bindings for Apply. The 7176bfa1abe557fa8dedac64aa273c56201ea761 revision is preview-only and cannot authorize Apply; execution rejects it for Apply.",
+                    "description": "Exact approved immutable Bootstrap 1.2.3 release commit 8c2fb383426f0c8123d285a7e80034011f2c8adf for new existing-consumer Template Update requests; the release manifest binds functional source commit 4425b2a7695008e03a6a14f072566727ee01992f and Gateway child v0.8.3 at e2735e19014b2be88633d346fc465056b153a3f2. Older immutable revisions are compatibility-only and require the exact existing PR binding for Preview or exact prior Preview bindings for Apply.",
                     "default": "8c2fb383426f0c8123d285a7e80034011f2c8adf"
                   },
                   "destination_base_sha": {
