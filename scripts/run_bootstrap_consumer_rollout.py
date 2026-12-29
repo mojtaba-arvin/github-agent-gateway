@@ -275,6 +275,24 @@ def _template_source_pin_status(
     }
 
 
+def _template_source_candidate_allowed(
+    candidate_source: str,
+    *,
+    mode: str,
+    preview_source_commit: str = "",
+) -> bool:
+    """Keep preview-only source pins out of Apply while allowing exact Preview planning."""
+    candidate = candidate_source.strip() if isinstance(candidate_source, str) else ""
+    preview = preview_source_commit.strip() if isinstance(preview_source_commit, str) else ""
+    if mode == "preview" and preview:
+        return bool(
+            candidate
+            and candidate == preview
+            and candidate in BOOTSTRAP_TEMPLATE_PREVIEW_SOURCE_COMMITS
+        )
+    return bool(candidate and candidate in BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS)
+
+
 def _app_jwt(app_id: int, private_key: str) -> str:
     try:
         import jwt
@@ -960,7 +978,9 @@ def run() -> int:
                 if not isinstance(target, dict) or target.get("release_commit") != expected_source:
                     raise RolloutError("CLASSIFIED_RELEASE_SOURCE_CHANGED")
                 candidate_source = target.get("release_commit")
-            if isinstance(candidate_source, str) and candidate_source in BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS:
+            if isinstance(candidate_source, str) and _template_source_candidate_allowed(
+                candidate_source, mode=rollout_mode, preview_source_commit=preview_source_commit
+            ):
                 root = Path(source_root).resolve()
                 if not root.is_dir():
                     raise RolloutError("BOOTSTRAP_SOURCE_CHECKOUT_MISSING")
