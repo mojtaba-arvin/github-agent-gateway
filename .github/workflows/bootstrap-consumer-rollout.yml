@@ -68,6 +68,8 @@ jobs:
       BOOTSTRAP_REPORT_MODE: ${{ github.event_name == 'schedule' && 'preview' || inputs.mode || 'preview' }}
       BOOTSTRAP_TEMPLATE_PREVIEW_SOURCE_COMMIT: ${{ inputs.preview_source_commit || '' }}
       BOOTSTRAP_REPORT_DIR: artifacts/bootstrap-consumer-rollout-report
+      # The runner and post-run hash/read-back steps share this path at job scope.
+      BOOTSTRAP_ROLLOUT_REPORT_DIR: artifacts/bootstrap-consumer-rollout-report
       BOOTSTRAP_REPORT_SCOPE_EXPANDED: ${{ inputs.scope_expanded || 'false' }}
     steps:
       - name: Check out protected Gateway source
