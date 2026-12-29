@@ -96,9 +96,11 @@ class V123AuditClient(AuditClient):
         super().__init__()
         manifest = json.loads(base64.b64decode(self.manifest))
         manifest["template_provenance"] = {
+            "source_repository": "mojtaba-arvin/github-repository-bootstrap",
             "source_commit": "92b040156a49e87f9dce5b8cb03bfb64d4ae9659"
         }
         manifest["applied_state"] = {
+            "source_repository": "mojtaba-arvin/github-repository-bootstrap",
             "source_commit": source_commit or self.SOURCE_COMMIT
         }
         self.manifest = base64.b64encode(json.dumps(manifest).encode()).decode()
@@ -143,7 +145,7 @@ class V123AuditClient(AuditClient):
                 tree_paths.append(self.extra_path)
             return {
                 "truncated": False,
-                "tree": [{"path": item, "type": "blob"} for item in tree_paths],
+                "tree": [{"path": item, "type": "blob", "mode": "100644"} for item in tree_paths],
             }
         if "/contents/branch-policy.json?" in path:
             if not self.include_attestation:
