@@ -135,7 +135,7 @@ def _validate_state(state: dict[str, Any]) -> None:
         and type(admission_run_attempt) is int and admission_run_attempt > 0
         and isinstance(admission_workflow_ref, str)
         and re.fullmatch(
-            r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/\\.github/workflows/gateway-inbox-batch-admission\\.yml@refs/heads/main",
+            r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/\.github/workflows/gateway-inbox-batch-admission\.yml@refs/heads/main",
             admission_workflow_ref,
         ) is not None
     )
