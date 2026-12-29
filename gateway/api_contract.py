@@ -141,10 +141,16 @@ BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS = frozenset({
     "dd88da09f93df369efea093e99c3cc1a148c1951",
 })
 
+# Exact source revisions approved for read-only Preview; never authorize Apply.
+BOOTSTRAP_TEMPLATE_PREVIEW_SOURCE_COMMITS = frozenset({
+    "7176bfa1abe557fa8dedac64aa273c56201ea761",
+})
+
 # These immutable Template Update consumers destructure the complete three-value
 # Gateway source contract. Older approved revisions still use the two-value shape.
 BOOTSTRAP_TEMPLATE_UPDATE_THREE_VALUE_SOURCE_COMMITS = frozenset({
     BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
+    "7176bfa1abe557fa8dedac64aa273c56201ea761",
     "75fb12ba67215479cb8a706900b64f2b5318c1fc",
     "9e297a267ea102606bc31cdea201d23c57e8c0a8",
     "20bbb2863a341c8cf78095afef59fff6f3b9f6b7",
