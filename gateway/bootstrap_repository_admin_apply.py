@@ -29,6 +29,7 @@ BOOTSTRAP_BRANCH_POLICY_SOURCE_REGISTRY = {
     # Legacy v1.0.4 source and the self-adopted candidate commit both map to
     # the same exact branch-enforcement contract.
     "92b040156a49e87f9dce5b8cb03bfb64d4ae9659": {
+        "source_commit": "92b040156a49e87f9dce5b8cb03bfb64d4ae9659",
         "version": "v1.0.4",
         "workflow_path": ".github/workflows/branch-name-enforcement.yml",
         "workflow_blob_sha": "9c815d0f3c0095ce833e3f70ac67fcf4feaa782b",
@@ -36,6 +37,7 @@ BOOTSTRAP_BRANCH_POLICY_SOURCE_REGISTRY = {
         "enforcer_blob_sha": "4f9001029885575760609c3309330a7c1e75cafa",
     },
     "7851d6633de8749b8567cd02bcc12e2fa36025fd": {
+        "source_commit": "7851d6633de8749b8567cd02bcc12e2fa36025fd",
         "version": "v1.0.4",
         "workflow_path": ".github/workflows/branch-name-enforcement.yml",
         "workflow_blob_sha": "9c815d0f3c0095ce833e3f70ac67fcf4feaa782b",
@@ -43,6 +45,7 @@ BOOTSTRAP_BRANCH_POLICY_SOURCE_REGISTRY = {
         "enforcer_blob_sha": "4f9001029885575760609c3309330a7c1e75cafa",
     },
     "8c2fb383426f0c8123d285a7e80034011f2c8adf": {
+        "source_commit": "8c2fb383426f0c8123d285a7e80034011f2c8adf",
         "version": "v1.2.3",
         "workflow_path": ".github/workflows/branch-name-enforcement.yml",
         "workflow_blob_sha": "4847e872fc6d97848e82336e342cf9288422376b",
