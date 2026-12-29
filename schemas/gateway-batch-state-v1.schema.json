@@ -207,7 +207,7 @@
     "admission_workflow_ref": {
       "type": "string",
       "maxLength": 512,
-      "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/\\.github/workflows/gateway-inbox-batch-admission\\.yml@refs/heads/main$"
+      "pattern": "^(?:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/\\.github/workflows/gateway-inbox-batch-admission\\.yml@refs/heads/main)?$"
     }
   }
 }
