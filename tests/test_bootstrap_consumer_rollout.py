@@ -493,6 +493,7 @@ class BootstrapConsumerRolloutTests(unittest.TestCase):
             "contract_version": 1,
             "operation": "template_update_preview",
             "source_commit": BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
+            "profile": "standard-agent",
         })
 
     def test_apply_request_contains_only_the_exact_preview_binding(self):
@@ -514,7 +515,7 @@ class BootstrapConsumerRolloutTests(unittest.TestCase):
         self.assertEqual(request.params["plan_digest"], binding["plan_digest"])
         self.assertEqual(request.params["idempotency_key"], binding["idempotency_key"])
         self.assertEqual(set(request.params), {
-            "contract_version", "operation", "source_commit",
+            "contract_version", "operation", "source_commit", "profile",
             "destination_base_sha", "plan_digest", "idempotency_key",
         })
 
