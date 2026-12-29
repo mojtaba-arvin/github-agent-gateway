@@ -10,9 +10,11 @@ The format follows the categories in the [Gateway product release policy](docs/p
 - Add GH-008 `rest.releases.create_evidence` for exact T02 workflow-bound preflight/measured/claim evidence Releases, with annotated-tag ancestry, fixed body markers, idempotency, and exact read-back; keep versioned Release operations unchanged.
 
 ### Changed
+- Fence primary and recovery `gateway-result:v1` JSON payloads in Issue comments while preserving the exact payload and compatibility with legacy unfenced comments.
 - Advance GH-021 initial-adoption Preview/Apply to immutable Bootstrap v1.2.1 release commit `b00b2acac7c59a15b074aa71c5a049b4d317ac7b`; retain Bootstrap v1.0.13 `876d8c1164c120be2a3c0fba8c6c67045ab32bc2` and earlier approved sources only for exact already-bound Apply plans. Keep the existing-adopter Template Update and immutable self-adoption engine contracts unchanged.
 
 ### Fixed
+- Classify allow-listed Bootstrap capability-base failures as stable, sanitized diagnostics so known fail-closed Preview blockers are actionable without exposing raw target details.
 - Send the bounded unadmitted-request GraphQL metadata search through `POST /graphql` with compact JSON variables; retain the 25-result page bound, metadata-only fields, and 1 MB response guard.
 
 ## [0.8.4] - 2026-12-28
