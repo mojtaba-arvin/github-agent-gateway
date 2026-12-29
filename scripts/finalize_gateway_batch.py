@@ -137,7 +137,7 @@ def collect_stage_timing(
         )
     except BatchTimingError:
         return incomplete_stage_timing("WORKFLOW_TIMING_VALIDATION_FAILED")
-    except RuntimeError:
+    except (RuntimeError, ValueError, TypeError):
         return incomplete_stage_timing("WORKFLOW_TIMING_READBACK_UNAVAILABLE")
 
 
