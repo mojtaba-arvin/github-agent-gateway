@@ -461,7 +461,7 @@ def main() -> int:
                 token, repository, state,
                 current_run_id=current_run_id,
                 current_run_attempt=current_run_attempt,
-                expected_worker_count=batch.worker_count,
+                expected_worker_count=min(batch.worker_count, len(batch.target_groups())),
                 terminal_state_readback_at=terminal_state_readback_at,
             ),
         )
@@ -626,7 +626,7 @@ def main() -> int:
                 token, repository, state,
                 current_run_id=current_run_id,
                 current_run_attempt=current_run_attempt,
-                expected_worker_count=batch.worker_count,
+                expected_worker_count=min(batch.worker_count, len(batch.target_groups())),
                 terminal_state_readback_at=terminal_state_readback_at,
             ),
         )
@@ -665,7 +665,7 @@ def main() -> int:
                 token, repository, state,
                 current_run_id=current_run_id,
                 current_run_attempt=current_run_attempt,
-                expected_worker_count=batch.worker_count,
+                expected_worker_count=min(batch.worker_count, len(batch.target_groups())),
                 terminal_state_readback_at=state_comment_created_at,
             ),
         )
