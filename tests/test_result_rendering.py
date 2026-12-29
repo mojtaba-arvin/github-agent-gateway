@@ -86,6 +86,12 @@ class ResultRenderingTests(unittest.TestCase):
         self.assertIn('"run_url":"https://github.com/example/repo/actions/runs/123"', rendered)
         self.assertIn('"markdown_like":"[GH-001](https://example.test/a_(b))"', rendered)
 
+    def test_primary_and_recovery_publishers_fence_json_to_prevent_github_autolinks(self):
+        workflow = (ROOT / ".github/workflows/gateway-inbox-apply.yml").read_text(encoding="utf-8")
+        self.assertEqual(workflow.count("JSON result:\\n\`\`\`json\\n"), 2)
+        self.assertIn(' + rendered + "\\n\`\`\`")', workflow)
+        self.assertIn("+rendered+'\\n\`\`\`\\n\\n'+marker)", workflow)
+
     def test_result_json_extractor_accepts_legacy_and_rejects_malformed_fences(self):
         payload = {"status": "ok", "data": {"items": [1, 2], "quote": 'a"b\\c'}}
         raw = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
