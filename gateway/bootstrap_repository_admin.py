@@ -59,6 +59,7 @@ def _destination_branch_policy_attestation_observation(
     merge_sha: str,
     manifest: dict[str, Any],
     source_contract: dict[str, Any],
+    default_branch: str,
     require_attestation: bool,
 ) -> dict[str, Any] | None:
     """Verify a destination-owned branch-policy attestation without executing target code.
@@ -181,7 +182,7 @@ def _destination_branch_policy_attestation_observation(
             raise ValueError("selected destination validator is not correctly bound")
 
         pattern = re.compile(branch_pattern)
-        if not pattern.fullmatch("main"):
+        if not pattern.fullmatch(default_branch):
             raise ValueError("destination branch pattern does not accept the repository default branch")
         for issue_number in ("1", "123456"):
             candidate = preferred_template.replace("{issue_number}", issue_number)
@@ -362,6 +363,7 @@ def _branch_enforcement_observation(
         merge_sha=merge_sha,
         manifest=manifest,
         source_contract=source_contract,
+        default_branch=default_branch,
         require_attestation=source_contract.get("version") == "v1.2.3",
     )
     if attestation_result is not None:
