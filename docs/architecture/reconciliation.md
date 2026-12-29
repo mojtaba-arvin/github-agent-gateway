@@ -86,3 +86,7 @@ The test suite includes:
 ## Targeted re-diagnosis of finalized unconfirmed receipts
 
 A manual workflow dispatch may select one exact closed `gateway-result-unconfirmed` Issue for a fresh operation-specific read-only diagnosis after a verifier is added or corrected. This exception is limited to the exact supplied Issue number; scheduled manual-review scans do not reopen or sweep closed receipts. The diagnosis may update the reconciliation receipt, but it does not reopen the request, replay a mutation, or authorize Apply by itself. A retry is permitted only when the latest reconciliation receipt explicitly sets `retry_authorized: true`, the target read-back proves the safe retry condition, and the original semantic idempotency key is preserved.
+
+### Issue update postconditions
+
+The generic REST verifier supports only a narrow issue-close contract for `PATCH /issues/{issue_number}`: `state=closed`, `state_reason=completed|not_planned`, and an optional exact `labels` set. Reconciliation performs a fresh public GET of the exact issue endpoint and verifies every requested field. Unsupported body fields, unavailable read-back, or any mismatch remain unresolved with retry disabled. This verifier does not authorize or replay a mutation.

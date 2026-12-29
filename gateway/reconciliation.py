@@ -1737,7 +1737,29 @@ def diagnose_read_only(
     elif operation == "rest.request":
         method = str(params.get("method") or "").upper()
         path = str(params.get("path") or "")
-        if not (method == "PUT" and path == "/immutable-releases" and params.get("body") is None):
+        body = params.get("body")
+        if method == "PUT" and path == "/immutable-releases" and body is None:
+            pass
+        elif method == "PATCH" and path.startswith("/issues/"):
+            issue_number = path.removeprefix("/issues/")
+            allowed_fields = {"state", "state_reason", "labels"}
+            labels = body.get("labels") if isinstance(body, dict) else None
+            if (
+                not issue_number.isdigit()
+                or issue_number.startswith("0")
+                or not isinstance(body, dict)
+                or not body
+                or set(body) - allowed_fields
+                or body.get("state") != "closed"
+                or body.get("state_reason") not in {"completed", "not_planned"}
+                or ("labels" in body and (
+                    not isinstance(labels, list)
+                    or any(not isinstance(label, str) or not label.strip() for label in labels)
+                    or len(labels) != len(set(labels))
+                ))
+            ):
+                return _unresolved(reason_code, "Issue update postcondition is outside the registered state, close-reason, and label verifier contract.")
+        else:
             return _unresolved(reason_code, "No registered read-only verifier exists for this REST request.")
     elif operation == "rest.refs.delete":
         ref = str(params.get("ref") or "")
@@ -1845,24 +1867,72 @@ def diagnose_read_only(
         }
 
     if operation == "rest.request":
-        read_status, readback = read_public(repository, f"/repos/{owner}/{name}/immutable-releases")
-        if read_status == 200 and isinstance(readback, dict) and readback.get("enabled") is True:
+        method = str(params.get("method") or "").upper()
+        path = str(params.get("path") or "")
+        body = params.get("body")
+        if method == "PUT" and path == "/immutable-releases":
+            read_status, state = read_public(repository, f"/repos/{owner}/{name}/immutable-releases")
+            if read_status == 200 and isinstance(state, dict) and state.get("enabled") is True:
+                return {
+                    "status": "resolved", "reason_code": ReasonCode.SEMANTIC_POSTCONDITION_VERIFIED.value,
+                    "reason": "The exact immutable-release postcondition is present on the public target.",
+                    "resolution": "semantic_postcondition_verified", "close_reason": "completed",
+                    "evidence": {"readback_path": "/immutable-releases", "verified_fields": ["enabled"], "enabled": True},
+                    "retry_authorized": False,
+                }
+            if read_status == 200 and isinstance(state, dict) and state.get("enabled") is False:
+                return {
+                    "status": "resolved", "reason_code": ReasonCode.NO_REACHABLE_CHANGE.value,
+                    "reason": "The exact immutable-release read-back proves the requested setting is not enabled; no requested postcondition is present and no replay is authorized.",
+                    "resolution": "no_reachable_change", "close_reason": "not_planned",
+                    "evidence": {"readback_path": "/immutable-releases", "verified_fields": ["enabled"], "enabled": False},
+                    "retry_authorized": False,
+                }
+            return _unresolved(ReasonCode.READBACK_UNAVAILABLE.value, "The immutable-release endpoint did not return a complete enabled boolean; semantic reconciliation remains unresolved.")
+        if method == "PATCH" and path.startswith("/issues/"):
+            issue_number = path.removeprefix("/issues/")
+            issue_path = f"/repos/{owner}/{name}/issues/{issue_number}"
+            read_status, issue = read_public(repository, issue_path)
+            if read_status != 200 or not isinstance(issue, dict):
+                return _unresolved(ReasonCode.READBACK_UNAVAILABLE.value, "Issue update read-back is unavailable; mutation outcome remains unresolved.")
+            expected_labels = set(body.get("labels", [])) if "labels" in body else None
+            labels_value = issue.get("labels")
+            if expected_labels is not None and (
+                not isinstance(labels_value, list)
+                or any(not isinstance(item, dict) or not isinstance(item.get("name"), str) for item in labels_value)
+            ):
+                return _unresolved(ReasonCode.READBACK_UNAVAILABLE.value, "Issue update read-back omitted a complete label list.")
+            actual_labels = {
+                item.get("name")
+                for item in (labels_value if isinstance(labels_value, list) else [])
+                if isinstance(item, dict) and isinstance(item.get("name"), str)
+            }
+            state_matches = issue.get("state") == body["state"]
+            reason_matches = issue.get("state_reason") == body["state_reason"]
+            labels_match = expected_labels is None or actual_labels == expected_labels
+            if not (state_matches and reason_matches and labels_match):
+                return _unresolved(
+                    reason_code,
+                    "Issue update read-back does not match the requested state, close reason, and label set.",
+                )
+            verified_fields = ["state", "state_reason"]
+            if expected_labels is not None:
+                verified_fields.append("labels")
             return {
-                "status": "resolved", "reason_code": ReasonCode.SEMANTIC_POSTCONDITION_VERIFIED.value,
-                "reason": "The exact immutable-release postcondition is present on the public target.",
-                "resolution": "semantic_postcondition_verified", "close_reason": "completed",
-                "evidence": {"readback_path": "/immutable-releases", "verified_fields": ["enabled"], "enabled": True},
+                "status": "resolved",
+                "reason_code": ReasonCode.SEMANTIC_POSTCONDITION_VERIFIED.value,
+                "reason": "The exact issue GET read-back matches every supported requested postcondition.",
+                "resolution": "semantic_postcondition_verified",
+                "close_reason": "completed",
+                "evidence": {
+                    "readback_path": issue_path,
+                    "verified_fields": verified_fields,
+                    "state": body["state"],
+                    "state_reason": body["state_reason"],
+                    "labels": sorted(expected_labels) if expected_labels is not None else None,
+                },
                 "retry_authorized": False,
             }
-        if read_status == 200 and isinstance(readback, dict) and readback.get("enabled") is False:
-            return {
-                "status": "resolved", "reason_code": ReasonCode.NO_REACHABLE_CHANGE.value,
-                "reason": "The exact immutable-release read-back proves the requested setting is not enabled; no requested postcondition is present and no replay is authorized.",
-                "resolution": "no_reachable_change", "close_reason": "not_planned",
-                "evidence": {"readback_path": "/immutable-releases", "verified_fields": ["enabled"], "enabled": False},
-                "retry_authorized": False,
-            }
-        return _unresolved(ReasonCode.READBACK_UNAVAILABLE.value, "The immutable-release endpoint did not return a complete enabled boolean; semantic reconciliation remains unresolved.")
 
     if operation == "rest.refs.delete":
         default_branch = metadata.get("default_branch")
