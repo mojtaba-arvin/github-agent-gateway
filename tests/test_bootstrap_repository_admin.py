@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import unittest
 from types import SimpleNamespace
@@ -23,6 +24,7 @@ class AuditClient:
         manifest = {
             "repository": "mojtaba-arvin/resilient-delivery",
             "schema_version": 2,
+            "template_provenance": {"source_commit": "92b040156a49e87f9dce5b8cb03bfb64d4ae9659"},
             "repository_administration": {"desired": {
                 "allow_auto_merge": True, "delete_branch_on_merge": True,
                 "merge_methods": "PRESERVE_EXISTING", "rulesets": "PRESERVE_EXISTING",
@@ -34,6 +36,11 @@ class AuditClient:
         return ({"id": 55, "app_id": 77, "permissions": self.permissions}, {})
 
     def get(self, path):
+        if "/git/trees/" in path:
+            return {"truncated": False, "tree": [
+                {"path": ".github/workflows/branch-name-enforcement.yml", "type": "blob"},
+                {"path": "scripts/enforce_branch_name.py", "type": "blob"},
+            ]}
         if path.endswith("/pulls/12"):
             return {"state": "closed", "merged": True, "merge_commit_sha": MERGE_SHA,
                     "base": {"ref": "main", "repo": {"full_name": "mojtaba-arvin/resilient-delivery"}}}
@@ -69,6 +76,94 @@ class AuditClient:
 
     def paginate(self, path):
         return [{"id": 4, "name": "required-checks", "enforcement": "active", "rules": []}]
+
+
+class V123AuditClient(AuditClient):
+    SOURCE_COMMIT = "8c2fb383426f0c8123d285a7e80034011f2c8adf"
+    WORKFLOW_SHA = "4847e872fc6d97848e82336e342cf9288422376b"
+    ENFORCER_SHA = "aadc0be8f79c9d4465ae47b85ab75937639feff4"
+    LOADER_SHA = "1c00ec2016c230f80841cbe9f82f0e2f7fd5f95f"
+
+    def __init__(
+        self,
+        *,
+        include_attestation=True,
+        tamper_path=None,
+        extra_path=None,
+        preferred_template="docs/issue-{issue_number}",
+        source_commit=None,
+    ):
+        super().__init__()
+        manifest = json.loads(base64.b64decode(self.manifest))
+        manifest["template_provenance"] = {
+            "source_repository": "mojtaba-arvin/github-repository-bootstrap",
+            "source_commit": "92b040156a49e87f9dce5b8cb03bfb64d4ae9659"
+        }
+        manifest["applied_state"] = {
+            "source_repository": "mojtaba-arvin/github-repository-bootstrap",
+            "source_commit": source_commit or self.SOURCE_COMMIT
+        }
+        self.manifest = base64.b64encode(json.dumps(manifest).encode()).decode()
+        self.include_attestation = include_attestation
+        self.extra_path = extra_path
+        self.files = {
+            ".github/workflows/branch-name-enforcement.yml": "workflow contract\n",
+            "scripts/enforce_branch_name.py": "pinned enforcer contract\n",
+            "scripts/branch_name_policy.py": "pinned policy loader contract\n",
+            "scripts/validate_branch_name.py": "destination validator adapter\n",
+            "docs/branch-naming-policy.md": "destination branch policy\n",
+        }
+        self.file_shas = {
+            ".github/workflows/branch-name-enforcement.yml": self.WORKFLOW_SHA,
+            "scripts/enforce_branch_name.py": self.ENFORCER_SHA,
+            "scripts/branch_name_policy.py": self.LOADER_SHA,
+        }
+        bound_files = {
+            path: hashlib.sha256(text.encode("utf-8")).hexdigest()
+            for path, text in self.files.items()
+        }
+        attestation = {
+            "schema_version": 1,
+            "branch_pattern": r"^(main|(?:feat|fix|docs)/issue-[1-9][0-9]*)$",
+            "preferred_branch_template": preferred_template,
+            "validator": {
+                "path": "scripts/validate_branch_name.py",
+                "sha256": bound_files["scripts/validate_branch_name.py"],
+            },
+            "bound_files": bound_files,
+        }
+        self.attestation = json.dumps(attestation, sort_keys=True)
+        if tamper_path:
+            self.files[tamper_path] += "tampered\n"
+
+    def get(self, path):
+        if "/git/trees/" in path:
+            tree_paths = list(self.files)
+            if self.include_attestation:
+                tree_paths.append("branch-policy.json")
+            if self.extra_path:
+                tree_paths.append(self.extra_path)
+            return {
+                "truncated": False,
+                "tree": [{"path": item, "type": "blob", "mode": "100644"} for item in tree_paths],
+            }
+        if "/contents/branch-policy.json?" in path:
+            if not self.include_attestation:
+                raise GitHubAPIError(404, "Branch policy attestation not found")
+            return {
+                "encoding": "base64",
+                "content": base64.b64encode(self.attestation.encode()).decode(),
+                "sha": "d" * 40,
+            }
+        if "/contents/" in path and "?ref=" in path:
+            relative = path.split("/contents/", 1)[1].split("?ref=", 1)[0]
+            if relative in self.files:
+                return {
+                    "encoding": "base64",
+                    "content": base64.b64encode(self.files[relative].encode()).decode(),
+                    "sha": self.file_shas.get(relative, "e" * 40),
+                }
+        return super().get(path)
 
 
 def request():
@@ -256,6 +351,81 @@ class BootstrapRepositoryAdminTests(unittest.TestCase):
         self.assertEqual(data["reason"], "LEGACY_MANIFEST_HAS_NO_REPOSITORY_ADMINISTRATION_CONTRACT")
         self.assertIsNone(data["desired"])
         self.assertTrue(all(type(value) is bool for value in data["observed"]["settings"].values()))
+
+    def test_v123_uses_applied_source_commit_and_validates_destination_attestation(self):
+        result = execute(request(), client=V123AuditClient(),
+            target_info={"full_name": "mojtaba-arvin/resilient-delivery", "id": 123, "default_branch": "main",
+                "owner": {"login": "mojtaba-arvin", "type": "User"},
+                "allow_auto_merge": True, "delete_branch_on_merge": True, "allow_merge_commit": True,
+                "allow_rebase_merge": True, "allow_squash_merge": True},
+            repository_id=123, target_app_id=77, target_installation_id=55, gateway_sha=GATEWAY_SHA)
+        data = result["data"]
+        branch = data["branch_enforcement"]
+        self.assertEqual((data["audit_status"], data["status"]), ("OBSERVED", "MATCH"))
+        self.assertEqual(branch["status"], "POST_CREATE_CLEANUP_VERIFIED")
+        self.assertEqual(branch["pinned_source_commit"], V123AuditClient.SOURCE_COMMIT)
+        self.assertTrue(branch["pinned_blob_shas_verified"])
+        self.assertTrue(branch["destination_attestation_verified"])
+        self.assertTrue(branch["bound_files_sha256_verified"])
+        self.assertEqual(branch["validator_path"], "scripts/validate_branch_name.py")
+        self.assertEqual(branch["preferred_branch_template"], "docs/issue-{issue_number}")
+
+    def test_v123_missing_destination_attestation_fails_closed(self):
+        result = execute(request(), client=V123AuditClient(include_attestation=False),
+            target_info={"full_name": "mojtaba-arvin/resilient-delivery", "id": 123, "default_branch": "main",
+                "owner": {"login": "mojtaba-arvin", "type": "User"},
+                "allow_auto_merge": True, "delete_branch_on_merge": True, "allow_merge_commit": True,
+                "allow_rebase_merge": True, "allow_squash_merge": True},
+            repository_id=123, target_app_id=77, target_installation_id=55, gateway_sha=GATEWAY_SHA)
+        branch = result["data"]["branch_enforcement"]
+        self.assertEqual(branch["status"], "NOT_CONFIGURED")
+        self.assertEqual(branch["reason"], "DESTINATION_BRANCH_POLICY_ATTESTATION_MISSING")
+
+    def test_v123_stale_bound_file_sha256_fails_closed(self):
+        result = execute(request(), client=V123AuditClient(tamper_path="scripts/validate_branch_name.py"),
+            target_info={"full_name": "mojtaba-arvin/resilient-delivery", "id": 123, "default_branch": "main",
+                "owner": {"login": "mojtaba-arvin", "type": "User"},
+                "allow_auto_merge": True, "delete_branch_on_merge": True, "allow_merge_commit": True,
+                "allow_rebase_merge": True, "allow_squash_merge": True},
+            repository_id=123, target_app_id=77, target_installation_id=55, gateway_sha=GATEWAY_SHA)
+        branch = result["data"]["branch_enforcement"]
+        self.assertEqual(branch["status"], "NOT_CONFIGURED")
+        self.assertEqual(branch["reason"], "DESTINATION_BRANCH_POLICY_ATTESTATION_INVALID")
+
+    def test_v123_unbound_branch_policy_file_fails_closed(self):
+        result = execute(request(), client=V123AuditClient(extra_path="scripts/policy.py"),
+            target_info={"full_name": "mojtaba-arvin/resilient-delivery", "id": 123, "default_branch": "main",
+                "owner": {"login": "mojtaba-arvin", "type": "User"},
+                "allow_auto_merge": True, "delete_branch_on_merge": True, "allow_merge_commit": True,
+                "allow_rebase_merge": True, "allow_squash_merge": True},
+            repository_id=123, target_app_id=77, target_installation_id=55, gateway_sha=GATEWAY_SHA)
+        branch = result["data"]["branch_enforcement"]
+        self.assertEqual(branch["status"], "NOT_CONFIGURED")
+        self.assertEqual(branch["reason"], "DESTINATION_BRANCH_POLICY_ATTESTATION_INVALID")
+
+    def test_v123_invalid_preferred_branch_template_fails_closed(self):
+        result = execute(request(), client=V123AuditClient(preferred_template="docs/issue-{issue_number}-invalid"),
+            target_info={"full_name": "mojtaba-arvin/resilient-delivery", "id": 123, "default_branch": "main",
+                "owner": {"login": "mojtaba-arvin", "type": "User"},
+                "allow_auto_merge": True, "delete_branch_on_merge": True, "allow_merge_commit": True,
+                "allow_rebase_merge": True, "allow_squash_merge": True},
+            repository_id=123, target_app_id=77, target_installation_id=55, gateway_sha=GATEWAY_SHA)
+        branch = result["data"]["branch_enforcement"]
+        self.assertEqual(branch["status"], "NOT_CONFIGURED")
+        self.assertEqual(branch["reason"], "DESTINATION_BRANCH_POLICY_ATTESTATION_INVALID")
+
+    def test_unknown_applied_source_commit_fails_closed(self):
+        result = execute(request(), client=V123AuditClient(source_commit="f" * 40),
+            target_info={"full_name": "mojtaba-arvin/resilient-delivery", "id": 123, "default_branch": "main",
+                "owner": {"login": "mojtaba-arvin", "type": "User"},
+                "allow_auto_merge": True, "delete_branch_on_merge": True, "allow_merge_commit": True,
+                "allow_rebase_merge": True, "allow_squash_merge": True},
+            repository_id=123, target_app_id=77, target_installation_id=55, gateway_sha=GATEWAY_SHA)
+        branch = result["data"]["branch_enforcement"]
+        self.assertEqual(branch["status"], "NOT_CONFIGURED")
+        self.assertEqual(branch["reason"], "UNSUPPORTED_BOOTSTRAP_BRANCH_POLICY_SOURCE_COMMIT")
+
+
 
 
 if __name__ == "__main__":
