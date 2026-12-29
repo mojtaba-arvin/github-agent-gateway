@@ -1859,7 +1859,8 @@
       "authentication": "github_app_installation_access_token",
       "required_permissions": [
         "pull_requests:write",
-        "contents:write on the exact head repository"
+        "contents:write",
+        "workflows:write"
       ],
       "api_surface": "PUT /repos/{owner}/{repo}/pulls/{pull_number}/update-branch",
       "required_behavior": "Update an open same-repository PR head by merging the latest base branch into it, with expected_head_sha concurrency protection and bounded asynchronous read-back.",
