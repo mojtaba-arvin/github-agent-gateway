@@ -1284,3 +1284,22 @@ class GatewayBatchFinalizationOnlyRecoveryWorkflowTests(unittest.TestCase):
         self.assertIn("verify_completed_source_artifacts", finalizer)
         self.assertIn("terminal_state_readback_at=state_comment_created_at", finalizer)
         self.assertIn("if: inputs.finalization_only != true", workflow)
+
+ 
+class BootstrapConsumerRolloutReportRehearsalWorkflowTests(unittest.TestCase):
+    def test_report_artifact_readback_retries_transient_visibility_by_exact_id(self):
+        workflow = (ROOT / ".github/workflows/bootstrap-consumer-rollout-report-rehearsal.yml").read_text(encoding="utf-8")
+        self.assertIn("actions: read", workflow)
+        self.assertIn("steps.upload-report.outputs.artifact-id", workflow)
+        self.assertIn("steps.write-report.outputs.report_sha", workflow)
+        self.assertIn("actions/artifacts/${ARTIFACT_ID}/zip", workflow)
+        self.assertIn("for attempt in 1 2 3 4 5 6", workflow)
+        self.assertIn('sleep "$delay"', workflow)
+        self.assertIn("delay=$((delay * 2))", workflow)
+        self.assertIn("EXPECTED_REPORT_SHA", workflow)
+        self.assertIn("actual_report_sha", workflow)
+        self.assertIn("scripts/bootstrap_consumer_rollout_report.py", workflow)
+        self.assertLess(
+            workflow.index("Upload synthetic report artifact"),
+            workflow.index("Download and verify synthetic report artifact by exact artifact ID"),
+        )
