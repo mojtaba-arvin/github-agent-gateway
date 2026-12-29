@@ -18,6 +18,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import reconcile_bootstrap_compatibility as reconciler
 import classify_bootstrap_release_impact as impact
 from scripts import bootstrap_consumer_rollout_report as report
+from gateway.api_contract import BOOTSTRAP_TEMPLATE_PREVIEW_SOURCE_COMMITS
 
 
 BOOTSTRAP = reconciler.BOOTSTRAP_REPOSITORY
@@ -121,13 +122,16 @@ def release_fixture(version, *, files=None, managed_paths=None, manifest_schemas
 
 
 class FakeStateGitHub:
-    def __init__(self, content):
+    def __init__(self, content, files=None):
         self.content = content
+        self.files = dict(files or {})
         self.requested_path = None
+        self.requested_refs = []
 
     def get_file(self, path, ref):
         self.requested_path = path
-        return self.content, "state-sha"
+        self.requested_refs.append((path, ref))
+        return self.files.get(path, self.content), "state-sha"
 
 
 class BootstrapReleaseImpactTests(unittest.TestCase):
@@ -200,6 +204,79 @@ class BootstrapReleaseImpactTests(unittest.TestCase):
         self.assertEqual(result["target"]["version"], "1.2.1")
         self.assertEqual(result["release_discovery_diagnostics"], skipped)
         self.assertEqual(result["rollout_baseline_version"], "1.0.0")
+
+    def test_classifier_accepts_allowlisted_preview_source_for_read_only_preview(self):
+        baseline_pin = self.rollout_baseline_fixture()
+        baseline = {**baseline_pin, "skipped_release_diagnostics": []}
+        target = {
+            "version": "1.2.3",
+            "tag": "v1.2.3",
+            "release_commit": "f" * 40,
+            "functional_source_commit": "1" * 40,
+            "descriptor_sha256": "2" * 64,
+            "release_manifest_sha256": "3" * 64,
+            "archive_sha256": "4" * 64,
+        }
+        classified = {
+            "classification": "CONSUMER_PROTOCOL_SCHEMA_MIGRATION",
+            "consumer_update_required": True,
+            "blocked": False,
+            "baseline": {"version": "1.0.0", "tag": "v1.0.0"},
+            "target": target,
+            "changed_archive_paths": [],
+            "managed_destination_paths": [],
+            "migration_ids": [],
+            "internal_changed_paths": [],
+            "diagnostics": [],
+        }
+        preview_commit = next(iter(BOOTSTRAP_TEMPLATE_PREVIEW_SOURCE_COMMITS))
+        fake = FakeStateGitHub(
+            json.dumps({"schema_version": 1, "baseline_release": baseline_pin}),
+            files={"VERSION": "1.2.3\n"},
+        )
+        with (
+            mock.patch.object(impact, "discover", return_value=[baseline, target]),
+            mock.patch.object(impact, "classify_release_impact", return_value=classified),
+        ):
+            result = impact.classify_latest(
+                fake, preview_source_commit=preview_commit, mode="preview"
+            )
+        self.assertEqual(result["target"]["release_commit"], "f" * 40)
+        self.assertEqual(result["preview_source_commit"], preview_commit)
+        self.assertEqual(result["preview_source_version"], "1.2.3")
+        self.assertIn(("VERSION", preview_commit), fake.requested_refs)
+
+    def test_classifier_rejects_preview_source_outside_gateway_allowlist(self):
+        baseline_pin = self.rollout_baseline_fixture()
+        baseline = {**baseline_pin}
+        target = {**baseline_pin, "version": "1.2.3", "tag": "v1.2.3", "release_commit": "f" * 40}
+        fake = FakeStateGitHub(json.dumps({"schema_version": 1, "baseline_release": baseline_pin}))
+        with mock.patch.object(impact, "discover", return_value=[baseline, target]):
+            with self.assertRaisesRegex(reconciler.ReconcileError, "not an approved immutable Gateway pin"):
+                impact.classify_latest(fake, preview_source_commit="f" * 40, mode="preview")
+
+    def test_classifier_rejects_preview_source_version_mismatch(self):
+        baseline_pin = self.rollout_baseline_fixture()
+        baseline = {**baseline_pin}
+        target = {**baseline_pin, "version": "1.2.3", "tag": "v1.2.3", "release_commit": "f" * 40}
+        fake = FakeStateGitHub(
+            json.dumps({"schema_version": 1, "baseline_release": baseline_pin}),
+            files={"VERSION": "9.9.9\n"},
+        )
+        preview_commit = next(iter(BOOTSTRAP_TEMPLATE_PREVIEW_SOURCE_COMMITS))
+        with mock.patch.object(impact, "discover", return_value=[baseline, target]):
+            with self.assertRaisesRegex(reconciler.ReconcileError, "does not match the verified release version"):
+                impact.classify_latest(fake, preview_source_commit=preview_commit, mode="preview")
+
+    def test_classifier_rejects_preview_source_for_apply(self):
+        baseline_pin = self.rollout_baseline_fixture()
+        baseline = {**baseline_pin}
+        target = {**baseline_pin, "version": "1.2.3", "tag": "v1.2.3", "release_commit": "f" * 40}
+        fake = FakeStateGitHub(json.dumps({"schema_version": 1, "baseline_release": baseline_pin}))
+        preview_commit = next(iter(BOOTSTRAP_TEMPLATE_PREVIEW_SOURCE_COMMITS))
+        with mock.patch.object(impact, "discover", return_value=[baseline, target]):
+            with self.assertRaisesRegex(reconciler.ReconcileError, "cannot authorize Apply"):
+                impact.classify_latest(fake, preview_source_commit=preview_commit, mode="apply")
 
     def test_classifier_returns_no_newer_release_from_verified_discovery(self):
         baseline_pin = self.rollout_baseline_fixture()

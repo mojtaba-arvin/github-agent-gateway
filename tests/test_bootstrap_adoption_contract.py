@@ -2,7 +2,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 import unittest
-from gateway.api_contract import BOOTSTRAP_INITIAL_ADOPTION_APPLY_SOURCE_COMMITS, BOOTSTRAP_INITIAL_ADOPTION_PREVIOUS_SOURCE_COMMIT, BOOTSTRAP_INITIAL_ADOPTION_PREVIOUS_V1_0_13_SOURCE_COMMIT, BOOTSTRAP_INITIAL_ADOPTION_PREVIOUS_V1_0_12_SOURCE_COMMIT, BOOTSTRAP_LEGACY_SOURCE_COMMIT, BOOTSTRAP_OLDER_RELEASE_SOURCE_COMMIT, BOOTSTRAP_PREVIOUS_RELEASE_SOURCE_COMMIT, BOOTSTRAP_THIRD_RELEASE_SOURCE_COMMIT, BOOTSTRAP_SELF_ADOPTION_ENGINE_COMMIT, BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS, parse_request, template_update_idempotency_key
+from gateway.api_contract import BOOTSTRAP_INITIAL_ADOPTION_APPLY_SOURCE_COMMITS, BOOTSTRAP_INITIAL_ADOPTION_PREVIOUS_SOURCE_COMMIT, BOOTSTRAP_INITIAL_ADOPTION_PREVIOUS_V1_0_13_SOURCE_COMMIT, BOOTSTRAP_INITIAL_ADOPTION_PREVIOUS_V1_0_12_SOURCE_COMMIT, BOOTSTRAP_LEGACY_SOURCE_COMMIT, BOOTSTRAP_OLDER_RELEASE_SOURCE_COMMIT, BOOTSTRAP_PREVIOUS_RELEASE_SOURCE_COMMIT, BOOTSTRAP_THIRD_RELEASE_SOURCE_COMMIT, BOOTSTRAP_SELF_ADOPTION_ENGINE_COMMIT, BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT, BOOTSTRAP_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS, BOOTSTRAP_TEMPLATE_PREVIEW_SOURCE_COMMITS, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT, BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS, parse_request, template_update_idempotency_key
 from gateway.task import TaskError
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -395,6 +395,30 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
                     "source_commit": source,
                 }))
 
+    def test_preview_only_consumer_source_cannot_authorize_gh021_template_update(self):
+        self.assertTrue(BOOTSTRAP_TEMPLATE_PREVIEW_SOURCE_COMMITS.isdisjoint(
+            BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS
+        ))
+        source = next(iter(BOOTSTRAP_TEMPLATE_PREVIEW_SOURCE_COMMITS))
+        with self.assertRaisesRegex(TaskError, "source_commit must match"):
+            parse_request(make({
+                "contract_version": 1,
+                "operation": "template_update_preview",
+                "source_commit": source,
+            }))
+        apply_params = {
+            "contract_version": 1,
+            "operation": "template_update_apply",
+            "source_commit": source,
+            "destination_base_sha": BASE,
+            "plan_digest": DIGEST,
+        }
+        apply_params["idempotency_key"] = template_update_idempotency_key(
+            "example/project", source, BASE, DIGEST
+        )
+        with self.assertRaisesRegex(TaskError, "source_commit must match"):
+            parse_request(make(apply_params))
+
     def test_template_update_apply_preserves_compatibility_source_for_exact_plan_binding(self):
         source = sorted(BOOTSTRAP_TEMPLATE_UPDATE_COMPATIBILITY_SOURCE_COMMITS)[0]
         params = {
@@ -416,6 +440,9 @@ class BootstrapAdoptionContractTests(unittest.TestCase):
         capability = next(item for item in catalog["capabilities"] if item["id"] == "GH-021")
         template_update = capability["parameters"]["template_update"]
         self.assertEqual(set(template_update["accepted_source_commits"]), set(BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS))
+        rollout_preview = capability["parameters"]["consumer_rollout_preview"]
+        self.assertEqual(set(rollout_preview["preview_only_source_commits"]), set(BOOTSTRAP_TEMPLATE_PREVIEW_SOURCE_COMMITS))
+        self.assertTrue(set(template_update["accepted_source_commits"]).isdisjoint(rollout_preview["preview_only_source_commits"]))
         self.assertEqual(template_update["preview"]["values"]["source_commit"], BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT)
         self.assertEqual(template_update["apply"]["values"]["source_commit"], BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT)
 

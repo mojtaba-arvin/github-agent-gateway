@@ -9,6 +9,9 @@ import sys
 from pathlib import Path
 from typing import Any
 
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
 from reconcile_bootstrap_compatibility import (
     GATEWAY_REPOSITORY,
     GitHub,
@@ -18,6 +21,7 @@ from reconcile_bootstrap_compatibility import (
     semver,
 )
 from bootstrap_consumer_rollout_report import REPORT_FILENAME, write_failure_report
+from gateway.api_contract import BOOTSTRAP_TEMPLATE_PREVIEW_SOURCE_COMMITS
 
 
 def rollout_baseline(gh: GitHub) -> dict[str, str]:
@@ -51,7 +55,29 @@ def rollout_baseline(gh: GitHub) -> dict[str, str]:
     return result
 
 
-def classify_latest(gh: GitHub) -> dict[str, Any]:
+def classify_latest(
+    gh: GitHub,
+    *,
+    preview_source_commit: str = "",
+    mode: str = "preview",
+) -> dict[str, Any]:
+    preview_source_commit = (
+        preview_source_commit.strip()
+        if isinstance(preview_source_commit, str)
+        else ""
+    )
+    # Reject an unsafe override before release discovery or archive analysis.
+    # This keeps preview-only pins from reaching the Apply path and makes the
+    # source boundary independently testable without release fixtures.
+    if preview_source_commit:
+        if mode != "preview":
+            raise ReconcileError("A preview-only Bootstrap source override cannot authorize Apply")
+        if (
+            not re.fullmatch(r"[0-9a-f]{40}", preview_source_commit)
+            or preview_source_commit not in BOOTSTRAP_TEMPLATE_PREVIEW_SOURCE_COMMITS
+        ):
+            raise ReconcileError("Bootstrap preview source commit is not an approved immutable Gateway pin")
+
     baseline_pin = rollout_baseline(gh)
     verified_releases = discover(gh)
     baseline = next(
@@ -104,14 +130,22 @@ def classify_latest(gh: GitHub) -> dict[str, Any]:
         }
 
     target = max(newer, key=lambda item: semver(item["version"]))
+    if preview_source_commit:
+        preview_version, _ = gh.get_file("VERSION", preview_source_commit)
+        preview_version = preview_version.strip()
+        if preview_version != target["version"]:
+            raise ReconcileError("Bootstrap preview source version does not match the verified release version")
+
     result = classify_release_impact(baseline, target)
     result["gateway_repository"] = GATEWAY_REPOSITORY
     result["rollout_baseline_version"] = baseline_pin["version"]
     result["release_discovery_diagnostics"] = target.get(
         "skipped_release_diagnostics", discovery_diagnostics
     )
+    if preview_source_commit:
+        result["preview_source_commit"] = preview_source_commit
+        result["preview_source_version"] = preview_version
     return result
-
 
 def write_release_discovery_summary(result: dict[str, Any]) -> None:
     diagnostics = result.get("release_discovery_diagnostics", [])
@@ -143,7 +177,9 @@ def main() -> int:
             os.environ.get("BOOTSTRAP_GITHUB_TOKEN", ""),
             os.environ.get("GATEWAY_GITHUB_TOKEN", ""),
         )
-        result = classify_latest(gh)
+        preview_source_commit = os.environ.get("BOOTSTRAP_TEMPLATE_PREVIEW_SOURCE_COMMIT", "").strip()
+        mode = os.environ.get("BOOTSTRAP_REPORT_MODE", "preview").strip().lower()
+        result = classify_latest(gh, preview_source_commit=preview_source_commit, mode=mode)
         encoded = json.dumps(result, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
         if len(encoded.encode("utf-8")) > 800_000:
             raise ReconcileError("release impact result exceeds the bounded output size")
@@ -154,6 +190,7 @@ def main() -> int:
                 handle.write("classification=" + result["classification"] + "\n")
                 handle.write("consumer_update_required=" + str(result["consumer_update_required"]).lower() + "\n")
                 handle.write("source_commit=" + (result.get("target") or {}).get("release_commit", "") + "\n")
+                handle.write("preview_source_commit=" + result.get("preview_source_commit", "") + "\n")
                 handle.write("target_version=" + (result.get("target") or {}).get("version", "") + "\n")
         summary = os.environ.get("GITHUB_STEP_SUMMARY")
         if summary:
@@ -165,6 +202,11 @@ def main() -> int:
                     handle.write(f"- Accepted baseline: {result['baseline']['tag']}\n")
                 if result.get("target"):
                     handle.write(f"- Target release: {result['target']['tag']}\n")
+                if result.get("preview_source_commit"):
+                    handle.write(
+                        f"- Read-only Preview source override: {result['preview_source_commit']} "
+                        f"(Bootstrap version {result['preview_source_version']})\\n"
+                    )
                 handle.write(f"- Changed archive paths: {len(result['changed_archive_paths'])}\n")
                 handle.write(f"- Managed destination paths: {len(result['managed_destination_paths'])}\n")
                 handle.write(f"- Registered migrations: {', '.join(result['migration_ids']) or 'none'}\n")

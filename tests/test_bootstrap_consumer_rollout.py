@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 from gateway.api_contract import (
     BOOTSTRAP_SOURCE_COMMIT,
+    BOOTSTRAP_TEMPLATE_PREVIEW_SOURCE_COMMITS,
     BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
     required_permissions_for_request,
     template_update_idempotency_key,
@@ -436,6 +437,7 @@ class BootstrapConsumerRolloutTests(unittest.TestCase):
             "source_sha_present": True,
             "primary_match": True,
             "allowlist_match": True,
+            "preview_override": False,
         })
 
     def test_template_source_pin_normalizes_safe_surrounding_whitespace(self):
@@ -453,7 +455,30 @@ class BootstrapConsumerRolloutTests(unittest.TestCase):
             "source_sha_present": True,
             "primary_match": False,
             "allowlist_match": False,
+            "preview_override": False,
         })
+
+    def test_template_source_pin_accepts_exact_preview_commit_only_in_preview_mode(self):
+        preview_commit = next(iter(BOOTSTRAP_TEMPLATE_PREVIEW_SOURCE_COMMITS))
+        preview = rollout._template_source_pin_status(
+            preview_commit, mode="preview", preview_source_commit=preview_commit
+        )
+        self.assertEqual(preview, {
+            "ready": True,
+            "source_sha_present": True,
+            "primary_match": False,
+            "allowlist_match": True,
+            "preview_override": True,
+        })
+        apply = rollout._template_source_pin_status(
+            preview_commit, mode="apply", preview_source_commit=preview_commit
+        )
+        self.assertFalse(apply["ready"])
+        self.assertFalse(apply["preview_override"])
+        mismatched = rollout._template_source_pin_status(
+            preview_commit, mode="preview", preview_source_commit="f" * 40
+        )
+        self.assertFalse(mismatched["ready"])
 
     def test_preview_request_is_exactly_bound_to_target_and_immutable_source(self):
         request = rollout._request(
@@ -695,6 +720,10 @@ class BootstrapConsumerRolloutTests(unittest.TestCase):
         self.assertIn("BOOTSTRAP_ROLLOUT_APPLY_SCOPE_CONFIRMED", workflow)
         self.assertIn("cancel-in-progress: false", workflow)
         self.assertIn("scripts/run_bootstrap_consumer_rollout.py", workflow)
+        self.assertIn("preview_source_commit:", workflow)
+        self.assertIn("BOOTSTRAP_TEMPLATE_PREVIEW_SOURCE_COMMIT", workflow)
+        self.assertIn("steps.source-pin.outputs.source_commit", workflow)
+        self.assertIn("preview_override", workflow)
         runner = (rollout.ROOT / "scripts/run_bootstrap_consumer_rollout.py").read_text(encoding="utf-8")
         self.assertIn('{"repository_ids": [repository_id], "permissions": permissions}', runner)
         self.assertIn("CONSUMER_ROLLOUT_SCOPE_NOT_EXPANDED", runner)

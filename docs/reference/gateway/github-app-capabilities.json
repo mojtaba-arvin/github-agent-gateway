@@ -2616,6 +2616,12 @@
             }
           },
           "behavior": "Independently re-read target settings, active rulesets, default-branch protection and manifest blob SHA; invoke pinned pure Bootstrap recorder; create or reuse deterministic manifest-only branch and normal PR; no repository settings mutation."
+        },
+        "consumer_rollout_preview": {
+          "description": "Read-only Bootstrap consumer-rollout Preview source override. This is separate from GH-021 Template Update source authorization and never authorizes Apply.",
+          "preview_only_source_commits": [
+            "7176bfa1abe557fa8dedac64aa273c56201ea761"
+          ]
         }
       },
       "bootstrap_child_schema": "schemas/bootstrap-child-v1.schema.json",
