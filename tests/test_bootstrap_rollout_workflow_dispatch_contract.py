@@ -48,6 +48,8 @@ class BootstrapRolloutWorkflowDispatchContractTests(unittest.TestCase):
     def test_early_classification_failure_has_always_run_report_readback(self):
         workflow = (ROOT / ".github/workflows/bootstrap-consumer-rollout.yml").read_text(encoding="utf-8")
         self.assertIn("BOOTSTRAP_REPORT_DIR: artifacts/bootstrap-consumer-rollout-report", workflow)
+        self.assertIn("BOOTSTRAP_ROLLOUT_REPORT_DIR: artifacts/bootstrap-consumer-rollout-report", workflow)
+        self.assertIn('report_path="${BOOTSTRAP_ROLLOUT_REPORT_DIR}/bootstrap-consumer-rollout-report.json"', workflow)
         self.assertIn("BOOTSTRAP_REPORT_SCOPE_EXPANDED:", workflow)
         self.assertIn("id: upload-report", workflow)
         self.assertIn("if: always()", workflow)
