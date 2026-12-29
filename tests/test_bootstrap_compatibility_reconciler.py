@@ -755,7 +755,7 @@ class BootstrapCompatibilityReconcilerTests(unittest.TestCase):
             def __exit__(self, *_args):
                 return None
 
-            def read(self):
+            def read(self, _size=-1):
                 return json.dumps({
                     "encoding": "base64",
                     "content": "MS4yLjMK",
