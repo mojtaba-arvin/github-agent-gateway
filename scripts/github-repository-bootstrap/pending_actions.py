@@ -516,30 +516,6 @@ def publish_snapshot(repository: str, token: str, snapshot: dict[str, Any], issu
                 request_json("PATCH", f"{API}/repos/{repository}/issues/{issue_number}", token, patch)
 
     if not isinstance(issue_number, int):
-            raise SnapshotError("Existing state Issue omitted its number")
-        current_body = current.get("body") or ""
-        if not current_body.startswith(STATE_MARKER + "\n"):
-            raise SnapshotError(
-                f"Canonical pending-work state Issue #{issue_number} is missing its exact body marker; "
-                "refusing to overwrite it"
-            )
-        labels = {
-            item.get("name") for item in ((current.get("labels") or {}).get("nodes") or [])
-            if isinstance(item, dict)
-        }
-        if STATE_MARKER not in current_body and (current.get("title") != STATE_ISSUE_TITLE or STATE_LABEL not in labels):
-            raise SnapshotError("Reserved state identity is ambiguous; refusing to overwrite an unrelated Issue")
-        if STATE_LABEL not in labels:
-            request_json("POST", f"{API}/repos/{repository}/issues/{issue_number}/labels", token, {
-                "labels": [STATE_LABEL],
-            })
-        if current_body != body or current.get("title") != STATE_ISSUE_TITLE or str(current.get("state", "")).lower() != "open":
-            patch = {"title": STATE_ISSUE_TITLE, "body": body}
-            if str(current.get("state", "")).lower() != "open":
-                patch["state"] = "open"
-            request_json("PATCH", f"{API}/repos/{repository}/issues/{issue_number}", token, patch)
-
-    if not isinstance(issue_number, int):
         raise SnapshotError("GitHub did not return the pending-work state Issue number")
     read_back = request_json("GET", f"{API}/repos/{repository}/issues/{issue_number}", token)
     labels = {item.get("name") for item in (read_back.get("labels") or []) if isinstance(item, dict)}
