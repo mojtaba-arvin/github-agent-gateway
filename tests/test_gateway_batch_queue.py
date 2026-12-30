@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import io
+import os
 import unittest
+from contextlib import redirect_stdout
 from unittest.mock import patch
 
 from gateway.batch_lifecycle import (
@@ -13,6 +16,8 @@ from scripts.process_gateway_batch_queue import (
     QueueError,
     is_active_batch_state,
     latest_state,
+    list_open_batch_issues,
+    main,
     reconcile_authorized_dispatch,
     select_dispatchable_batches,
 )
@@ -318,6 +323,63 @@ class BatchQueueTests(unittest.TestCase):
         self.assertEqual(result["status"], "manual_review")
         append.assert_called_once()
 
+
+    def test_open_batch_inventory_does_not_depend_on_eventually_consistent_label_filter(self):
+        candidate = {"number": 17708, "body": batch_body(), "labels": []}
+        ordinary = {"number": 17709, "body": "ordinary issue", "labels": []}
+        pull_request = {
+            "number": 17710, "body": batch_body(), "labels": [],
+            "pull_request": {"url": "https://api.github.com/repos/owner/gateway/pulls/17710"},
+        }
+        with patch("scripts.process_gateway_batch_queue.api", return_value=[candidate, ordinary, pull_request]) as request:
+            issues = list_open_batch_issues("token", REPOSITORY)
+        self.assertEqual(issues, [candidate])
+        path = request.call_args.args[2]
+        self.assertIn("/issues?state=open&sort=created&direction=asc", path)
+        self.assertNotIn("labels=gateway-batch", path)
+
+    def test_unlabelled_batch_with_trusted_admission_state_is_dispatchable(self):
+        body = batch_body()
+        state = initial_state()
+        candidate = {"number": 17708, "body": body, "labels": []}
+        output = io.StringIO()
+        with patch.dict(os.environ, {"GH_TOKEN": "token", "GITHUB_REPOSITORY": REPOSITORY}, clear=True), \
+             patch("scripts.process_gateway_batch_queue.list_open_batch_issues", return_value=[candidate]), \
+             patch("scripts.process_gateway_batch_queue.list_comments", return_value=[comment(state)]), \
+             patch("scripts.process_gateway_batch_queue.append_state") as append, \
+             patch("scripts.process_gateway_batch_queue.dispatch_batch") as dispatch, \
+             redirect_stdout(output):
+            result = main()
+        self.assertEqual(result, 0)
+        append.assert_called_once()
+        dispatch.assert_called_once()
+        self.assertIn('"issue_number": 17708', output.getvalue())
+
+    def test_unlabelled_batch_without_trusted_state_is_ignored(self):
+        candidate = {"number": 17708, "body": batch_body(), "labels": []}
+        output = io.StringIO()
+        with patch.dict(os.environ, {"GH_TOKEN": "token", "GITHUB_REPOSITORY": REPOSITORY}, clear=True), \
+             patch("scripts.process_gateway_batch_queue.list_open_batch_issues", return_value=[candidate]), \
+             patch("scripts.process_gateway_batch_queue.list_comments", return_value=[]), \
+             patch("scripts.process_gateway_batch_queue.dispatch_batch") as dispatch, \
+             redirect_stdout(output):
+            result = main()
+        self.assertEqual(result, 0)
+        dispatch.assert_not_called()
+        self.assertIn('"status": "NO_PENDING_BATCH"', output.getvalue())
+
+    def test_labelled_batch_without_trusted_state_fails_closed(self):
+        candidate = {"number": 17708, "body": batch_body(), "labels": [{"name": "gateway-batch"}]}
+        output = io.StringIO()
+        with patch.dict(os.environ, {"GH_TOKEN": "token", "GITHUB_REPOSITORY": REPOSITORY}, clear=True), \
+             patch("scripts.process_gateway_batch_queue.list_open_batch_issues", return_value=[candidate]), \
+             patch("scripts.process_gateway_batch_queue.list_comments", return_value=[]), \
+             patch("scripts.process_gateway_batch_queue.dispatch_batch") as dispatch, \
+             redirect_stdout(output):
+            result = main()
+        self.assertEqual(result, 2)
+        dispatch.assert_not_called()
+        self.assertIn("GATEWAY_BATCH_QUEUE_FAILED_CLOSED", output.getvalue())
 
 if __name__ == "__main__":
     unittest.main()

@@ -27,6 +27,7 @@ from gateway.batch_request import GatewayBatch, parse_batch_body
 
 
 API = "https://api.github.com"
+BATCH_REQUEST_MARKER = "gateway-batch:v1"
 TRUSTED_STATE_AUTHORS = {"github-actions[bot]", "mojtaba-repository-automation[bot]"}
 APPLY_WORKFLOW = "gateway-inbox-batch-apply.yml"
 
@@ -65,16 +66,34 @@ def api(token: str, method: str, path: str, payload=None):
         raise QueueError("GitHub API batch queue operation has an ambiguous outcome") from None
 
 
+def has_batch_label(issue: dict) -> bool:
+    labels = issue.get("labels")
+    if not isinstance(labels, list):
+        raise QueueError("Gateway batch Issue label inventory is incomplete")
+    return any(isinstance(label, dict) and label.get("name") == "gateway-batch" for label in labels)
+
+
 def list_open_batch_issues(token: str, repository: str) -> list[dict]:
+    """Read open batch candidates without relying on the eventually consistent label index.
+
+    The trusted append-only admission marker is the authorization to dispatch. The
+    discovery label remains useful for operators, but a newly admitted Issue must
+    not be delayed merely because GitHub's label-filtered listing has not caught up.
+    """
     issues = []
     for page in range(1, 21):
         payload = api(
             token, "GET",
-            f"/repos/{repository}/issues?state=open&labels=gateway-batch&sort=created&direction=asc&per_page=100&page={page}",
+            f"/repos/{repository}/issues?state=open&sort=created&direction=asc&per_page=100&page={page}",
         )
-        if not isinstance(payload, list) or len(payload) > 100:
+        if not isinstance(payload, list) or len(payload) > 100 or any(not isinstance(item, dict) for item in payload):
             raise QueueError("Gateway batch Issue inventory is incomplete")
-        issues.extend(item for item in payload if isinstance(item, dict) and "pull_request" not in item)
+        for item in payload:
+            if "pull_request" in item:
+                continue
+            body = item.get("body")
+            if has_batch_label(item) or (isinstance(body, str) and body.startswith(BATCH_REQUEST_MARKER + "\n")):
+                issues.append(item)
         if len(payload) < 100:
             return issues
     raise QueueError("Gateway batch Issue inventory exceeds the bounded scan")
@@ -278,11 +297,23 @@ def main() -> int:
             body = issue.get("body")
             if type(number) is not int or not isinstance(body, str):
                 raise QueueError("Gateway batch Issue identity is incomplete")
-            batch = parse_batch_body(body)
+            labeled = has_batch_label(issue)
+            if not body.startswith(BATCH_REQUEST_MARKER + "\n"):
+                if labeled:
+                    raise QueueError("a gateway-batch labeled Issue has no immutable batch envelope")
+                continue
+            try:
+                batch = parse_batch_body(body)
+            except (ValueError, TypeError):
+                if labeled:
+                    raise
+                continue
             comments = list_comments(token, repository, number)
             state = latest_state(comments, number, body)
             if state is None:
-                raise QueueError("a gateway-batch labeled Issue has no trusted durable state marker")
+                if labeled:
+                    raise QueueError("a gateway-batch labeled Issue has no trusted durable state marker")
+                continue
             if is_active_batch_state(state) and state.get("dispatch_outcome") == "authorized" and state.get("status") == "dispatching":
                 state = reconcile_authorized_dispatch(token, repository, issue, state)
             entries.append((issue, state, batch))
