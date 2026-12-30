@@ -23,54 +23,45 @@ BATCH_MARKER = "gateway-batch:v1"
 TRUSTED_STATE_AUTHORS = {"github-actions[bot]", "mojtaba-repository-automation[bot]"}
 
 
-def graphql(token: str, repository: str) -> list[dict]:
-    query = f'repo:{repository} is:issue is:open in:body "{BATCH_MARKER}" sort:created-asc'
-    document = """
-    query($query: String!) {
-      search(query: $query, type: ISSUE, first: 100) {
-        issueCount
-        nodes {
-          ... on Issue {
-            number
-            body
-            labels(first: 100) { nodes { name } }
-          }
-        }
-      }
-    }
+def list_open_issues(token: str, repository: str) -> list[dict]:
+    """Read the authoritative bounded REST inventory of open Issues.
+
+    GitHub Search is eventually consistent. An Issue can already be open while
+    its body is not yet visible to GraphQL search, so recovery must enumerate
+    the open-Issue collection and inspect the exact marker itself.
     """
-    payload = json.dumps({"query": document, "variables": {"query": query}}).encode("utf-8")
-    request = urllib.request.Request(
-        API + "/graphql",
-        data=payload,
-        method="POST",
-        headers={
-            "Accept": "application/vnd.github+json",
-            "Authorization": "Bearer " + token,
-            "Content-Type": "application/json",
-            "X-GitHub-Api-Version": "2022-11-28",
-            "User-Agent": "github-agent-gateway-batch-admission-recovery",
-        },
-    )
-    try:
-        with urllib.request.urlopen(request, timeout=20) as response:
-            raw = response.read(1_000_001)
-            if len(raw) > 1_000_000:
-                raise RuntimeError("batch admission recovery search exceeded its size bound")
-            result = json.loads(raw.decode("utf-8"))
-    except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, OSError, ValueError, TypeError):
-        raise RuntimeError("batch admission recovery search is unavailable") from None
-    if not isinstance(result, dict) or result.get("errors"):
-        raise RuntimeError("batch admission recovery search is unavailable")
-    data = result.get("data")
-    search = data.get("search") if isinstance(data, dict) else None
-    nodes = search.get("nodes") if isinstance(search, dict) else None
-    count = search.get("issueCount") if isinstance(search, dict) else None
-    if type(count) is not int or count < 0 or count > 100 or not isinstance(nodes, list) or len(nodes) != count:
-        raise RuntimeError("batch admission recovery search is incomplete")
-    return nodes
-
-
+    issues = []
+    for page in range(1, 21):
+        request = urllib.request.Request(
+            f"{API}/repos/{repository}/issues?state=open&sort=created&direction=asc&per_page=100&page={page}",
+            headers={
+                "Accept": "application/vnd.github+json",
+                "Authorization": "Bearer " + token,
+                "X-GitHub-Api-Version": "2022-11-28",
+                "User-Agent": "github-agent-gateway-batch-admission-recovery",
+            },
+            method="GET",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=20) as response:
+                raw = response.read(1_000_001)
+                if len(raw) > 1_000_000:
+                    raise RuntimeError("batch admission recovery Issue page exceeded its size bound")
+                payload = json.loads(raw.decode("utf-8"))
+        except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, OSError, ValueError, TypeError):
+            raise RuntimeError("batch admission recovery open-Issue inventory is unavailable") from None
+        if (
+            not isinstance(payload, list)
+            or len(payload) > 100
+            or any(not isinstance(item, dict) for item in payload)
+        ):
+            raise RuntimeError("batch admission recovery open-Issue inventory is incomplete")
+        # The REST Issues collection also includes pull requests. Only actual
+        # Issues can carry the durable gateway-batch:v1 envelope.
+        issues.extend(item for item in payload if "pull_request" not in item)
+        if len(payload) < 100:
+            return issues
+    raise RuntimeError("batch admission recovery open-Issue inventory exceeds its bounded scan")
 
 
 def list_comments(token: str, repository: str, issue_number: int) -> list[dict]:
@@ -162,7 +153,7 @@ def main() -> int:
     if not token or "/" not in repository or not os.environ.get("GATEWAY_APP_TOKEN"):
         raise SystemExit("Gateway batch admission recovery context is incomplete")
     try:
-        issues = graphql(token, repository)
+        issues = list_open_issues(token, repository)
         pending = find_unadmitted_issues(token, repository, issues)
 
         admitted = 0
