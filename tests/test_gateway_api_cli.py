@@ -523,7 +523,7 @@ class TargetBranchPolicyPreviewEvidenceTests(unittest.TestCase):
         target = "mojtaba-arvin/ai-service-marketplace"
         fixture = Path(__file__).parent / "fixtures" / "ai-service-marketplace-validate_branch_name.py"
         encoded = base64.b64encode(fixture.read_bytes()).decode("ascii")
-        request_body = MARKER + "\\n" + json.dumps({
+        request_body = MARKER + "\n" + json.dumps({
             "schema_version": 1,
             "request_id": "gateway-20261230-issue19336-001",
             "operation": "rest.request",
