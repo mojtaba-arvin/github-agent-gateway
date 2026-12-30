@@ -804,3 +804,16 @@ Integrity: **100/100 succeeded**, 0 failed, 0 unresolved; 100 distinct repositor
 | Capacity qualification | **False** — below 100/minute |
 
 The queue-discovery fix improved aggregate admission-to-terminal throughput from 10.75 to 35.16 requests/minute (3.27×) and eliminated the delayed fourth dispatch. The target-shard execution window itself was 42 seconds, but runner allocation, staged workflow handoffs, and finalization increased end-to-end elapsed to 170.670 seconds. All four individual finalization reports also have `capacity_qualified=false`. Do not claim 100 requests/minute or enable production admission from these results; the end-to-end 60-second threshold remains unmet.
+
+### Finalization manifest/result digests
+
+| Batch | Manifest digest | Final result digest |
+|---|---|---|
+| cohort100e | `sha256:7fdefc15fcad7918d19e38b0b2c3784e0dbe92d6c6a8dbe55fba505534b77fa5` | `sha256:86088dc3c3a856b74344b5286c5ca12768240a31b207ebb497a571e0b72a631d` |
+| cohort100f | `sha256:297ca54bc0f57ec1c2b3aced2db2d1ff4019ff47600812b401fb2b9ce8e8ea55` | `sha256:e2bb1d82bf3780990b7eeb07b747e8b2f0b697a8de472ce52152f8346158f6f5` |
+| cohort100g | `sha256:8c63c6cd5e0c9c06a083afc8a9e4c749b0d518fd68076785ad05335447e9163c` | `sha256:02c9a49b30e21ac571cf24a107b01b3af323b7bead8ee979701c8e3f06cbe461` |
+| cohort100h | `sha256:1ad069e6f8943d77bea6a7cd87aa5fb0a0061396e9ee8eaee1133803fb553aa3` | `sha256:f9334fc8e0cd419bc6c8f2526f7bbc3b367e7ea9a826dc12e2ec7144b6f1f42a` |
+| cohort100i | `sha256:228faa33de5e9df52b5821e664de0c4a5f6f7f744ffdbe3e94c97bd486d4069d` | `sha256:7169b76d733f4811d5f75adba8903c5f7746084ef05578606888b48bc416e994` |
+| cohort100j | `sha256:7647c332c75f3395e42109b940664b57961a51968c46021c9ea18d1ce3f7a268` | `sha256:8d8855869da8df8bec4723cbe01956cca05b3c685fc1fbd2608c116b20e50ee8` |
+| cohort100k | `sha256:3570f2a381f14c1059325efdda3fe0feb95e8368c55c06e22aa4ba55bab77b9d` | `sha256:21b148e4df8b85136a3db2cfe979449a18a5ec7eaaf9c93d9491845ac8ecc4c0` |
+| cohort100l | `sha256:9bb4626c72f5aa03218c6d0c174cad2a79ba5f4213515dabcfe7e6b05c579c63` | `sha256:11e16b4342b2e12a1a9ba7a68f3658b7551481fb348e894c1120dc653b624df2` |
