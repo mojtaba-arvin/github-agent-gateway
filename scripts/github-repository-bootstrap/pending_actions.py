@@ -55,6 +55,7 @@ query($owner:String!, $name:String!, $cursor:String) {
     issues(states:OPEN, first:100, after:$cursor, orderBy:{field:UPDATED_AT,direction:DESC}) {
       nodes {
         number title body state updatedAt
+        author { login }
         assignees(first:20) { nodes { login } }
         labels(first:20) { nodes { name } }
       }
@@ -464,8 +465,57 @@ def publish_snapshot(repository: str, token: str, snapshot: dict[str, Any], issu
         issue_number = result.get("number")
     else:
         current = matches[0]
-        issue_number = current.get("number")
-        if not isinstance(issue_number, int):
+        legacy_number = current.get("number")
+        if not isinstance(legacy_number, int):
+            raise SnapshotError("Existing state Issue omitted its number")
+        current_body = current.get("body") or ""
+        if not current_body.startswith(STATE_MARKER + "\n"):
+            raise SnapshotError(
+                f"Canonical pending-work state Issue #{legacy_number} is missing its exact body marker; "
+                "refusing to overwrite it"
+            )
+        author = current.get("author")
+        author_login = author.get("login") if isinstance(author, dict) else None
+        if not isinstance(author_login, str) or not author_login:
+            raise SnapshotError(
+                f"Canonical pending-work state Issue #{legacy_number} omitted its author identity; "
+                "refusing to migrate or overwrite it"
+            )
+
+        if author_login != "github-actions[bot]":
+            # A legacy owner-authored state Issue cannot receive GH-005's
+            # machine-index exception. Retire only the exact marked record,
+            # verify closure, then create a bot-owned canonical replacement.
+            legacy_url = f"{API}/repos/{repository}/issues/{legacy_number}"
+            request_json("PATCH", legacy_url, token, {"state": "closed"})
+            retired = request_json("GET", legacy_url, token)
+            if not isinstance(retired, dict) or retired.get("state") != "closed":
+                raise SnapshotError(
+                    f"Legacy pending-work state Issue #{legacy_number} failed closed-state read-back"
+                )
+            created = request_json("POST", f"{API}/repos/{repository}/issues", token, {
+                "title": STATE_ISSUE_TITLE,
+                "body": body,
+                "labels": [STATE_LABEL],
+            })
+            issue_number = created.get("number") if isinstance(created, dict) else None
+        else:
+            issue_number = legacy_number
+            labels = {
+                item.get("name") for item in ((current.get("labels") or {}).get("nodes") or [])
+                if isinstance(item, dict)
+            }
+            if STATE_LABEL not in labels:
+                request_json("POST", f"{API}/repos/{repository}/issues/{issue_number}/labels", token, {
+                    "labels": [STATE_LABEL],
+                })
+            if current_body != body or current.get("title") != STATE_ISSUE_TITLE or str(current.get("state", "")).lower() != "open":
+                patch = {"title": STATE_ISSUE_TITLE, "body": body}
+                if str(current.get("state", "")).lower() != "open":
+                    patch["state"] = "open"
+                request_json("PATCH", f"{API}/repos/{repository}/issues/{issue_number}", token, patch)
+
+    if not isinstance(issue_number, int):
             raise SnapshotError("Existing state Issue omitted its number")
         current_body = current.get("body") or ""
         if not current_body.startswith(STATE_MARKER + "\n"):
@@ -497,6 +547,9 @@ def publish_snapshot(repository: str, token: str, snapshot: dict[str, Any], issu
         raise SnapshotError("Pending-work state Issue identity or open state failed read-back")
     if STATE_LABEL not in labels or read_back.get("body") != body:
         raise SnapshotError("Pending-work state Issue label/body failed exact read-back verification")
+    author = read_back.get("user")
+    if not isinstance(author, dict) or author.get("login") != "github-actions[bot]":
+        raise SnapshotError("Pending-work state Issue is not authored by github-actions[bot]")
     return issue_number
 
 
