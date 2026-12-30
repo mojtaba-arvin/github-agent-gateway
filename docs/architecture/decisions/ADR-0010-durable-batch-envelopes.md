@@ -133,6 +133,8 @@ Batch admission obtains the full repository inventory from the authenticated Git
 
 The admission decision is idempotent: it validates an open Issue and its actor, verifies the complete public App inventory, reuses exactly one matching trusted state marker, and rejects malformed, mismatched, or duplicate markers. Repository-wide batch-ID uniqueness is checked through a bounded exact GraphQL search; incomplete search results fail closed.
 
+The scheduled recovery scanner discovers candidate envelopes from the authoritative, paginated REST open-Issue collection rather than GitHub Search. Search indexing can lag Issue creation and omit a newly opened batch during the first serialized drain. Recovery scans at most 20 pages of 100 Issues, excludes pull requests, filters the exact `gateway-batch:v1` body marker, and fails closed if pagination is not exhausted. It then verifies the immutable manifest and trusted append-only state comments before attempting admission. GraphQL Search remains limited to the separate exact batch-ID uniqueness check; it is not the recovery inventory.
+
 Before a batch worker workflow is dispatched, the queue writer persists a unique `dispatch_key` and `dispatch_outcome=authorized` in the state marker. The workflow run must then be read back and correlated to that exact key, manifest digest, run ID, and run attempt before any target lease can be created. A dispatch with an uncertain outcome becomes `manual_review`; the queue must not issue a second dispatch merely because the first response was ambiguous.
 
 
