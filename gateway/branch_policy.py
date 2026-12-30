@@ -170,7 +170,7 @@ def verify_target_branch_policy_source(
         source_bytes = base64.b64decode(source_data["content"], validate=False)
         source_text = source_bytes.decode("utf-8")
         git_blob = b"blob " + str(len(source_bytes)).encode("ascii") + b"\0" + source_bytes
-        observed_blob_sha = hashlib.sha1(git_blob).hexdigest()
+        observed_blob_sha = hashlib.sha1(git_blob, usedforsecurity=False).hexdigest()
         if observed_blob_sha != policy.source_blob_sha or not source_text.strip():
             raise BranchPolicyError("live target validator content failed exact Git blob verification")
     except BranchPolicyError:
