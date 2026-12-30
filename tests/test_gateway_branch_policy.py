@@ -72,7 +72,7 @@ class TargetBranchPolicySourceVerificationTests(unittest.TestCase):
     def request_json(self, path):
         self.calls.append(path)
         if path == f"/repos/{REPOSITORY}":
-            return {"full_name": REPOSITORY, "default_branch": "main"}
+            return {"full_name": REPOSITORY, "default_branch": "main", "private": False}
         if path == f"/repos/{REPOSITORY}/contents/scripts/validate_branch_name.py?ref=main":
             return {
                 "type": "file",
@@ -101,7 +101,7 @@ class TargetBranchPolicySourceVerificationTests(unittest.TestCase):
     def test_changed_source_fails_closed_before_branch_creation(self):
         def changed_source(path):
             if path == f"/repos/{REPOSITORY}":
-                return {"default_branch": "main"}
+                return {"full_name": REPOSITORY, "default_branch": "main", "private": False}
             return {
                 "type": "file",
                 "encoding": "base64",
