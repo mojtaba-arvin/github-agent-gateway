@@ -28,6 +28,7 @@ class PendingActionsStateIssueTests(unittest.TestCase):
             "title": pending_actions.STATE_ISSUE_TITLE,
             "body": body,
             "state": "OPEN",
+            "author": {"login": "github-actions[bot]"},
             "labels": {"nodes": [{"name": pending_actions.STATE_LABEL}]},
         }
 
@@ -65,6 +66,7 @@ class PendingActionsStateIssueTests(unittest.TestCase):
             "title": pending_actions.STATE_ISSUE_TITLE,
             "body": self.body,
             "state": "open",
+            "user": {"login": "github-actions[bot]"},
             "labels": [{"name": pending_actions.STATE_LABEL}],
         }
         with (
@@ -80,6 +82,86 @@ class PendingActionsStateIssueTests(unittest.TestCase):
         request.assert_called_once_with(
             "GET", "https://api.github.com/repos/example/project/issues/5607", "token"
         )
+
+    def test_owner_authored_canonical_state_issue_is_migrated_to_bot_owned_record(self):
+        legacy = self._canonical_issue(5607)
+        legacy["author"] = {"login": "mojtaba-arvin"}
+        retired_read_back = {"number": 5607, "state": "closed"}
+        created = {"number": 19842}
+        read_back = {
+            "number": 19842,
+            "title": pending_actions.STATE_ISSUE_TITLE,
+            "body": self.body,
+            "state": "open",
+            "user": {"login": "github-actions[bot]"},
+            "labels": [{"name": pending_actions.STATE_LABEL}],
+        }
+        with (
+            patch.object(pending_actions, "ensure_state_label") as ensure_label,
+            patch.object(
+                pending_actions,
+                "request_json",
+                side_effect=[{}, retired_read_back, created, read_back],
+            ) as request,
+        ):
+            result = pending_actions.publish_snapshot(
+                "example/project", "token", self.snapshot, [legacy],
+            )
+
+        self.assertEqual(result, 19842)
+        ensure_label.assert_called_once_with("example/project", "token")
+        self.assertEqual(request.call_args_list[0].args, (
+            "PATCH", "https://api.github.com/repos/example/project/issues/5607",
+            "token", {"state": "closed"},
+        ))
+        self.assertEqual(request.call_args_list[1].args[:3], (
+            "GET", "https://api.github.com/repos/example/project/issues/5607", "token",
+        ))
+        self.assertEqual(request.call_args_list[2].args[:3], (
+            "POST", "https://api.github.com/repos/example/project/issues", "token",
+        ))
+        self.assertEqual(request.call_args_list[2].args[3], {
+            "title": pending_actions.STATE_ISSUE_TITLE,
+            "body": self.body,
+            "labels": [pending_actions.STATE_LABEL],
+        })
+        self.assertEqual(request.call_args_list[3].args[:3], (
+            "GET", "https://api.github.com/repos/example/project/issues/19842", "token",
+        ))
+
+    def test_owner_authored_state_issue_migration_fails_closed_if_retirement_is_unconfirmed(self):
+        legacy = self._canonical_issue(5607)
+        legacy["author"] = {"login": "mojtaba-arvin"}
+        with (
+            patch.object(pending_actions, "ensure_state_label"),
+            patch.object(
+                pending_actions,
+                "request_json",
+                side_effect=[{}, {"number": 5607, "state": "open"}],
+            ) as request,
+        ):
+            with self.assertRaisesRegex(
+                pending_actions.SnapshotError, "failed closed-state read-back"
+            ):
+                pending_actions.publish_snapshot(
+                    "example/project", "token", self.snapshot, [legacy],
+                )
+        self.assertEqual(request.call_count, 2)
+
+    def test_canonical_state_issue_without_author_fails_closed(self):
+        legacy = self._canonical_issue(5607)
+        legacy.pop("author")
+        with (
+            patch.object(pending_actions, "ensure_state_label"),
+            patch.object(pending_actions, "request_json") as request,
+        ):
+            with self.assertRaisesRegex(
+                pending_actions.SnapshotError, "omitted its author identity"
+            ):
+                pending_actions.publish_snapshot(
+                    "example/project", "token", self.snapshot, [legacy],
+                )
+        request.assert_not_called()
 
     def test_two_canonical_state_records_fail_closed_and_name_both_issues(self):
         first = self._canonical_issue(5607)
