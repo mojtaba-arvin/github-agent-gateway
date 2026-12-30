@@ -15,6 +15,8 @@ from typing import Any
 
 API = "https://api.github.com"
 STATE_LABEL = "bootstrap:state"
+GITHUB_ACTIONS_GRAPHQL_LOGIN = "github-actions"
+GITHUB_ACTIONS_REST_LOGIN = "github-actions[bot]"
 STATE_ISSUE_TITLE = "chore: bootstrap pending-work state"
 STATE_MARKER = "<!-- bootstrap-pending-work-state:v2 -->"
 STALE_AFTER_DAYS = 14
@@ -482,7 +484,7 @@ def publish_snapshot(repository: str, token: str, snapshot: dict[str, Any], issu
                 "refusing to migrate or overwrite it"
             )
 
-        if author_login != "github-actions[bot]":
+        if author_login != GITHUB_ACTIONS_GRAPHQL_LOGIN:
             # A legacy owner-authored state Issue cannot receive GH-005's
             # machine-index exception. Retire only the exact marked record,
             # verify closure, then create a bot-owned canonical replacement.
@@ -524,7 +526,7 @@ def publish_snapshot(repository: str, token: str, snapshot: dict[str, Any], issu
     if STATE_LABEL not in labels or read_back.get("body") != body:
         raise SnapshotError("Pending-work state Issue label/body failed exact read-back verification")
     author = read_back.get("user")
-    if not isinstance(author, dict) or author.get("login") != "github-actions[bot]":
+    if not isinstance(author, dict) or author.get("login") != GITHUB_ACTIONS_REST_LOGIN:
         raise SnapshotError("Pending-work state Issue is not authored by github-actions[bot]")
     return issue_number
 
