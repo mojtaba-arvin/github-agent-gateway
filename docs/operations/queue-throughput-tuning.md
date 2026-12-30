@@ -225,3 +225,21 @@ The stage timestamps show the dominant delay was orchestration scheduling rather
 The admission runner wait and the 16.458-second worker start skew dominate the measured window. Increasing target concurrency or changing production defaults is not justified by this evidence. Keep the 100/minute acceptance open and preserve the existing no-loss, exact-run, single-writer, lease, and artifact-read-back invariants.
 
 Issue #18889 adds privacy-safe stage timing to the finalization artifact so future cohorts can report exact admission, Apply workflow, worker-shard, and finalizer wait/duration fields without exposing repository identities or request payloads.
+
+
+## Post-PR #19594 100-target read-only cohort — 2026-12-30
+
+The four disjoint batch envelopes #19596–#19599 completed a 100-distinct-target read-only cohort after PR #19594. Each envelope contained 25 unique repository metadata reads and used `worker_count=1`, `target_concurrency=5`, and `parallel-experiment`; the aggregate target-slot ceiling was 20.
+
+| Batch Issue | Admission (UTC) | Finalized (UTC) | Subrequests | Result |
+| --- | --- | --- | ---: | --- |
+| #19596 | 09:42:47 | 09:45:18 | 25 | 25 succeeded |
+| #19597 | 09:42:49 | 09:45:16 | 25 | 25 succeeded |
+| #19598 | 09:42:50 | 09:45:35 | 25 | 25 succeeded |
+| #19599 | 09:42:52 | 09:45:36 | 25 | 25 succeeded |
+
+The serialized admission run #52723618436 authorized all four batches within six seconds. All 100 request IDs and targets were unique; all 100 subrequests reached `succeeded`; no failed, deferred, or unresolved results remained. Finalization artifacts were uploaded and read back by exact digest. The cohort recorded no secondary-limit signal and no same-target overlap. The first admission-to-last-terminal-readback window was 170.670 seconds, equivalent to **35.16 logical requests/minute**.
+
+This confirms the batch correctness and twenty-slot safety envelope, but it does **not** meet the 100 logical requests/minute end-to-end acceptance. Runner scheduling and workflow-stage delay still dominate the admission-to-terminal window; worker-only throughput must not be substituted for the end-to-end metric. Keep the production defaults, required checks, and fail-closed admission policy unchanged.
+
+The next capacity path requires a live alternate hosted CI/provider proof. CircleCI remains a documentation-qualified candidate, but no connected CircleCI project/organization or protected credential binding is available in this execution context. No provider dispatch or exact-SHA result read-back can be claimed until that connection exists. Do not create a large production fixture portfolio or repeat the same GitHub-hosted cohort as a substitute for provider capacity.
