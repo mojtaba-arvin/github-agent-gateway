@@ -1161,6 +1161,9 @@ class GenericRestPagesExecutionTests(unittest.TestCase):
         self.assertEqual(updated["data"]["readback"]["cname"], "agentnative.cv")
         self.assertIs(updated["data"]["readback"]["https_enforced"], True)
         self.assertIn("/repos/example-org/example-repo/pages", client.get_calls)
+        pages_mutations = [call for call in client.calls if call[1].endswith("/pages") and call[0] in {"POST", "PUT"}]
+        self.assertEqual(pages_mutations[0][3].get("api_version"), None)
+        self.assertEqual(pages_mutations[1][3].get("api_version"), "2026-03-10")
 
     def test_pages_create_fails_closed_when_readback_does_not_match(self):
         class MismatchedPagesReadback(FakeClient):
@@ -4232,6 +4235,8 @@ class ActionsWorkflowPermissionExecutionTests(unittest.TestCase):
         self.assertTrue(result["data"]["verified"])
         self.assertEqual(result["data"]["readback"]["title"], "updated title")
         self.assertEqual(result["data"]["verified_fields"], ["title"])
+        generic_mutation = next(call for call in client.calls if call[0] == "PATCH" and call[1].endswith("/issues/7"))
+        self.assertIsNone(generic_mutation[3].get("api_version"))
 
     def test_generic_rest_patch_does_not_claim_success_when_readback_differs(self):
         client = FakeClient()
