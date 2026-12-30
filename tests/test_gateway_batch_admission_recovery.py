@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import io
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -14,6 +16,7 @@ from scripts.recover_gateway_batch_admissions import (
     BATCH_MARKER,
     find_unadmitted_issues,
     has_trusted_state,
+    list_open_issues,
 )
 
 
@@ -59,6 +62,49 @@ def state_comment(current_issue: dict | None = None, *, batch_id: str = BATCH_ID
 
 
 class BatchAdmissionRecoveryTests(unittest.TestCase):
+    def test_rest_inventory_finds_open_batch_even_when_search_index_lags(self):
+        candidate = {"number": 18869, "body": batch_body(), "labels": []}
+        pull_request = {
+            "number": 18870,
+            "body": batch_body(),
+            "labels": [],
+            "pull_request": {"url": "https://api.github.com/repos/owner/repo/pulls/18870"},
+        }
+        response = io.BytesIO(json.dumps([candidate, pull_request]).encode("utf-8"))
+        with patch("scripts.recover_gateway_batch_admissions.urllib.request.urlopen", return_value=response) as opened:
+            issues = list_open_issues("token", "owner/gateway")
+        self.assertEqual(issues, [candidate])
+        request = opened.call_args.args[0]
+        self.assertIn("/issues?state=open&sort=created&direction=asc&per_page=100&page=1", request.full_url)
+        self.assertEqual(request.get_method(), "GET")
+
+    def test_rest_inventory_paginates_until_authoritative_listing_is_exhausted(self):
+        first_page = [{"number": number, "body": "ordinary", "labels": []} for number in range(1, 101)]
+        second_page = [{"number": 101, "body": batch_body(), "labels": []}]
+        responses = [
+            io.BytesIO(json.dumps(first_page).encode("utf-8")),
+            io.BytesIO(json.dumps(second_page).encode("utf-8")),
+        ]
+        with patch("scripts.recover_gateway_batch_admissions.urllib.request.urlopen", side_effect=responses) as opened:
+            issues = list_open_issues("token", "owner/gateway")
+        self.assertEqual(len(issues), 101)
+        self.assertEqual(issues[-1]["number"], 101)
+        self.assertEqual(opened.call_count, 2)
+        self.assertIn("page=2", opened.call_args_list[1].args[0].full_url)
+
+    def test_rest_inventory_fails_closed_when_bounded_pages_are_exhausted(self):
+        full_page = [{"number": number, "body": "ordinary", "labels": []} for number in range(1, 101)]
+        responses = [io.BytesIO(json.dumps(full_page).encode("utf-8")) for _ in range(20)]
+        with patch("scripts.recover_gateway_batch_admissions.urllib.request.urlopen", side_effect=responses):
+            with self.assertRaisesRegex(RuntimeError, "exceeds its bounded scan"):
+                list_open_issues("token", "owner/gateway")
+
+    def test_rest_inventory_rejects_malformed_pages(self):
+        response = io.BytesIO(b'{"items": []}')
+        with patch("scripts.recover_gateway_batch_admissions.urllib.request.urlopen", return_value=response):
+            with self.assertRaisesRegex(RuntimeError, "inventory is incomplete"):
+                list_open_issues("token", "owner/gateway")
+
     def test_scheduled_batch_queue_recovers_unadmitted_issues_before_dispatch(self):
         root = Path(__file__).resolve().parents[1]
         queue = (root / ".github" / "workflows" / "gateway-inbox-batch-queue.yml").read_text(encoding="utf-8")
