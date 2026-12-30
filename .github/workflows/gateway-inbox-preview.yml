@@ -150,6 +150,7 @@ jobs:
         id: request
         if: steps.contract.outcome == 'success' && steps.target-visibility.outcome == 'success'
         env:
+          GH_TOKEN: ${{ github.token }}
           ACTOR_ID: ${{ steps.extract-request.outputs.actor_id }}
           ACTOR_LOGIN: ${{ steps.extract-request.outputs.actor_login }}
         run: |
@@ -262,6 +263,7 @@ jobs:
           REPOSITORY: ${{ steps.request.outputs.repository }}
           IDEMPOTENCY_KEY: ${{ steps.request.outputs.idempotency_key }}
           OPERATION: ${{ steps.request.outputs.operation }}
+          BRANCH_POLICY_EVIDENCE: ${{ steps.request.outputs.branch_policy_evidence }}
           GATEWAY_SHA: ${{ github.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
@@ -279,6 +281,12 @@ jobs:
               "idempotency_key": os.environ.get("IDEMPOTENCY_KEY", ""),
               "operation": os.environ["OPERATION"],
           }
+          policy_evidence_raw = os.environ.get("BRANCH_POLICY_EVIDENCE", "").strip()
+          policy_evidence = json.loads(policy_evidence_raw) if policy_evidence_raw else None
+          if policy_evidence is not None and (
+              not isinstance(policy_evidence, dict) or policy_evidence.get("verified") is not True
+          ):
+              raise SystemExit("target branch policy preview evidence is invalid")
           now = datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
           event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
           is_retry = event.get("action") == "created"
@@ -318,6 +326,8 @@ jobs:
                   "queue_reason": "initial_admission",
                   "preview_run": os.environ["RUN_URL"],
               }
+          if policy_evidence is not None:
+              record["branch_policy_evidence"] = policy_evidence
           Path("gateway-queue-comment.txt").write_text(
               "gateway-queue:v1\n" + json.dumps(record, ensure_ascii=False, sort_keys=True, indent=2),
               encoding="utf-8",
