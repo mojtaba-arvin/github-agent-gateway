@@ -4117,7 +4117,8 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
             if method == "GET" and request.spec.collection:
                 data = client.paginate(resource_path)
                 return _result(op, "ok", {"method": method, "path": p["path"], "data": data})
-            response, _ = client.request(method, resource_path, p.get("body"))
+            request_api_version = "2026-03-10" if method == "PUT" and p["path"] == "/pages" else None
+            response, _ = client.request(method, resource_path, p.get("body"), api_version=request_api_version)
         except GitHubAPIError as exc:
             if exc.status in {403, 429}:
                 code = "RATE_LIMITED" if exc.rate_limited else "FORBIDDEN"
