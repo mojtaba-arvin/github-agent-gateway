@@ -887,6 +887,61 @@ class GatewayRequestContractTests(unittest.TestCase):
                     "method": "POST", "path": "/git/refs", "body": {"ref": ref, "sha": sha},
                 }))
 
+    def test_target_specific_branch_creation_requires_pinned_consumer_policy(self):
+        target = "mojtaba-arvin/ai-service-marketplace"
+        pin = "1c491eef3a34d8d7d9fc764909cfd3bbf7531bac"
+        parsed = parse_request(body("rest.request", {
+            "method": "POST",
+            "path": "/git/refs",
+            "body": {"ref": "refs/heads/work/issue-19336-execution", "sha": SHA},
+            "expected_policy_blob_sha": pin,
+        }, repository=target))
+        self.assertEqual(parsed.permissions, {"contents": "write"})
+        self.assertEqual(parsed.params["expected_policy_blob_sha"], pin)
+        self.assertTrue(parsed.spec.high_risk)
+
+        for params in (
+            {
+                "method": "POST", "path": "/git/refs",
+                "body": {"ref": "refs/heads/work/issue-19336-execution", "sha": SHA},
+            },
+            {
+                "method": "POST", "path": "/git/refs",
+                "body": {"ref": "refs/heads/work/issue-19336-execution", "sha": SHA},
+                "expected_policy_blob_sha": "0" * 40,
+            },
+        ):
+            with self.subTest(params=params), self.assertRaises(TaskError):
+                parse_request(body("rest.request", params, repository=target))
+
+        for branch_name in (
+            "main",
+            "ci/issue-581-maintainer-authorized-workflow-change-path",
+            "chore/issue-962-template-update-0-2-23",
+            "docs/issue-1019-accept-price-004",
+            "work/issue-019336-execution",
+        ):
+            with self.subTest(branch_name=branch_name), self.assertRaises(TaskError):
+                parse_request(body("rest.request", {
+                    "method": "POST", "path": "/git/refs",
+                    "body": {"ref": f"refs/heads/{branch_name}", "sha": SHA},
+                    "expected_policy_blob_sha": pin,
+                }, repository=target))
+
+    def test_target_policy_pin_is_rejected_for_other_repositories_and_routes(self):
+        pin = "1c491eef3a34d8d7d9fc764909cfd3bbf7531bac"
+        with self.assertRaises(TaskError):
+            parse_request(body("rest.request", {
+                "method": "POST", "path": "/git/refs",
+                "body": {"ref": "refs/heads/feat/issue-19336", "sha": SHA},
+                "expected_policy_blob_sha": pin,
+            }))
+        with self.assertRaises(TaskError):
+            parse_request(body("rest.request", {
+                "method": "GET", "path": "/issues/19336",
+                "expected_policy_blob_sha": pin,
+            }, repository="mojtaba-arvin/ai-service-marketplace"))
+
     def test_generic_rest_workflow_file_updates_require_workflows_permission(self):
         workflow = parse_request(body("rest.request", {
             "method": "PUT",

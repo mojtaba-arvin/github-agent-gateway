@@ -254,6 +254,7 @@ jobs:
         id: validate-request
         if: steps.contract.outcome == 'success' && steps.target-visibility.outcome == 'success'
         env:
+          GH_TOKEN: ${{ github.token }}
           EXPECTED_REQUEST_ID: ${{ inputs.request_id }}
           EXPECTED_DIGEST: ${{ inputs.request_digest }}
           EXPECTED_REPOSITORY: ${{ inputs.repository }}

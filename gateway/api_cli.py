@@ -9,6 +9,12 @@ from pathlib import Path
 import sys
 
 from .api_contract import MARKER, PERMISSION_INPUTS, parse_request, permission_outputs, request_digest, workflow_dispatch_idempotency_key
+from .branch_policy import (
+    BranchPolicyError,
+    github_api_json,
+    is_target_branch_policy_repository,
+    verify_target_branch_policy_source,
+)
 from .batch_request import BatchRequestError, parse_batch_body
 from .api_executor import GitHubAPIError, GitHubClient, execute
 from .api_usage import ApiUsageCollector, capture_api_usage, operation_variant_for_request
@@ -249,6 +255,29 @@ def validate(args: argparse.Namespace) -> int:
     digest=request_digest(body)
     if args.expected_digest and digest != args.expected_digest:
         raise TaskError("request body changed after the preview event")
+    branch_policy_evidence = None
+    if (
+        request.operation == "rest.request"
+        and request.params.get("method") == "POST"
+        and request.params.get("path") == "/git/refs"
+        and is_target_branch_policy_repository(request.repository)
+    ):
+        branch_ref = request.params["body"]["ref"]
+        branch_name = branch_ref[len("refs/heads/"):]
+        try:
+            branch_policy_evidence = verify_target_branch_policy_source(
+                request.repository,
+                branch_name,
+                request.params.get("expected_policy_blob_sha"),
+                request_json=lambda path: github_api_json(path, token=os.environ.get("GH_TOKEN")),
+            )
+        except BranchPolicyError as exc:
+            raise TaskError(
+                str(exc),
+                stage="target_policy_verification",
+                field="params.expected_policy_blob_sha",
+                code="BRANCH_POLICY_SOURCE_UNVERIFIED",
+            ) from exc
     standing_authorization = owner_standing_authorization(args.actor_id, args.actor_login, request.repository) if request.operation == "rest.refs.delete" else None
     if request.operation == "rest.refs.delete":
         if standing_authorization is None and request.params.get("confirm_no_linked_issue_work") is not True:
@@ -265,6 +294,10 @@ def validate(args: argparse.Namespace) -> int:
         "explicit_intent_required":str(request.spec.high_risk).lower(),
         "capability_id":request.spec.capability_id,
     }
+    if branch_policy_evidence is not None:
+        values["branch_policy_evidence"] = json.dumps(
+            branch_policy_evidence, sort_keys=True, separators=(",", ":")
+        )
     if args.actor_login:
         values["actor_login"] = args.actor_login
     if standing_authorization is not None:
@@ -294,7 +327,8 @@ def validate(args: argparse.Namespace) -> int:
     _write_outputs(values)
     print(json.dumps({"status":"VALIDATED","request_id":request.request_id,"operation":request.operation,
         "repository":request.repository,"capability_id":request.spec.capability_id,
-        "permissions":request.permissions,"explicit_intent_required":request.spec.high_risk},sort_keys=True))
+        "permissions":request.permissions,"explicit_intent_required":request.spec.high_risk,
+        "branch_policy_evidence":branch_policy_evidence},sort_keys=True))
     return 0
 
 def validate_batch(args: argparse.Namespace) -> int:

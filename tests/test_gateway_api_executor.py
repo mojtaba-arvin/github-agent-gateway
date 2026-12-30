@@ -815,6 +815,105 @@ class CollaboratorPermissionExecutionTests(unittest.TestCase):
                 }), "app-token")
 
 
+class TargetBranchPolicyExecutionTests(unittest.TestCase):
+    def test_branch_creation_reverifies_pinned_source_before_mutation_and_returns_evidence(self):
+        target = "mojtaba-arvin/ai-service-marketplace"
+        pin = "1c491eef3a34d8d7d9fc764909cfd3bbf7531bac"
+        source = (Path(__file__).parent / "fixtures" / "ai-service-marketplace-validate_branch_name.py").read_bytes()
+        encoded = base64.b64encode(source).decode("ascii")
+        branch_name = "work/issue-19336-execution"
+
+        class TargetPolicyClient(FakeClient):
+            def __init__(self):
+                super().__init__()
+                self.events = []
+
+            def get(self, path):
+                self.get_calls.append(path)
+                self.events.append(("GET", path))
+                if path == f"/repos/{target}":
+                    return {"full_name": target, "default_branch": "main", "private": False}
+                if path == f"/repos/{target}/contents/scripts/validate_branch_name.py?ref=main":
+                    return {
+                        "type": "file",
+                        "encoding": "base64",
+                        "sha": pin,
+                        "content": encoded,
+                    }
+                if path == f"/repos/{target}/git/ref/heads/{branch_name}":
+                    return {
+                        "ref": f"refs/heads/{branch_name}",
+                        "object": {"type": "commit", "sha": SHA},
+                    }
+                return super().get(path)
+
+            def request(self, method, path, payload=None, **kwargs):
+                self.events.append((method, path))
+                if method == "POST" and path.endswith("/git/refs"):
+                    self.calls.append((method, path, payload, kwargs))
+                    return {"ref": payload["ref"], "object": {"sha": payload["sha"]}}, {}
+                return super().request(method, path, payload, **kwargs)
+
+        client = TargetPolicyClient()
+        params = {
+            "method": "POST",
+            "path": "/git/refs",
+            "body": {"ref": f"refs/heads/{branch_name}", "sha": SHA},
+            "expected_policy_blob_sha": pin,
+        }
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("rest.request", params, repository=target), "app-token")
+
+        self.assertEqual(result["status"], "ok")
+        evidence = result["data"]["branch_policy_evidence"]
+        self.assertTrue(evidence["verified"])
+        self.assertEqual(evidence["source_blob_sha"], pin)
+        self.assertEqual(evidence["source_ref"], "main")
+        self.assertEqual(evidence["matched_rule_id"], "issue-execution")
+        mutation_index = next(i for i, event in enumerate(client.events) if event[0] == "POST")
+        source_index = next(
+            i for i, event in enumerate(client.events)
+            if event[0] == "GET" and "/contents/scripts/validate_branch_name.py?" in event[1]
+        )
+        self.assertLess(source_index, mutation_index)
+
+    def test_changed_target_policy_source_blocks_branch_creation_before_post(self):
+        target = "mojtaba-arvin/ai-service-marketplace"
+        pin = "1c491eef3a34d8d7d9fc764909cfd3bbf7531bac"
+
+        class ChangedPolicyClient(FakeClient):
+            def __init__(self):
+                super().__init__()
+                self.events = []
+
+            def get(self, path):
+                self.get_calls.append(path)
+                self.events.append(("GET", path))
+                if path == f"/repos/{target}":
+                    return {"full_name": target, "default_branch": "main", "private": False}
+                if "/contents/scripts/validate_branch_name.py?" in path:
+                    return {
+                        "type": "file",
+                        "encoding": "base64",
+                        "sha": "0" * 40,
+                        "content": base64.b64encode(b"changed").decode("ascii"),
+                    }
+                return super().get(path)
+
+        client = ChangedPolicyClient()
+        params = {
+            "method": "POST",
+            "path": "/git/refs",
+            "body": {"ref": "refs/heads/work/issue-19336-execution", "sha": SHA},
+            "expected_policy_blob_sha": pin,
+        }
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            with self.assertRaisesRegex(TaskError, "live target validator source does not match the pinned blob"):
+                execute(request("rest.request", params, repository=target), "app-token")
+
+        self.assertFalse(any(event[0] == "POST" for event in client.events))
+
+
 class GenericRestRateLimitExecutionTests(unittest.TestCase):
     def test_rest_secondary_rate_limit_is_structured_without_retry(self):
         class Limited(FakeClient):

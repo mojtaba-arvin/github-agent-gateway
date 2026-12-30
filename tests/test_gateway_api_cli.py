@@ -512,3 +512,75 @@ class GatewayBatchCliValidationTests(unittest.TestCase):
             with patch.dict(os.environ, {"GITHUB_OUTPUT": str(output)}, clear=True):
                 with self.assertRaisesRegex(TaskError, "changed after"):
                     validate_batch(args)
+
+
+class TargetBranchPolicyPreviewEvidenceTests(unittest.TestCase):
+    def test_validate_emits_verified_source_and_exact_rule(self):
+        import base64
+        from gateway.api_contract import MARKER, request_digest
+        from gateway.branch_policy import AI_SERVICE_MARKETPLACE_POLICY
+
+        target = "mojtaba-arvin/ai-service-marketplace"
+        fixture = Path(__file__).parent / "fixtures" / "ai-service-marketplace-validate_branch_name.py"
+        encoded = base64.b64encode(fixture.read_bytes()).decode("ascii")
+        request_body = MARKER + "\n" + json.dumps({
+            "schema_version": 1,
+            "request_id": "gateway-20261230-issue19336-001",
+            "operation": "rest.request",
+            "target": {"repository": target},
+            "params": {
+                "method": "POST",
+                "path": "/git/refs",
+                "body": {
+                    "ref": "refs/heads/docs/issue-19336-acceptance",
+                    "sha": "a" * 40,
+                },
+                "expected_policy_blob_sha": AI_SERVICE_MARKETPLACE_POLICY.source_blob_sha,
+            },
+        })
+        calls = []
+
+        def github_json(path, *, token=None):
+            calls.append((path, token))
+            if path == f"/repos/{target}":
+                return {"full_name": target, "default_branch": "main", "private": False}
+            if path == f"/repos/{target}/contents/scripts/validate_branch_name.py?ref=main":
+                return {
+                    "type": "file",
+                    "encoding": "base64",
+                    "sha": AI_SERVICE_MARKETPLACE_POLICY.source_blob_sha,
+                    "content": encoded,
+                }
+            raise AssertionError(f"unexpected source lookup: {path}")
+
+        with tempfile.TemporaryDirectory() as directory:
+            body_file = Path(directory) / "request.json"
+            policy_file = Path(directory) / "policy.json"
+            output_file = Path(directory) / "github-output.txt"
+            body_file.write_text(request_body, encoding="utf-8")
+            policy_file.write_text(json.dumps({"trusted_actor_ids": [6056661]}), encoding="utf-8")
+            args = argparse.Namespace(
+                body_file=str(body_file),
+                policy_file=str(policy_file),
+                actor_id=6056661,
+                actor_login="mojtaba-arvin",
+                expected_digest=request_digest(request_body),
+            )
+            stdout = io.StringIO()
+            with patch.dict(os.environ, {"GITHUB_OUTPUT": str(output_file), "GH_TOKEN": "test-token"}):
+                with patch("gateway.api_cli.github_api_json", side_effect=github_json):
+                    with redirect_stdout(stdout):
+                        self.assertEqual(validate(args), 0)
+
+            printed = json.loads(stdout.getvalue())
+            evidence = printed["branch_policy_evidence"]
+            self.assertTrue(evidence["verified"])
+            self.assertEqual(evidence["matched_rule_id"], "documentation-acceptance")
+            self.assertEqual(evidence["source_blob_sha"], AI_SERVICE_MARKETPLACE_POLICY.source_blob_sha)
+            outputs = dict(line.split("=", 1) for line in output_file.read_text().splitlines())
+            self.assertEqual(json.loads(outputs["branch_policy_evidence"]), evidence)
+            self.assertEqual([path for path, _ in calls], [
+                f"/repos/{target}",
+                f"/repos/{target}/contents/scripts/validate_branch_name.py?ref=main",
+            ])
+            self.assertTrue(all(token == "test-token" for _, token in calls))

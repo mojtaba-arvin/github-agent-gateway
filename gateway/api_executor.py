@@ -23,6 +23,11 @@ from typing import Any
 from types import SimpleNamespace
 
 from .api_contract import GatewayRequest, TaskError, release_bundle_idempotency_key, release_workflow_idempotency_key
+from .branch_policy import (
+    BranchPolicyError,
+    is_target_branch_policy_repository,
+    verify_target_branch_policy_source,
+)
 from .api_usage import record_api_request
 from .rate_limit import is_rate_limit_response, is_secondary_rate_limit_response
 from .release_retry import ReleaseRetryValidationError, verify_release_retry_predecessor
@@ -3985,6 +3990,27 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
         query = p.get("query", {})
         if query:
             resource_path += "?" + urllib.parse.urlencode(query, doseq=True)
+        branch_policy_evidence = None
+        if (
+            method == "POST"
+            and p["path"] == "/git/refs"
+            and is_target_branch_policy_repository(request.repository)
+        ):
+            branch_name = p["body"]["ref"][len("refs/heads/"):]
+            try:
+                branch_policy_evidence = verify_target_branch_policy_source(
+                    request.repository,
+                    branch_name,
+                    p.get("expected_policy_blob_sha"),
+                    request_json=client.get,
+                )
+            except BranchPolicyError as exc:
+                raise TaskError(
+                    str(exc),
+                    stage="target_policy_verification",
+                    field="params.expected_policy_blob_sha",
+                    code="BRANCH_POLICY_SOURCE_UNVERIFIED",
+                ) from exc
         try:
             if p["path"] == "/actions/policies" and method == "GET":
                 if query:
@@ -4178,8 +4204,17 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
         if method == "DELETE":
             verified_fields = ["deleted"]
         client.record_semantic_verification(repo + p["path"], readback_path, verified_fields, readback)
-        return _result(op, "ok", {"method": method, "path": p["path"], "response": response,
-                                 "readback": readback, "verified_fields": verified_fields, "verified": True})
+        result_data = {
+            "method": method,
+            "path": p["path"],
+            "response": response,
+            "readback": readback,
+            "verified_fields": verified_fields,
+            "verified": True,
+        }
+        if branch_policy_evidence is not None:
+            result_data["branch_policy_evidence"] = branch_policy_evidence
+        return _result(op, "ok", result_data)
 
     if op.startswith("rest.labels."):
         if op.endswith(".list"):
