@@ -53,6 +53,15 @@ class PendingActionsCollectionTests(unittest.TestCase):
                 "committedDate": "2026-12-20T00:30:00Z",
             },
         }
+        rest_closed_issue = {
+            "number": 88,
+            "title": closed_issue["title"],
+            "body": "",
+            "state": "closed",
+            "updated_at": "2026-12-19T00:00:00Z",
+            "assignees": [],
+            "labels": [],
+        }
         with (
             patch.object(
                 pending_actions,
@@ -66,11 +75,13 @@ class PendingActionsCollectionTests(unittest.TestCase):
             patch.object(
                 pending_actions,
                 "graphql",
-                side_effect=[
-                    {"nameWithOwner": repository},
-                    {"issue": closed_issue},
-                ],
+                return_value={"nameWithOwner": repository},
             ) as graphql,
+            patch.object(
+                pending_actions,
+                "request_json",
+                return_value=rest_closed_issue,
+            ) as request_json,
         ):
             snapshot, issues = pending_actions.collect_current_state(repository, "token")
 
@@ -85,17 +96,16 @@ class PendingActionsCollectionTests(unittest.TestCase):
             [77, 88],
         )
         self.assertEqual(snapshot["active_issues"][1]["status"], "orphaned")
-        self.assertEqual(graphql.call_count, 2)
-        self.assertEqual(
-            graphql.call_args_list[1].args[2],
-            {"owner": "example", "name": "project", "number": 88},
+        graphql.assert_called_once()
+        request_json.assert_called_once_with(
+            "GET", "https://api.github.com/repos/example/project/issues/88", "token",
         )
 
     def test_closed_issue_lookup_rejects_mismatched_issue_identity(self):
         with patch.object(
             pending_actions,
-            "graphql",
-            return_value={"issue": {"number": 99, "state": "CLOSED"}},
+            "request_json",
+            return_value={"number": 99, "state": "closed"},
         ):
             with self.assertRaisesRegex(
                 pending_actions.SnapshotError, "invalid Issue record for #88"
@@ -103,6 +113,37 @@ class PendingActionsCollectionTests(unittest.TestCase):
                 pending_actions.collect_referenced_closed_issues(
                     "token", "example", "project", {88}, [],
                 )
+
+    def test_closed_pull_request_reference_is_skipped(self):
+        closed_pull_request = {
+            "number": 88,
+            "state": "closed",
+            "pull_request": {"url": "https://api.github.com/repos/example/project/pulls/88"},
+        }
+        with patch.object(
+            pending_actions,
+            "request_json",
+            return_value=closed_pull_request,
+        ) as request_json:
+            issues = pending_actions.collect_referenced_closed_issues(
+                "token", "example", "project", {88}, [],
+            )
+
+        self.assertEqual(issues, [])
+        request_json.assert_called_once_with(
+            "GET", "https://api.github.com/repos/example/project/issues/88", "token",
+        )
+
+    def test_missing_referenced_issue_is_ignored(self):
+        with patch.object(
+            pending_actions,
+            "request_json",
+            side_effect=pending_actions.GitHubHTTPError(404, "not found"),
+        ):
+            issues = pending_actions.collect_referenced_closed_issues(
+                "token", "example", "project", {88}, [],
+            )
+        self.assertEqual(issues, [])
 
 
     def test_canonical_issue_branch_without_suffix_is_indexed_and_links_open_pr(self):
