@@ -80,7 +80,11 @@ def _self_adoption_provenance_is_current(
     try:
         if repository.casefold() != BOOTSTRAP_SOURCE_REPOSITORY.casefold():
             return False
-        if not re.fullmatch(r"[0-9a-f]{40}", source_commit) or not version.startswith("v"):
+        release_tag = version if version.startswith("v") else f"v{version}"
+        if (
+            not re.fullmatch(r"[0-9a-f]{40}", source_commit)
+            or not re.fullmatch(r"v[0-9]+\\.[0-9]+\\.[0-9]+", release_tag)
+        ):
             return False
         metadata = _api_request(token, "GET", f"/repos/{repository}")
         default_branch = metadata.get("default_branch")
@@ -106,7 +110,7 @@ def _self_adoption_provenance_is_current(
             or provenance.get("status") != "SELF_ADOPTED"
             or provenance.get("source_repository") != BOOTSTRAP_SOURCE_REPOSITORY
             or provenance.get("source_commit") != source_commit
-            or provenance.get("source_release_tag") != version
+            or provenance.get("source_release_tag") != release_tag
         ):
             return False
         candidate = provenance.get("candidate_commit")
