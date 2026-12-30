@@ -12,6 +12,11 @@ import re
 from typing import Any
 
 from .task import REQUEST_ID_RE, SHA_RE, TaskError, strict_json_loads
+from .branch_policy import (
+    BranchPolicyError,
+    is_target_branch_policy_repository,
+    match_target_branch_policy,
+)
 
 MARKER = "gateway-request:v1"
 BOOTSTRAP_SOURCE_REPOSITORY = "mojtaba-arvin/github-repository-bootstrap"
@@ -340,7 +345,7 @@ OPERATIONS: dict[str, Operation] = {
     "workflow.run.cancel": Operation("GH-002", {"actions":"write"}, frozenset({"run_id"}), high_risk=True),
     "workflow.run.delete_orphaned": Operation("GH-002", {"actions":"write","pull_requests":"read","contents":"read"}, frozenset({"run_id","expected_head_branch","expected_head_sha","source_pull_request_number"}), high_risk=True),
     "rest.labels.list": Operation("GH-003", {"issues":"read"}, frozenset()),
-    "rest.request": Operation("GH-003", {}, frozenset({"method", "path"}), frozenset({"query", "body", "expected_policy_sha256"})),
+    "rest.request": Operation("GH-003", {}, frozenset({"method", "path"}), frozenset({"query", "body", "expected_policy_sha256", "expected_policy_blob_sha"})),
     "graphql.request": Operation("GH-004", {}, frozenset({"query", "variables", "permissions"}), graphql=True),
     "rest.labels.create": Operation("GH-006", {"issues":"write"}, frozenset({"name","color"}), frozenset({"description"})),
     "rest.labels.update": Operation("GH-006", {"issues":"write"}, frozenset({"name"}), frozenset({"new_name","color","description"})),
@@ -521,7 +526,7 @@ def _validate_actions_policy_body(body: Any) -> None:
             raise TaskError("Actions policy rule type is not supported by Gateway")
 
 
-def _resolve_generic_rest(params: dict[str, Any]) -> Operation:
+def _resolve_generic_rest(params: dict[str, Any], repository: str) -> Operation:
     method = params.get("method")
     path = params.get("path")
     if not isinstance(method, str) or method not in {"GET", "POST", "PATCH", "PUT", "DELETE"}:
@@ -587,11 +592,31 @@ def _resolve_generic_rest(params: dict[str, Any]) -> Operation:
                         or not isinstance(body.get("sha"), str) or not re.fullmatch(r"[0-9a-f]{40}", body["sha"])):
                     raise TaskError("generic REST ref creation is limited to a named branch and a full 40-character commit SHA")
                 branch_name = body["ref"][len("refs/heads/"):]
-                if not _is_canonical_branch_name(branch_name):
-                    raise TaskError(
-                        "branch name is rejected by the canonical issue-linked naming policy",
-                        stage="request_validation", field="params.body.ref", code="BRANCH_NAME_POLICY_REJECTED",
-                    )
+                if is_target_branch_policy_repository(repository):
+                    try:
+                        match_target_branch_policy(
+                            repository, branch_name, params.get("expected_policy_blob_sha")
+                        )
+                    except BranchPolicyError as exc:
+                        raise TaskError(
+                            str(exc),
+                            stage="request_validation",
+                            field="params.expected_policy_blob_sha",
+                            code="BRANCH_POLICY_SOURCE_PIN_REQUIRED",
+                        ) from exc
+                else:
+                    if "expected_policy_blob_sha" in params:
+                        raise TaskError(
+                            "expected_policy_blob_sha is only valid for a registered target-specific branch policy",
+                            stage="request_validation",
+                            field="params.expected_policy_blob_sha",
+                            code="UNSUPPORTED_BRANCH_POLICY_PIN",
+                        )
+                    if not _is_canonical_branch_name(branch_name):
+                        raise TaskError(
+                            "branch name is rejected by the canonical issue-linked naming policy",
+                            stage="request_validation", field="params.body.ref", code="BRANCH_NAME_POLICY_REJECTED",
+                        )
             if any(re.search(r"(secret|token|password|private.?key|credential|authorization)", key, re.I) for key in body):
                 raise TaskError("generic REST body must not contain credentials")
             if len(json.dumps(body, ensure_ascii=False).encode("utf-8")) > 48_000:
@@ -600,6 +625,8 @@ def _resolve_generic_rest(params: dict[str, Any]) -> Operation:
         raise TaskError("generic REST body is not allowed for this method")
     required = {"method", "path"}
     optional = {"query", "body"}
+    if method == "POST" and path == "/git/refs" and is_target_branch_policy_repository(repository):
+        required.add("expected_policy_blob_sha")
     if method == "PUT" and re.fullmatch(r"/actions/policies/[1-9][0-9]*", path):
         required.add("expected_policy_sha256")
     return Operation("GH-003", permissions, frozenset(required),
@@ -1414,7 +1441,7 @@ def parse_request(body: str) -> GatewayRequest:
             spec = Operation("GH-021", {"contents":"write","pull_requests":"write"},
                              frozenset({"contract_version","operation","source_commit","candidate_commit","destination_base_sha","plan_digest","idempotency_key"}), high_risk=True)
     elif operation == "rest.request":
-        spec = _resolve_generic_rest(params)
+        spec = _resolve_generic_rest(params, repository)
     elif operation == "graphql.request":
         spec = _resolve_generic_graphql(params, repository)
     else:
