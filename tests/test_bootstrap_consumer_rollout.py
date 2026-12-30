@@ -69,6 +69,44 @@ class BootstrapConsumerRolloutTests(unittest.TestCase):
         self.assertEqual(api.call_count, 4)
         self.assertTrue(all(call.args[1] == "GET" for call in api.call_args_list))
 
+    def test_merged_self_adoption_provenance_accepts_unprefixed_release_version(self):
+        source_commit = "a" * 40
+        candidate_commit = "b" * 40
+        manifest = {
+            "default_branch": "main",
+            "template_provenance": {
+                "used": True,
+                "status": "SELF_ADOPTED",
+                "source_repository": rollout.BOOTSTRAP_SOURCE_REPOSITORY,
+                "source_commit": source_commit,
+                "source_release_tag": "v1.2.3",
+                "candidate_commit": candidate_commit,
+                "destination_base_sha": candidate_commit,
+            },
+        }
+        encoded = base64.b64encode(json.dumps(manifest).encode("utf-8")).decode("ascii")
+        responses = [
+            {"default_branch": "main"},
+            {"encoding": "base64", "content": encoded},
+            {"status": "ahead", "ahead_by": 1, "behind_by": 0},
+            {"status": "ahead", "ahead_by": 2, "behind_by": 0},
+        ]
+        with patch.object(rollout, "_api_request", side_effect=responses) as api:
+            verified = rollout._self_adoption_provenance_is_current(
+                rollout.BOOTSTRAP_SOURCE_REPOSITORY, "read-token", source_commit, "1.2.3"
+            )
+        self.assertTrue(verified)
+        self.assertEqual(api.call_count, 4)
+        self.assertTrue(all(call.args[1] == "GET" for call in api.call_args_list))
+
+    def test_self_adoption_provenance_rejects_malformed_release_version_before_api_reads(self):
+        with patch.object(rollout, "_api_request") as api:
+            verified = rollout._self_adoption_provenance_is_current(
+                rollout.BOOTSTRAP_SOURCE_REPOSITORY, "read-token", "a" * 40, "1.2"
+            )
+        self.assertFalse(verified)
+        api.assert_not_called()
+
     def test_self_adoption_provenance_fails_closed_for_missing_or_mismatched_evidence(self):
         source_commit = "a" * 40
         candidate_commit = "b" * 40
