@@ -73,17 +73,6 @@ query($owner:String!, $name:String!, $cursor:String) {
   }
 }
 """
-CLOSED_ISSUE_QUERY = """
-query($owner:String!, $name:String!, $number:Int!) {
-  repository(owner:$owner, name:$name) {
-    issue(number:$number) {
-      number title body state updatedAt
-      assignees(first:20) { nodes { login } }
-      labels(first:20) { nodes { name } }
-    }
-  }
-}
-"""
 
 
 class SnapshotError(RuntimeError):
@@ -321,24 +310,44 @@ def build_snapshot(
 def collect_referenced_closed_issues(
     token: str, owner: str, name: str, numbers: set[int], open_issues: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
-    """Fetch only closed Issues referenced by execution branches or open PRs."""
+    """Fetch referenced closed Issues while excluding numbers that resolve to PRs."""
     open_numbers = {
         issue.get("number") for issue in open_issues
         if isinstance(issue.get("number"), int)
     }
     closed_issues: list[dict[str, Any]] = []
     for number in sorted(numbers - open_numbers):
-        repository = graphql(
-            token, CLOSED_ISSUE_QUERY,
-            {"owner": owner, "name": name, "number": number},
-        )
-        issue = repository.get("issue")
-        if issue is None:
-            continue
-        if not isinstance(issue, dict) or issue.get("number") != number:
+        try:
+            record = request_json(
+                "GET", f"{API}/repos/{owner}/{name}/issues/{number}", token,
+            )
+        except GitHubHTTPError as exc:
+            if exc.status == 404:
+                continue
+            raise
+        if not isinstance(record, dict) or record.get("number") != number:
             raise SnapshotError(f"GitHub returned an invalid Issue record for #{number}")
-        if str(issue.get("state", "")).upper() == "CLOSED":
-            closed_issues.append(issue)
+        # The REST Issues endpoint also returns pull requests. A branch token
+        # such as fix/issue-19755 may identify a closed PR, not an Issue.
+        if isinstance(record.get("pull_request"), dict):
+            continue
+        if str(record.get("state", "")).upper() == "CLOSED":
+            record["updatedAt"] = record.get("updated_at")
+            record["assignees"] = {
+                "nodes": [
+                    {"login": assignee.get("login")}
+                    for assignee in (record.get("assignees") or [])
+                    if isinstance(assignee, dict) and isinstance(assignee.get("login"), str)
+                ]
+            }
+            record["labels"] = {
+                "nodes": [
+                    {"name": label.get("name")}
+                    for label in (record.get("labels") or [])
+                    if isinstance(label, dict) and isinstance(label.get("name"), str)
+                ]
+            }
+            closed_issues.append(record)
     return closed_issues
 
 
