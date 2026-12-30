@@ -28,7 +28,7 @@ class PendingActionsStateIssueTests(unittest.TestCase):
             "title": pending_actions.STATE_ISSUE_TITLE,
             "body": body,
             "state": "OPEN",
-            "author": {"login": "github-actions[bot]"},
+            "author": {"login": "github-actions"},
             "labels": {"nodes": [{"name": pending_actions.STATE_LABEL}]},
         }
 
