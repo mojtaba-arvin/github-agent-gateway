@@ -832,7 +832,7 @@ class TargetBranchPolicyExecutionTests(unittest.TestCase):
                 self.get_calls.append(path)
                 self.events.append(("GET", path))
                 if path == f"/repos/{target}":
-                    return {"full_name": target, "default_branch": "main"}
+                    return {"full_name": target, "default_branch": "main", "private": False}
                 if path == f"/repos/{target}/contents/scripts/validate_branch_name.py?ref=main":
                     return {
                         "type": "file",
