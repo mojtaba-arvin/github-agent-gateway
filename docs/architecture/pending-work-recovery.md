@@ -68,12 +68,14 @@ The legacy `claimed` activity value remains schema-compatible for older v2 snaps
 
 The workflow creates the reserved label if absent, then identifies the state Issue by its exact reserved title or v2 body marker in the bounded, updated-time-ordered open-Issue collection. It creates the Issue only when none exists. Multiple matches fail closed. A reserved title without the marker is repairable only when the exact reserved label is also present; otherwise the generator refuses to overwrite an unrelated Issue.
 
-For an existing state Issue, the generator:
+For an existing bot-authored state Issue, the generator:
 1. restores the reserved label if it was removed;
 2. restores the reserved title and changes only the machine-owned Issue body;
-3. reads the Issue back and verifies exact title, open state, label, and body.
+3. reads the Issue back and verifies exact title, open state, label, body, and bot author.
 
-It does not replace assignees, milestones, or unrelated metadata. It reopens the Issue only when the reserved marker or exact reserved title plus state label proves that the closed Issue is the machine-owned state record. The update is idempotent apart from the generation timestamp.
+A legacy canonical state Issue created by a human is not eligible for GH-005's machine-index exception. When its exact reserved title, label, and body marker are all present, the refresh workflow closes and verifies that legacy Issue, then creates a replacement with its own workflow token. The replacement is read back and must be authored by github-actions[bot]. If retirement or replacement verification fails, the refresh fails closed; the next qualifying run can safely resume from the current GitHub state. The closed legacy Issue remains as history and is not used as the canonical index.
+
+The generator does not replace assignees, milestones, or unrelated metadata. It reopens a bot-authored state Issue only when the reserved marker or exact reserved title plus state label proves that the closed Issue is the machine-owned state record. The update is idempotent apart from the generation timestamp.
 
 The workflow cannot loop on its own state Issue:
 - state-Issue `closed`, `deleted`, `edited`, and `unlabeled` events are allowed through for recovery; routine state-Issue events remain excluded;
