@@ -86,6 +86,23 @@ CircleCI's official documentation establishes the following supported building b
 - The Free-plan limit of up to 10 projects applies to each `circleci`-type Free organization (with up to three such organizations per user). It is a project-count limit, not a documented limit of 10 API dispatches or 10 triggers. The docs do not establish an unlimited trigger count, so do not claim that 100 repositories are guaranteed without a live test.
 - The CircleCI Free plan's monthly open-source credits apply to eligible public open-source Linux builds; private/non-open-source workloads use the separate personal Free allowance. A Router does not change project, plan, credit, concurrency, resource-class, or eligibility limits.
 
+#### CircleCI Free-plan evidence — 2026-12-30
+
+The current published plan makes CircleCI the strongest documented recurring-free candidate for a controlled public open-source proof:
+
+- The Free plan is $0/month, requires no credit card, includes up to five active users, and advertises 30x concurrency.
+- Personal/non-open-source Free usage receives 30,000 credits per month (6,000 minutes at the smallest 1-CPU Docker resource class).
+- Eligible public open-source Linux/Arm/Docker builds can receive up to 400,000 credits per month. At the published 5 credits/minute rate for the smallest Linux Docker class, that is an equivalent ceiling of 80,000 small-class build minutes. This allowance is eligibility-scoped; it must not be assumed for private repositories, non-open-source projects, Windows, or macOS workloads.
+- Free-plan credits expire at the monthly boundary and do not roll over. Keep the provider's quota and concurrency limits separate; neither is evidence of runner availability or an end-to-end 100-requests/minute result.
+- The published 30x concurrency is a plan limit, not a guarantee of 30 immediately available runners or a latency SLA.
+
+This improves the documentation-level candidate assessment but does **not** select or enable CircleCI. The live proof remains mandatory: connect a single project/pipeline to the Gateway repository, trigger a bounded read-only workload, prove checkout of the exact immutable SHA, record actual queue/runner timing and credit use, verify result publication against the original GitHub commit, and exercise outage/quota fallback. Do not copy the Gateway App private key into target repositories; any provider-side credential would require a separately reviewed, protected secret boundary. GitHub Actions remains canonical and required until the complete proof passes.
+
+Pricing and allowance references:
+- [CircleCI Free-plan pricing and concurrency](https://circleci.com/pricing/)
+- [CircleCI credits and open-source eligibility](https://circleci.com/docs/guides/plans-pricing/credits/)
+- [CircleCI credit pricing by resource class](https://circleci.com/pricing/price-list/)
+
 Official references:
 - [CircleCI API v2 — recommended Trigger a new pipeline endpoint](https://circleci.com/docs/api/v2/)
 - [CircleCI Pipelines overview — config source and checkout source](https://circleci.com/docs/guides/orchestrate/pipelines/)
