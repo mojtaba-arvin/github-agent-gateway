@@ -149,6 +149,13 @@ class BatchAdmissionRecoveryTests(unittest.TestCase):
         comments.assert_called_once_with("token", "owner/gateway", candidate["number"])
         self.assertEqual(pending, [candidate])
 
+    def test_rest_issue_label_array_is_supported(self):
+        candidate = issue(labeled=True)
+        candidate["labels"] = [{"name": "gateway-batch"}]
+        with patch("scripts.recover_gateway_batch_admissions.list_comments", return_value=[]):
+            pending = find_unadmitted_issues("token", "owner/gateway", [candidate])
+        self.assertEqual(pending, [candidate])
+
     def test_unlabeled_issue_without_state_is_also_recovered(self):
         candidate = issue(labeled=False)
         with patch("scripts.recover_gateway_batch_admissions.list_comments", return_value=[]):
