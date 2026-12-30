@@ -756,3 +756,51 @@ Batch #18272 / workflow run [#52229590918](https://github.com/mojtaba-arvin/gith
 | Capacity qualification | **False** — `END_TO_END_RATE_BELOW_100_PER_MINUTE` |
 
 The target execution itself was successful, but the batch waited more than 12 minutes from durable Issue creation to first worker start; the finalizer then began 36.66 seconds after the last shard completed. The 39,931 ms API elapsed is a sum of 100 individual HTTP durations and must not be interpreted as end-to-end wall-clock time. This is a completed capacity-failure sample, not a 100/minute pass. It was created before PR #18298 moved Batch Admission concurrency to the filtered job; repeat the cohort after the pre-merge queue drains to measure the corrected path. The four-worker production default remains unchanged.
+
+## Evidence addendum — 2026-12-30: queue-discovery regression cohort (100e–100h)
+
+Four fresh `parallel-experiment` envelopes (#19580–#19583), each with 25 distinct `rest.repository.metadata.get` requests (`worker_count=1`, `target_concurrency=5`), completed 100/100 read-only requests successfully. All four shard archives (25 result files each) and finalization reports were downloaded and read back; 100 distinct repositories, 100 distinct request IDs, 100/100 API-usage snapshots, zero failures, zero unresolved requests, and no secondary-rate-limit signal were verified.
+
+| Batch / Issue | Apply run | Shard artifact / ZIP SHA-256 | Finalization artifact / ZIP SHA-256 | Report JSON SHA-256 |
+|---|---:|---|---|---|
+| cohort100e / #19580 | 52716920267 | #18226536654 / `aa6ebad50208ef03664c27683e6f5a172718cf1c2a9171b95bbafab1cd5defbc` | #18226511848 / `bb907fda857febe5d6a4cc164ceba2ee705f9635dd8641c9e6ab14a1a722f720` | `eb9f08d100abf50ac4fadb315daa7b7efb6ded4e4cad66c0fade50f6533fa4be` |
+| cohort100f / #19581 | 52716926326 | #18226062741 / `2d05555c83a573b499009700e291dcc2e06b83dda602b424c1d3c9045467bc03` | #18226806247 / `cbf0ce6c180b285e21c4f1e8660cf959523b17f5b3aa691f361bb917200d4953` | `c751bfb1650410747a8543d0e7e773b3cbc251b304476809f4f8cb27400eea8e` |
+| cohort100g / #19582 | 52716934361 | #18226364113 / `eef13f5e78e4a874bc211a421a3faf897fa1b2b48720983c5b5ed0fe0dafe8d4` | #18226985685 / `0234d05fbd74e322ee16d931b9accd84fa9d09a20bd158f26d6e0ac2ae085007` | `f6f6350fe4c6d3681ecb00d4f152c33a5df4ece2aa53fe53bdba218453444c70` |
+| cohort100h / #19583 | 52717065292 | #18226716398 / `ff16b4c4559a776f23f7b504feb3ad877f4a3c93656b6ab2ea1426c24dfdc43a` | #18225409236 / `e12e6de486dab3e6198964a57d479471eaf165d6e33ccc9ed2cf65af6dc8b273` | `19cf5ca95f888e926391d9bd79bbaae4d5e6e1fc161f1ca91fb79d701d786c77` |
+
+| Measure | Observed value |
+|---|---:|
+| Earliest admission | 2026-12-30 08:53:36Z |
+| Last terminal-state read-back | 2026-12-30 09:02:53.999Z |
+| Aggregate elapsed / rate | 557,999 ms / 10.75 requests/minute |
+| Admission runner wait | 395 s |
+| First three Apply run creations | 09:01:03Z–09:01:08Z |
+| Fourth Apply run creation | 09:01:56Z |
+
+The first queue drain selected three envelopes; the fourth was dispatched later by a separate issue-event run. This cohort exposed the label-filtered queue-inventory gap fixed by PR #19594. It did not qualify the 100/minute threshold.
+
+## Evidence addendum — 2026-12-30: post-PR #19594 cohort (100i–100l)
+
+After PR #19594 merged, a fresh four-envelope cohort (#19596–#19599) reused the same 100 disjoint public targets with new batch IDs, request IDs, and idempotency keys. One admission run (#52723618436) recovered all four durable states, including #19599, which was created after the first issue event began. That same queue drain authorized all four dispatches within six seconds (09:43:34Z–09:43:40Z); the four Apply runs were created 09:43:36Z–09:43:41Z. This verifies that the corrected inventory discovers all four admitted envelopes in one serialized drain.
+
+| Batch / Issue | Apply run | Shard artifact / ZIP SHA-256 | Finalization artifact / ZIP SHA-256 | Report JSON SHA-256 |
+|---|---:|---|---|---|
+| cohort100i / #19596 | 52723737848 | #18228444209 / `6490b6f21566072aa148ff4c6c4b27974e0ae5ef52a6df9eadb1109bed45bb2e` | #18229637831 / `b018e51ea096d47a5740bf9d5e65d71603f89d7bc0df5e4b47cd26cee27bb40a` | `425f3aa2191b461b3bed7c16a09b35d95fafc7bc7714a55032fa70f61182d4ba` |
+| cohort100j / #19597 | 52723742841 | #18229192704 / `3c47399bb599a1932c7f6a65669a3c3557867807a654322ac65e4aa52088cb10` | #18228444255 / `0ec326eaaeb87fc07a91ab279e63f5ff6a6eb8a6bcdeea04a2bb06bb0500356b` | `ca35f5f89b48d2aaef617f7559cbcf94f13f56757bbb494da2bfc591d0cf28a5` |
+| cohort100k / #19598 | 52723747832 | #18229830625 / `4ff11c8b3849a454f6e25264df9976c909a383fd85a4f0de4f2da27f7d6975ed` | #18229013133 / `7d0f2cf5cdef2133cf89509812f9ed37d00c69b17d541226447a69ff3a86de94` | `7242cff6c88477c96c70d46d3a3cb0708d654d1db1d8ebe61a1dd8bab8b8672d` |
+| cohort100l / #19599 | 52723752878 | #18228813716 / `4f23b4d0fd452754127f6feca235bb21ede53a4c600f74bb987aa7c9cec8c5f6` | #18230175975 / `9e97232f15cb75139dcfcf4842d7bccbe99d838ef1ed5c264134bc8faa127775` | `b9dfdd05f5be7c9e44dc37e5e9eb9138e376da615743c978a760183319406ae5` |
+
+Integrity: **100/100 succeeded**, 0 failed, 0 unresolved; 100 distinct repositories, 100 distinct request IDs, 100/100 API-usage snapshots present, and no secondary-rate-limit signal. All four shard archives contained 25 result files; all four finalization reports and terminal-state digests were read back.
+
+| Measure | Observed value |
+|---|---:|
+| Earliest durable admission | 2026-12-30 09:42:47Z |
+| Last terminal-state read-back | 2026-12-30 09:45:37.670Z |
+| Aggregate elapsed / rate | 170,670 ms / 35.16 requests/minute |
+| Four dispatch authorizations | 09:43:34Z–09:43:40Z, one admission run |
+| Apply correlation jobs | 09:44:01Z–09:44:26Z |
+| Target shard jobs | 09:44:42Z–09:45:24Z |
+| Finalization jobs | 09:45:11Z–09:45:45Z |
+| Capacity qualification | **False** — below 100/minute |
+
+The queue-discovery fix improved aggregate admission-to-terminal throughput from 10.75 to 35.16 requests/minute (3.27×) and eliminated the delayed fourth dispatch. The target-shard execution window itself was 42 seconds, but runner allocation, staged workflow handoffs, and finalization increased end-to-end elapsed to 170.670 seconds. All four individual finalization reports also have `capacity_qualified=false`. Do not claim 100 requests/minute or enable production admission from these results; the end-to-end 60-second threshold remains unmet.
