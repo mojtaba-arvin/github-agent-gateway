@@ -134,7 +134,14 @@ def find_unadmitted_issues(token: str, repository: str, issues: list[dict]) -> l
         if not issue["body"].startswith(BATCH_MARKER + "\n"):
             continue
         labels = issue.get("labels")
-        label_nodes = labels.get("nodes") if isinstance(labels, dict) else None
+        if isinstance(labels, list):
+            # The authoritative REST Issues endpoint returns labels as an array.
+            label_nodes = labels
+        elif isinstance(labels, dict):
+            # Keep compatibility with GraphQL-shaped fixtures and callers.
+            label_nodes = labels.get("nodes")
+        else:
+            label_nodes = None
         if not isinstance(label_nodes, list):
             raise RuntimeError("batch admission recovery label inventory is incomplete")
         has_batch_label = any(
