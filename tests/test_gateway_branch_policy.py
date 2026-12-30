@@ -59,7 +59,7 @@ class TargetBranchPolicyMatchingTests(unittest.TestCase):
         source = FIXTURE.read_bytes()
         git_blob = b"blob " + str(len(source)).encode("ascii") + b"\0" + source
         self.assertEqual(
-            hashlib.sha1(git_blob).hexdigest(),
+            hashlib.sha1(git_blob, usedforsecurity=False).hexdigest(),
             AI_SERVICE_MARKETPLACE_POLICY.source_blob_sha,
         )
 
