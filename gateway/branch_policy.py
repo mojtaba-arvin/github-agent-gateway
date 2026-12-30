@@ -151,7 +151,14 @@ def verify_target_branch_policy_source(
 
     try:
         repository_data = request_json(f"/repos/{policy.repository}")
-        default_branch = repository_data.get("default_branch") if isinstance(repository_data, dict) else None
+        if (
+            not isinstance(repository_data, dict)
+            or not isinstance(repository_data.get("full_name"), str)
+            or repository_data["full_name"].casefold() != policy.repository.casefold()
+            or repository_data.get("private") is not False
+        ):
+            raise BranchPolicyError("target repository identity or public visibility could not be established")
+        default_branch = repository_data.get("default_branch")
         if not isinstance(default_branch, str) or not default_branch or len(default_branch) > 255:
             raise BranchPolicyError("target repository default branch could not be established")
         ref = urllib.parse.quote(default_branch, safe="")
