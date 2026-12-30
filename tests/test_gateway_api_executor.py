@@ -908,10 +908,9 @@ class TargetBranchPolicyExecutionTests(unittest.TestCase):
             "expected_policy_blob_sha": pin,
         }
         with patch("gateway.api_executor.GitHubClient", return_value=client):
-            result = execute(request("rest.request", params, repository=target), "app-token")
+            with self.assertRaisesRegex(TaskError, "live target validator source does not match the pinned blob"):
+                execute(request("rest.request", params, repository=target), "app-token")
 
-        self.assertEqual(result["status"], "error")
-        self.assertEqual(result["data"]["errors"][0]["code"], "BRANCH_POLICY_SOURCE_UNVERIFIED")
         self.assertFalse(any(event[0] == "POST" for event in client.events))
 
 
