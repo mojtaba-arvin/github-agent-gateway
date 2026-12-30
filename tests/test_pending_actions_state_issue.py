@@ -111,10 +111,9 @@ class PendingActionsStateIssueTests(unittest.TestCase):
         self.assertEqual(result, 19842)
         ensure_label.assert_called_once_with("example/project", "token")
         self.assertEqual(request.call_args_list[0].args, (
-            "PATCH", "https://api.github.com/repos/example/project/issues/5607", "token",
+            "PATCH", "https://api.github.com/repos/example/project/issues/5607",
+            "token", {"state": "closed"},
         ))
-        self.assertEqual(request.call_args_list[0].kwargs, {})
-        self.assertEqual(request.call_args_list[0].args[3], {"state": "closed"})
         self.assertEqual(request.call_args_list[1].args[:3], (
             "GET", "https://api.github.com/repos/example/project/issues/5607", "token",
         ))
