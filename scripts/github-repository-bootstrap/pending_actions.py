@@ -73,17 +73,6 @@ query($owner:String!, $name:String!, $cursor:String) {
   }
 }
 """
-CLOSED_ISSUE_QUERY = """
-query($owner:String!, $name:String!, $number:Int!) {
-  repository(owner:$owner, name:$name) {
-    issue(number:$number) {
-      number title body state updatedAt
-      assignees(first:20) { nodes { login } }
-      labels(first:20) { nodes { name } }
-    }
-  }
-}
-"""
 
 
 class SnapshotError(RuntimeError):
