@@ -83,7 +83,7 @@ def _self_adoption_provenance_is_current(
         release_tag = version if version.startswith("v") else f"v{version}"
         if (
             not re.fullmatch(r"[0-9a-f]{40}", source_commit)
-            or not re.fullmatch(r"v[0-9]+\\.[0-9]+\\.[0-9]+", release_tag)
+            or not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", release_tag)
         ):
             return False
         metadata = _api_request(token, "GET", f"/repos/{repository}")
