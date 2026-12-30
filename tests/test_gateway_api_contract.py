@@ -919,7 +919,7 @@ class GatewayRequestContractTests(unittest.TestCase):
             "ci/issue-581-maintainer-authorized-workflow-change-path",
             "chore/issue-962-template-update-0-2-23",
             "docs/issue-1019-accept-price-004",
-            "work/issue-1936-execution",
+            "work/issue-019336-execution",
         ):
             with self.subTest(branch_name=branch_name), self.assertRaises(TaskError):
                 parse_request(body("rest.request", {
