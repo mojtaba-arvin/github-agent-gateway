@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from datetime import datetime, timezone
 import tempfile
 import unittest
 from pathlib import Path
@@ -202,7 +203,7 @@ class ExactPullRequestCollectionRegressionTests(unittest.TestCase):
                         "visibility": "public",
                         "fork": False,
                         "archived": False,
-                        "pushed_at": "2026-12-17T06:00:00Z",
+                        "pushed_at": datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
                     }, {})
                 if path == f"/repos/{full_name}/issues/226":
                     return ({"id": 1234, "node_id": "PR_kwDOWH9A3s8AAAABXXh3qA", "number": 226, "pull_request": {}}, {})
