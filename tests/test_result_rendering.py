@@ -69,6 +69,46 @@ class ResultRenderingTests(unittest.TestCase):
         self.assertEqual(payload["complete_result_artifact"]["sha256"], "d" * 64)
         self.assertEqual(payload["complete_result_artifact"]["size_bytes"], 1234)
 
+    def test_public_summary_supports_top_level_payload_only_with_verified_artifact(self):
+        result = {
+            "status": "ok",
+            "operation": "rest.releases.list",
+            "request_id": "release-inventory-1",
+            "repository": "owner/public-repo",
+            "capability_id": "GH-021",
+            "items": [{"name": "must-not-be-published"}] * 1000,
+        }
+        rendered = render_result_summary(
+            result,
+            artifact_url="https://github.com/example/repo/actions/runs/1/artifacts/2",
+            artifact_sha256="d" * 64,
+            artifact_size_bytes=98765,
+        )
+        payload = json.loads(rendered)
+        self.assertEqual(payload["data"]["omitted"], True)
+        self.assertIn("verified complete result artifact", payload["data"]["reason"])
+        self.assertEqual(payload["complete_result_artifact"]["sha256"], "d" * 64)
+        self.assertNotIn("must-not-be-published", rendered)
+        self.assertNotIn('"items"', rendered)
+
+    def test_non_object_payload_without_artifact_fails_closed(self):
+        result = {
+            "status": "ok",
+            "operation": "rest.releases.list",
+            "items": [{"name": "private-release"}],
+        }
+        with self.assertRaisesRegex(ValueError, "no complete artifact"):
+            render_result_summary(result)
+
+    def test_public_summary_rejects_incomplete_artifact_metadata_for_top_level_payload(self):
+        result = {"status": "ok", "operation": "rest.releases.list", "items": []}
+        with self.assertRaisesRegex(ValueError, "artifact digest is missing"):
+            render_result_summary(
+                result,
+                artifact_url="https://github.com/example/repo/actions/runs/1/artifacts/2",
+                artifact_size_bytes=123,
+            )
+
     def test_private_result_summary_is_used_only_when_public_artifact_is_absent(self):
         workflow = (ROOT / ".github/workflows/gateway-inbox-apply.yml").read_text(encoding="utf-8")
         self.assertIn("TARGET_PRIVATE: ${{ steps.target-visibility.outputs.private_target || 'false' }}", workflow)
