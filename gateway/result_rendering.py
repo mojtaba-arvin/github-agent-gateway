@@ -88,9 +88,9 @@ def render_result_summary(
     artifact_size_bytes: int | None = None,
     max_chars: int = MAX_RESULT_JSON_CHARS,
 ) -> str:
-    """Render a bounded allowlisted summary; link a full artifact only when one is safe to publish."""
-    if not isinstance(result, dict) or not isinstance(result.get("data"), dict):
-        raise ValueError("oversized Gateway result has no structured data to summarize")
+    """Render an allowlisted summary; non-object payloads require a verified complete artifact."""
+    if not isinstance(result, dict):
+        raise ValueError("oversized Gateway result is not a structured object")
     if artifact_url is not None:
         if not isinstance(artifact_url, str) or not artifact_url.startswith("https://"):
             raise ValueError("complete Gateway result artifact URL is malformed")
@@ -98,14 +98,22 @@ def render_result_summary(
             raise ValueError("complete Gateway result artifact digest is missing")
         if not isinstance(artifact_size_bytes, int) or artifact_size_bytes < 0:
             raise ValueError("complete Gateway result artifact size is missing")
-    data = result["data"]
-    summary_data = {key: data[key] for key in PREVIEW_BINDING_KEYS if key in data}
-    for key in SUMMARY_DATA_KEYS:
-        if key in data and key not in summary_data:
-            summary_data[key] = _bounded_items(data[key]) if key == "changed_paths" else data[key]
-    plan = _plan_summary(data.get("plan"))
-    if plan is not None:
-        summary_data["plan_summary"] = plan
+    data = result.get("data")
+    if not isinstance(data, dict):
+        if artifact_url is None:
+            raise ValueError("oversized Gateway result has no structured data and no complete artifact")
+        summary_data = {
+            "omitted": True,
+            "reason": "See the verified complete result artifact for the full operation output.",
+        }
+    else:
+        summary_data = {key: data[key] for key in PREVIEW_BINDING_KEYS if key in data}
+        for key in SUMMARY_DATA_KEYS:
+            if key in data and key not in summary_data:
+                summary_data[key] = _bounded_items(data[key]) if key == "changed_paths" else data[key]
+        plan = _plan_summary(data.get("plan"))
+        if plan is not None:
+            summary_data["plan_summary"] = plan
     summary = {key: result[key] for key in ("status", "operation", "request_id", "repository", "capability_id") if key in result}
     summary["data"] = summary_data
     if artifact_url is not None:
