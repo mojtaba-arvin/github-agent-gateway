@@ -356,7 +356,7 @@ jobs:
           echo "queued=true" >> "$GITHUB_OUTPUT"
           echo "Validated request durably queued; the durable Apply queue scan will inspect admitted requests before dispatch."
       - name: Reconcile request labels to the canonical taxonomy
-        if: steps.enqueue.outcome == 'success'
+        if: steps.enqueue.outputs.queued == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           ISSUE_NUMBER: ${{ steps.extract-request.outputs.issue_number }}
