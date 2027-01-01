@@ -2621,6 +2621,32 @@ class ActionsExecutionPolicyContractTests(unittest.TestCase):
                 "method": "PUT", "path": "/actions/policies/123", "body": self.policy(),
             }))
 
+    def test_actions_policy_update_accepts_empty_conditions_to_preserve_existing_scope(self):
+        candidate = self.policy()
+        candidate["conditions"] = {}
+        parsed = parse_request(body("rest.request", {
+            "method": "PUT", "path": "/actions/policies/123",
+            "body": candidate, "expected_policy_sha256": "a" * 64,
+        }))
+        self.assertEqual(parsed.spec.permissions, {"administration": "write"})
+
+        with self.assertRaises(TaskError):
+            parse_request(body("rest.request", {
+                "method": "POST", "path": "/actions/policies", "body": candidate,
+            }))
+        with self.assertRaises(TaskError):
+            parse_request(body("rest.request", {
+                "method": "PUT", "path": "/actions/policies/123", "body": candidate,
+            }))
+
+        explicit_wildcard = self.policy()
+        explicit_wildcard["conditions"] = {"workflow_path": {"include": ["~ALL"], "exclude": []}}
+        with self.assertRaises(TaskError):
+            parse_request(body("rest.request", {
+                "method": "PUT", "path": "/actions/policies/123",
+                "body": explicit_wildcard, "expected_policy_sha256": "a" * 64,
+            }))
+
     def test_actions_policy_rejects_broad_or_unsafe_scope(self):
         for mutate in (
             lambda p: p["conditions"]["workflow_path"].update(include=[".github/workflows/**"]),

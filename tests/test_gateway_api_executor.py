@@ -6571,6 +6571,70 @@ class ActionsExecutionPolicyExecutorTests(unittest.TestCase):
         self.assertEqual([call[0] for call in client.calls], ["GET", "GET", "PAGINATE", "PUT", "GET"])
         self.assertEqual(len(client.verifications), 1)
 
+    def test_policy_update_preserves_legacy_all_scope_when_conditions_are_empty(self):
+        class LegacyAllPolicyClient(self.PolicyClient):
+            def __init__(self):
+                super().__init__()
+                self.policy["conditions"] = {"workflow_path": {"include": ["~ALL"], "exclude": []}}
+                self.policies = [dict(self.policy)]
+
+            def request(self, method, path, payload=None, **kwargs):
+                self.calls.append((method, path, payload))
+                if self.apply:
+                    updates = dict(payload or {})
+                    if updates.get("conditions") == {}:
+                        updates.pop("conditions")
+                    self.policy.update(updates)
+                return dict(self.policy), {}
+
+        client = LegacyAllPolicyClient()
+        expected_scope = {"workflow_path": {"include": ["~ALL"], "exclude": []}}
+        current_digest = hashlib.sha256(json.dumps(
+            client.policy, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+        ).encode("utf-8")).hexdigest()
+        desired = self.policy_body()
+        desired["conditions"] = {}
+        desired["rules"][0]["parameters"]["allowed_events"].append("schedule")
+
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            result = execute(request("rest.request", {
+                "method": "PUT", "path": "/actions/policies/44",
+                "body": desired, "expected_policy_sha256": current_digest,
+            }), "app-token")
+
+        self.assertEqual(result["status"], "ok")
+        self.assertTrue(result["data"]["verified"])
+        self.assertEqual(result["data"]["readback"]["conditions"], expected_scope)
+        put_call = next(call for call in client.calls if call[0] == "PUT")
+        self.assertEqual(put_call[2]["conditions"], {})
+        self.assertEqual([call[0] for call in client.calls], ["GET", "GET", "PAGINATE", "PUT", "GET"])
+
+    def test_policy_update_fails_closed_when_empty_conditions_do_not_preserve_scope(self):
+        client = self.PolicyClient()
+        client.policy["conditions"] = {"workflow_path": {"include": ["~ALL"], "exclude": []}}
+        client.policies = [dict(client.policy)]
+        current_digest = hashlib.sha256(json.dumps(
+            client.policy, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+        ).encode("utf-8")).hexdigest()
+        desired = self.policy_body()
+        desired["conditions"] = {}
+
+        with patch("gateway.api_executor.GitHubClient", return_value=client):
+            with self.assertRaisesRegex(TaskError, "did not preserve the requested repository-owned policy"):
+                execute(request("rest.request", {
+                    "method": "PUT", "path": "/actions/policies/44",
+                    "body": desired, "expected_policy_sha256": current_digest,
+                }), "app-token")
+
+    def test_policy_update_rejects_explicit_scope_change(self):
+        current = self.PolicyClient().policy
+        desired = self.policy_body()
+        desired["conditions"] = {"workflow_path": {
+            "include": [".github/workflows/other.yml"], "exclude": [],
+        }}
+        with self.assertRaisesRegex(TaskError, "preserve the existing conditions"):
+            _actions_policy_preserves_existing(current, desired)
+
     def test_policy_update_rejects_stale_digest_before_write(self):
         client = self.PolicyClient()
         with patch("gateway.api_executor.GitHubClient", return_value=client):
