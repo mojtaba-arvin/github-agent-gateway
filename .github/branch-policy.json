@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "branch_pattern": "^(main|(feat|fix|test|docs|refactor|perf|ci|build|chore|audit|quality)/issue-[1-9][0-9]*(?:-recovery-[1-9][0-9]*)?)$",
+  "preferred_branch_template": "feat/issue-{issue_number}",
+  "validator": {
+    "path": "scripts/check_branch_name.py",
+    "sha256": "93ef9f06146fe4ce2a18935a63f0ff83920c17997ce6d21bd2605fe914a5aa90"
+  },
+  "bound_files": {
+    "scripts/check_branch_name.py": "93ef9f06146fe4ce2a18935a63f0ff83920c17997ce6d21bd2605fe914a5aa90",
+    "scripts/github-repository-bootstrap/pending_actions.py": "2ad831521ef6d0162f0a1648f3ac7a6390db213771ab98bde7a59f36e93f3411"
+  }
+}
