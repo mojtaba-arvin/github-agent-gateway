@@ -100,6 +100,42 @@ class ResultRenderingTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "no complete artifact"):
             render_result_summary(result)
 
+    def test_top_level_collection_uses_only_verified_artifact_metadata(self):
+        result = [{"name": "must-not-be-published"}] * 1000
+        rendered = render_result_summary(
+            result,
+            artifact_url="https://github.com/example/repo/actions/runs/1/artifacts/2",
+            artifact_sha256="e" * 64,
+            artifact_size_bytes=825762,
+        )
+        payload = json.loads(rendered)
+        self.assertTrue(payload["data"]["omitted"])
+        self.assertEqual(payload["complete_result_artifact"]["sha256"], "e" * 64)
+        self.assertEqual(payload["complete_result_artifact"]["size_bytes"], 825762)
+        self.assertNotIn("must-not-be-published", rendered)
+        self.assertNotIn('"items"', rendered)
+
+    def test_scalar_payload_uses_only_verified_artifact_metadata(self):
+        rendered = render_result_summary(
+            "large-result",
+            artifact_url="https://github.com/example/repo/actions/runs/1/artifacts/3",
+            artifact_sha256="f" * 64,
+            artifact_size_bytes=825762,
+        )
+        payload = json.loads(rendered)
+        self.assertTrue(payload["data"]["omitted"])
+        self.assertEqual(payload["complete_result_artifact"]["size_bytes"], 825762)
+        self.assertNotIn("large-result", rendered)
+
+    def test_non_object_payload_rejects_malformed_artifact_url(self):
+        with self.assertRaisesRegex(ValueError, "artifact URL is malformed"):
+            render_result_summary(
+                [{"name": "private-release"}],
+                artifact_url="http://example.test/artifact",
+                artifact_sha256="e" * 64,
+                artifact_size_bytes=123,
+            )
+
     def test_public_summary_rejects_incomplete_artifact_metadata_for_top_level_payload(self):
         result = {"status": "ok", "operation": "rest.releases.list", "items": []}
         with self.assertRaisesRegex(ValueError, "artifact digest is missing"):
