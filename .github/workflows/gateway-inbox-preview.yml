@@ -331,7 +331,7 @@ jobs:
                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                   )
                   with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-                      output.write("retry_not_admitted=true\\n")
+                      output.write("retry_not_admitted=true\n")
                   raise SystemExit(0)
           else:
               record = {
