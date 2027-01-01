@@ -1217,6 +1217,10 @@ def merge_queue_marker_history(markers:list[tuple[dict[str,Any],dict[str,Any]]])
     return merged
 
 
+class RetryAdmissionNotAuthorized(ValueError):
+    """An existing queue/terminal state forbids retry; preserve the original Issue lifecycle."""
+
+
 def restore_retry_admission_record(markers:list[tuple[dict[str,Any],dict[str,Any]]],
         expected_identity:dict[str,str],retry_preview_run:str,retry_gateway_sha:str,
         retry_at:str,inbox_records:list[dict[str,Any]],repository:str,
@@ -1227,7 +1231,7 @@ def restore_retry_admission_record(markers:list[tuple[dict[str,Any],dict[str,Any
         if str(diagnosis.get("request_id") or "")!=request_id:
             continue
         if diagnosis.get("status") in {"MANUAL_REVIEW_REQUIRED","RESOLVED"} or diagnosis.get("retry_authorized") is False:
-            raise ValueError("request is quarantined or terminal; explicit retry is not authorized")
+            raise RetryAdmissionNotAuthorized("request is quarantined or terminal; explicit retry is not authorized")
     if not markers:
         for field in ("request_id","request_digest","actor_id","repository","operation"):
             if not str(expected_identity.get(field) or ""):
@@ -1248,30 +1252,34 @@ def restore_retry_admission_record(markers:list[tuple[dict[str,Any],dict[str,Any
             "gateway_sha":retry_gateway_sha,
             "preview_run":retry_preview_run,
         }
-    merged=merge_queue_marker_history(markers)
-    for field in ("request_id","request_digest","actor_id","repository","idempotency_key","operation"):
-        expected=expected_identity.get(field,"")
-        if str(merged.get(field) or "")!=str(expected):
-            raise ValueError(f"retry request identity conflicts on {field}")
-    if merged.get("status")!="queued":
-        raise ValueError("only a queued request may be explicitly retried")
-    if merged.get("queue_run_id") or merged.get("lease_until"):
-        raise ValueError("request still has a queue dispatch lease; explicit retry is not authorized")
-    admitted_gateway_revision(merged)
-    if not parse_actions_run_id(str(merged.get("preview_run") or ""),repository,server_url):
-        raise ValueError("original admission preview run is missing or invalid")
-    if not parse_actions_run_id(retry_preview_run,repository,server_url):
-        raise ValueError("retry preview run is missing or invalid")
-    if not re.fullmatch(r"[0-9a-f]{40}",retry_gateway_sha):
-        raise ValueError("retry execution Gateway SHA is invalid")
-    if not isinstance(retry_at,str) or not retry_at:
-        raise ValueError("retry timestamp is missing")
+    try:
+        merged=merge_queue_marker_history(markers)
+        for field in ("request_id","request_digest","actor_id","repository","idempotency_key","operation"):
+            expected=expected_identity.get(field,"")
+            if str(merged.get(field) or "")!=str(expected):
+                raise ValueError(f"retry request identity conflicts on {field}")
+        if merged.get("status")!="queued":
+            raise ValueError("only a queued request may be explicitly retried")
+        if merged.get("queue_run_id") or merged.get("lease_until"):
+            raise ValueError("request still has a queue dispatch lease; explicit retry is not authorized")
+        admitted_gateway_revision(merged)
+        if not parse_actions_run_id(str(merged.get("preview_run") or ""),repository,server_url):
+            raise ValueError("original admission preview run is missing")
+        if not parse_actions_run_id(retry_preview_run,repository,server_url):
+            raise ValueError("retry preview run is missing or invalid")
+        if not re.fullmatch(r"[0-9a-f]{40}",retry_gateway_sha):
+            raise ValueError("retry execution Gateway SHA is invalid")
+        if not isinstance(retry_at,str) or not retry_at:
+            raise ValueError("retry timestamp is missing")
+    except RetryAdmissionNotAuthorized:
+        raise
+    except ValueError as exc:
+        raise RetryAdmissionNotAuthorized("existing queue admission cannot be safely retried") from exc
     updated=dict(merged)
     updated.update(status="queued",dispatch_authorized=True,retry_at=retry_at,
         retry_preview_run=retry_preview_run,retry_preview_gateway_sha=retry_gateway_sha)
     updated.setdefault("queue_reason","initial_admission")
     return updated
-
 
 def epoch(value:str)->int:
     parsed=datetime.fromisoformat(value.replace("Z","+00:00"))
