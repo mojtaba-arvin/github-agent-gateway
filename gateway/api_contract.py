@@ -49,12 +49,13 @@ BOOTSTRAP_INITIAL_ADOPTION_APPLY_SOURCE_COMMITS = frozenset({
 BOOTSTRAP_REPOSITORY_ADMIN_SOURCE_COMMIT = "087fc8e3bea86e2cd3605fe4f1205b13b335b54d"
 # Fixed self-adoption engine snapshot: Bootstrap PR #1035 merged the immutable-source-tree VERSION fix.
 BOOTSTRAP_SELF_ADOPTION_ENGINE_COMMIT = "222f4cfe13f1a578d95fa112c4ba5ab5efca501a"
-# Latest prior immutable Bootstrap v1.2.3 release used as the source for the next self-adoption candidate.
-BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT = "8c2fb383426f0c8123d285a7e80034011f2c8adf"
-# Immutable Bootstrap v1.2.3 release commit; its manifest pins functional source 4425b2a7695008e03a6a14f072566727ee01992f and Gateway child v0.8.3 at e2735e19014b2be88633d346fc465056b153a3f2. The prior v1.0.15 release remains compatibility-only for already-bound work.
-BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT = "8c2fb383426f0c8123d285a7e80034011f2c8adf"
+# Latest prior immutable Bootstrap v1.2.4 release used as the source for the next self-adoption candidate.
+BOOTSTRAP_SELF_ADOPTION_SOURCE_COMMIT = "5a30badfdba3ed268e0ccee7d67c653dbd9289eb"
+# Immutable Bootstrap v1.2.4 release commit; its manifest pins functional source b597471e79557b9aceb4545ac64dc3ffb994e4a2 and Gateway child v0.8.3 at e2735e19014b2be88633d346fc465056b153a3f2. The prior v1.0.15 release remains compatibility-only for already-bound work.
+BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT = "5a30badfdba3ed268e0ccee7d67c653dbd9289eb"
 BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMITS = frozenset({
     BOOTSTRAP_TEMPLATE_UPDATE_SOURCE_COMMIT,
+    "8c2fb383426f0c8123d285a7e80034011f2c8adf",
     "2a4f666e054a3973f2c461c8621ea45b2e12068e",
     "b00b2acac7c59a15b074aa71c5a049b4d317ac7b",
     "b1fe300e15876651e47d5302eb70f2abca2c988c",

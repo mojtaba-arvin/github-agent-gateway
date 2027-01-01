@@ -226,6 +226,7 @@
                   "source_commit": {
                     "type": "string",
                     "enum": [
+                      "5a30badfdba3ed268e0ccee7d67c653dbd9289eb",
                       "8c2fb383426f0c8123d285a7e80034011f2c8adf",
                       "2a4f666e054a3973f2c461c8621ea45b2e12068e",
                       "b00b2acac7c59a15b074aa71c5a049b4d317ac7b",
@@ -290,8 +291,8 @@
                       "069145619687583c7f3bf0143cf6dc9c0007e9d5"
                     ],
                     "pattern": "^[0-9a-f]{40}$",
-                    "description": "Exact approved immutable Bootstrap 1.2.3 release commit 8c2fb383426f0c8123d285a7e80034011f2c8adf for new existing-consumer Template Update requests; the release manifest binds functional source commit 4425b2a7695008e03a6a14f072566727ee01992f and Gateway child v0.8.3 at e2735e19014b2be88633d346fc465056b153a3f2. Older immutable revisions are compatibility-only and require the exact existing PR binding for Preview or exact prior Preview bindings for Apply.",
-                    "default": "8c2fb383426f0c8123d285a7e80034011f2c8adf"
+                    "description": "Exact approved immutable Bootstrap 1.2.4 release commit 5a30badfdba3ed268e0ccee7d67c653dbd9289eb for new existing-consumer Template Update requests; the release manifest binds functional source commit b597471e79557b9aceb4545ac64dc3ffb994e4a2 and Gateway child v0.8.3 at e2735e19014b2be88633d346fc465056b153a3f2. Older immutable revisions are compatibility-only and require the exact existing PR binding for Preview or exact prior Preview bindings for Apply.",
+                    "default": "5a30badfdba3ed268e0ccee7d67c653dbd9289eb"
                   },
                   "existing_pr": {
                     "type": "object",
@@ -331,7 +332,7 @@
                         "source_commit": {
                           "not": {
                             "enum": [
-                              "8c2fb383426f0c8123d285a7e80034011f2c8adf",
+                              "5a30badfdba3ed268e0ccee7d67c653dbd9289eb",
                               "7176bfa1abe557fa8dedac64aa273c56201ea761"
                             ]
                           }
@@ -370,6 +371,7 @@
                   "source_commit": {
                     "type": "string",
                     "enum": [
+                      "5a30badfdba3ed268e0ccee7d67c653dbd9289eb",
                       "8c2fb383426f0c8123d285a7e80034011f2c8adf",
                       "2a4f666e054a3973f2c461c8621ea45b2e12068e",
                       "b00b2acac7c59a15b074aa71c5a049b4d317ac7b",
@@ -434,8 +436,8 @@
                       "069145619687583c7f3bf0143cf6dc9c0007e9d5"
                     ],
                     "pattern": "^[0-9a-f]{40}$",
-                    "description": "Exact approved immutable Bootstrap 1.2.3 release commit 8c2fb383426f0c8123d285a7e80034011f2c8adf for new existing-consumer Template Update requests; the release manifest binds functional source commit 4425b2a7695008e03a6a14f072566727ee01992f and Gateway child v0.8.3 at e2735e19014b2be88633d346fc465056b153a3f2. Older immutable revisions are compatibility-only and require the exact existing PR binding for Preview or exact prior Preview bindings for Apply.",
-                    "default": "8c2fb383426f0c8123d285a7e80034011f2c8adf"
+                    "description": "Exact approved immutable Bootstrap 1.2.4 release commit 5a30badfdba3ed268e0ccee7d67c653dbd9289eb for new existing-consumer Template Update requests; the release manifest binds functional source commit b597471e79557b9aceb4545ac64dc3ffb994e4a2 and Gateway child v0.8.3 at e2735e19014b2be88633d346fc465056b153a3f2. Older immutable revisions are compatibility-only and require the exact existing PR binding for Preview or exact prior Preview bindings for Apply.",
+                    "default": "5a30badfdba3ed268e0ccee7d67c653dbd9289eb"
                   },
                   "destination_base_sha": {
                     "type": "string",
@@ -727,9 +729,9 @@
                     "const": "preview"
                   },
                   "source_commit": {
-                    "const": "8c2fb383426f0c8123d285a7e80034011f2c8adf",
-                    "description": "Exact immutable Bootstrap v1.2.3 release SHA 8c2fb383426f0c8123d285a7e80034011f2c8adf, selected as the latest published prior source release for this self-adoption candidate.",
-                    "default": "8c2fb383426f0c8123d285a7e80034011f2c8adf"
+                    "const": "5a30badfdba3ed268e0ccee7d67c653dbd9289eb",
+                    "description": "Exact immutable Bootstrap v1.2.4 release SHA 5a30badfdba3ed268e0ccee7d67c653dbd9289eb, selected as the latest published prior source release for this self-adoption candidate.",
+                    "default": "5a30badfdba3ed268e0ccee7d67c653dbd9289eb"
                   },
                   "candidate_commit": {
                     "type": "string",
@@ -757,9 +759,9 @@
                     "const": "apply"
                   },
                   "source_commit": {
-                    "const": "8c2fb383426f0c8123d285a7e80034011f2c8adf",
-                    "description": "Exact immutable Bootstrap v1.2.3 release SHA 8c2fb383426f0c8123d285a7e80034011f2c8adf, selected as the latest published prior source release for this self-adoption candidate.",
-                    "default": "8c2fb383426f0c8123d285a7e80034011f2c8adf"
+                    "const": "5a30badfdba3ed268e0ccee7d67c653dbd9289eb",
+                    "description": "Exact immutable Bootstrap v1.2.4 release SHA 5a30badfdba3ed268e0ccee7d67c653dbd9289eb, selected as the latest published prior source release for this self-adoption candidate.",
+                    "default": "5a30badfdba3ed268e0ccee7d67c653dbd9289eb"
                   },
                   "candidate_commit": {
                     "type": "string",
