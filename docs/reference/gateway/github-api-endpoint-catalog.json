@@ -786,7 +786,7 @@
       "scope": "repository",
       "status": "registered_not_live_verified",
       "official_docs": "https://docs.github.com/en/rest/actions/policies?apiVersion=2026-03-10",
-      "notes": "Update only a repository-owned policy with expected_policy_sha256; preserve name, enforcement, workflow scope, and every existing rule; allow only additive event/actor allowlist changes; verify full read-back; App-backed acceptance pending."
+      "notes": "Update only a repository-owned policy with expected_policy_sha256; preserve name, enforcement, workflow scope, and every existing rule; allow only additive event/actor allowlist changes; `conditions: {}` on PUT preserves existing targeting and full read-back verifies the unchanged scope; explicit scope changes and wildcard creation remain rejected; App-backed acceptance pending."
     }
   ],
   "non_exposed_families": [
