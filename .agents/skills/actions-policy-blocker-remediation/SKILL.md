@@ -91,6 +91,7 @@ For repository Actions execution policies, the GH-003 `rest.request` routes are:
 - `GET /actions/policies/{id}`: read one policy and its `policy_sha256` precondition digest.
 - `POST /actions/policies`: create only an active policy scoped to exact workflow paths. Gateway rejects duplicate names and any overlap with an existing repository or inherited policy.
 - `PUT /actions/policies/{id}`: update only a repository-owned policy, with the exact `expected_policy_sha256`. Preserve its name, enforcement, workflow scope, and every existing rule. Only additive changes to allowed events or allowed actors are permitted; removals and inherited-policy edits are rejected. The complete result is read back and verified.
+- For an existing legacy policy whose current workflow scope is `~ALL`, send `conditions: {}` on PUT to preserve the exact existing targeting; Gateway resolves the live scope for overlap preflight and requires exact read-back equality. Never send `~ALL` in a request body or use empty conditions on POST.
 
 Use GitHub API version `2026-03-10`. Never create a repository policy to try to override an inherited organization or enterprise policy. If the blocker comes from a parent policy, report its source and stop; the owning organization/enterprise administrator must change it.
 
