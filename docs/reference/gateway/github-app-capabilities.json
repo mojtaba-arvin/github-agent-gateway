@@ -295,7 +295,7 @@
           "rest.request PUT /pages with build_type=workflow, validated cname, and https_enforced=true (requires pages:write and administration:write; pending live acceptance)",
           "rest.request GET /actions/policies and GET /actions/policies/{id} (requires administration:write; pending App-backed acceptance)",
           "rest.request POST /actions/policies (exact workflow_path include/exclude and supported event/actor rules only; requires administration:write; pending App-backed acceptance)",
-          "rest.request PUT /actions/policies/{id} (exact workflow_path include/exclude and supported event/actor rules only; requires administration:write and expected_policy_sha256; pending App-backed acceptance)"
+          "rest.request PUT /actions/policies/{id} (supported event/actor rules only; requires administration:write and expected_policy_sha256; conditions: {} preserves existing workflow targeting on update; explicit scope changes and wildcard creation remain rejected; pending App-backed acceptance)"
         ],
         "evidence": [
           {
