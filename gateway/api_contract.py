@@ -450,8 +450,8 @@ def _is_canonical_branch_name(name: Any) -> bool:
     return isinstance(name, str) and (name == "main" or CANONICAL_BRANCH_NAME_RE.fullmatch(name) is not None)
 
 
-def _validate_actions_policy_body(body: Any) -> None:
-    """Accept only active, exact-workflow-scoped Actions execution policies."""
+def _validate_actions_policy_body(body: Any, *, allow_preserve_existing_scope: bool = False) -> None:
+    """Validate exact-scope policies or an explicit preserve-existing-scope update."""
     if not isinstance(body, dict) or set(body) != {"name", "enforcement", "conditions", "rules"}:
         raise TaskError("Actions policy body must contain exactly name, enforcement, conditions, and rules")
     name = body.get("name")
@@ -460,23 +460,25 @@ def _validate_actions_policy_body(body: Any) -> None:
     if body.get("enforcement") != "active":
         raise TaskError("Gateway only permits active Actions policy enforcement")
     conditions = body.get("conditions")
-    if not isinstance(conditions, dict) or set(conditions) != {"workflow_path"}:
-        raise TaskError("Actions policy must be scoped only by workflow_path")
-    workflow_path = conditions.get("workflow_path")
-    if not isinstance(workflow_path, dict) or set(workflow_path) != {"include", "exclude"}:
-        raise TaskError("workflow_path must contain include and exclude arrays")
-    include, exclude = workflow_path.get("include"), workflow_path.get("exclude")
-    exact_path = re.compile(r"^\.github/workflows/[A-Za-z0-9._-]+\.ya?ml$")
-    if (not isinstance(include, list) or not include or len(include) > 20
-            or any(not isinstance(path, str) or not exact_path.fullmatch(path) for path in include)
-            or len(set(include)) != len(include)):
-        raise TaskError("workflow_path.include must contain unique exact workflow file paths")
-    if (not isinstance(exclude, list) or len(exclude) > 20
-            or any(not isinstance(path, str) or not exact_path.fullmatch(path) for path in exclude)
-            or len(set(exclude)) != len(exclude)):
-        raise TaskError("workflow_path.exclude must contain unique exact workflow file paths")
-    if set(include) & set(exclude):
-        raise TaskError("workflow_path cannot both include and exclude the same workflow")
+    preserve_existing_scope = allow_preserve_existing_scope and conditions == {}
+    if not preserve_existing_scope:
+        if not isinstance(conditions, dict) or set(conditions) != {"workflow_path"}:
+            raise TaskError("Actions policy must be scoped only by workflow_path")
+        workflow_path = conditions.get("workflow_path")
+        if not isinstance(workflow_path, dict) or set(workflow_path) != {"include", "exclude"}:
+            raise TaskError("workflow_path must contain include and exclude arrays")
+        include, exclude = workflow_path.get("include"), workflow_path.get("exclude")
+        exact_path = re.compile(r"^\\.github/workflows/[A-Za-z0-9._-]+\\.ya?ml$")
+        if (not isinstance(include, list) or not include or len(include) > 20
+                or any(not isinstance(path, str) or not exact_path.fullmatch(path) for path in include)
+                or len(set(include)) != len(include)):
+            raise TaskError("workflow_path.include must contain unique exact workflow file paths")
+        if (not isinstance(exclude, list) or len(exclude) > 20
+                or any(not isinstance(path, str) or not exact_path.fullmatch(path) for path in exclude)
+                or len(set(exclude)) != len(exclude)):
+            raise TaskError("workflow_path.exclude must contain unique exact workflow file paths")
+        if set(include) & set(exclude):
+            raise TaskError("workflow_path cannot both include and exclude the same workflow")
     rules = body.get("rules")
     if not isinstance(rules, list) or not 1 <= len(rules) <= 2:
         raise TaskError("Actions policy must contain one or two supported rules")
@@ -568,7 +570,14 @@ def _resolve_generic_rest(params: dict[str, Any], repository: str) -> Operation:
             if path == "/actions/permissions/workflow" and method == "PUT" and type(body.get("can_approve_pull_request_reviews")) is not bool:
                 raise TaskError("workflow approval permission must be a boolean")
             if path == "/actions/policies" or re.fullmatch(r"/actions/policies/[1-9][0-9]*", path):
-                _validate_actions_policy_body(body)
+                _validate_actions_policy_body(
+                    body,
+                    allow_preserve_existing_scope=(
+                        method == "PUT"
+                        and re.fullmatch(r"/actions/policies/[1-9][0-9]*", path) is not None
+                        and "expected_policy_sha256" in params
+                    ),
+                )
             if "expected_policy_sha256" in params:
                 if method != "PUT" or not re.fullmatch(r"/actions/policies/[1-9][0-9]*", path):
                     raise TaskError("expected_policy_sha256 is only valid for an Actions policy update")
