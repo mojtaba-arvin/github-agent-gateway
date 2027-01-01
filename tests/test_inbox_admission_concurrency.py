@@ -19,6 +19,67 @@ class InboxAdmissionConcurrencyTests(unittest.TestCase):
         )
         self.assertIn("cancel-in-progress: false", workflow)
 
+    def test_retry_of_active_dispatch_does_not_authorize_or_mutate_original_marker(self):
+        from scripts.process_gateway_queue import RetryAdmissionNotAuthorized, restore_retry_admission_record
+
+        identity = {
+            "request_id": "same-issue-request",
+            "request_digest": "a" * 64,
+            "actor_id": "6056661",
+            "repository": "mojtaba-arvin/github-agent-gateway",
+            "idempotency_key": "",
+            "operation": "workflow.dispatch",
+        }
+        original = {
+            **identity,
+            "status": "dispatching",
+            "dispatch_authorized": False,
+            "attempt": 1,
+            "queue_run_id": "123456789",
+            "lease_until": "2027-01-01T18:30:00Z",
+            "gateway_sha": "b" * 40,
+            "preview_run": "https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/100",
+        }
+        snapshot = dict(original)
+
+        with self.assertRaises(RetryAdmissionNotAuthorized):
+            restore_retry_admission_record(
+                [({"id": 1}, original)],
+                identity,
+                "https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/101",
+                "c" * 40,
+                "2027-01-01T18:01:00Z",
+                [],
+                "mojtaba-arvin/github-agent-gateway",
+            )
+
+        self.assertEqual(original, snapshot)
+        self.assertEqual(original["status"], "dispatching")
+        self.assertEqual(original["queue_run_id"], "123456789")
+        self.assertEqual(original["lease_until"], "2027-01-01T18:30:00Z")
+
+    def test_terminal_unconfirmed_diagnosis_is_nonretryable_without_queue_markers(self):
+        from scripts.process_gateway_queue import RetryAdmissionNotAuthorized, restore_retry_admission_record
+
+        identity = {
+            "request_id": "same-issue-request",
+            "request_digest": "a" * 64,
+            "actor_id": "6056661",
+            "repository": "mojtaba-arvin/github-agent-gateway",
+            "idempotency_key": "",
+            "operation": "workflow.dispatch",
+        }
+        with self.assertRaises(RetryAdmissionNotAuthorized):
+            restore_retry_admission_record(
+                [],
+                identity,
+                "https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/101",
+                "c" * 40,
+                "2027-01-01T18:01:00Z",
+                [{"request_id": identity["request_id"], "status": "RESULT_UNCONFIRMED", "retry_authorized": False}],
+                "mojtaba-arvin/github-agent-gateway",
+            )
+
     def test_retry_restoration_keeps_original_preview_identity(self):
         from scripts.process_gateway_queue import restore_retry_admission_record
 

@@ -272,7 +272,7 @@ jobs:
           import json, os, subprocess
           from datetime import datetime, timezone
           from pathlib import Path
-          from scripts.process_gateway_queue import parse_marker, restore_retry_admission_record
+          from scripts.process_gateway_queue import parse_marker, restore_retry_admission_record, RetryAdmissionNotAuthorized
           identity = {
               "request_id": os.environ["REQUEST_ID"],
               "request_digest": os.environ["REQUEST_DIGEST"],
@@ -311,10 +311,28 @@ jobs:
                           continue
                       if isinstance(diagnosis, dict):
                           inbox_records.append(diagnosis)
-              record = restore_retry_admission_record(
-                  queue_markers, identity, os.environ["RUN_URL"], os.environ["GATEWAY_SHA"],
-                  now, inbox_records, os.environ["GITHUB_REPOSITORY"]
-              )
+              try:
+                  record = restore_retry_admission_record(
+                      queue_markers, identity, os.environ["RUN_URL"], os.environ["GATEWAY_SHA"],
+                      now, inbox_records, os.environ["GITHUB_REPOSITORY"]
+                  )
+              except RetryAdmissionNotAuthorized:
+                  # Set the guard first: a failed comment write must never fall through to terminal quarantine.
+                  with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+                      output.write("retry_not_admitted=true\n")
+                  # The original queue marker/lease and Apply attempt remain authoritative.
+                  notice = (
+                      "Gateway retry not admitted: an existing queue or terminal request state is not retryable. "
+                      "No queue marker, lease, Issue state, or labels were changed. Continue to observe the "
+                      "original attempt; do not submit another retry."
+                  )
+                  subprocess.run(
+                      ["gh", "api", "--method", "POST",
+                       f"repos/{os.environ['GITHUB_REPOSITORY']}/issues/{os.environ['ISSUE_NUMBER']}/comments",
+                       "-f", f"body={notice}"],
+                      check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                  )
+                  raise SystemExit(0)
           else:
               record = {
                   **identity,
@@ -338,7 +356,7 @@ jobs:
           echo "queued=true" >> "$GITHUB_OUTPUT"
           echo "Validated request durably queued; the durable Apply queue scan will inspect admitted requests before dispatch."
       - name: Reconcile request labels to the canonical taxonomy
-        if: steps.enqueue.outcome == 'success'
+        if: steps.enqueue.outputs.queued == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           ISSUE_NUMBER: ${{ steps.extract-request.outputs.issue_number }}
@@ -377,7 +395,7 @@ jobs:
           echo "Rejected request redacted; Gateway run cleanup queued."
 
       - name: Report rejected request without echoing its contents
-        if: failure() && steps.target-visibility.outputs.private_target != 'true' && steps.enqueue.outputs.queued != 'true'
+        if: failure() && steps.target-visibility.outputs.private_target != 'true' && steps.enqueue.outputs.queued != 'true' && steps.enqueue.outputs.retry_not_admitted != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           ISSUE_NUMBER: ${{ steps.extract-request.outputs.issue_number }}
