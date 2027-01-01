@@ -2700,9 +2700,12 @@ def _actions_policy_preflight(
 
 def _actions_policy_preserves_existing(current: dict[str, Any], desired_body: dict[str, Any]) -> None:
     """Allow additive policy rules only; never remove existing events or actors."""
-    for field in ("name", "enforcement", "conditions"):
+    for field in ("name", "enforcement"):
         if current.get(field) != desired_body.get(field):
             raise TaskError(f"Actions policy update must preserve the existing {field}")
+    desired_conditions = desired_body.get("conditions")
+    if desired_conditions != {} and current.get("conditions") != desired_conditions:
+        raise TaskError("Actions policy update must preserve the existing conditions")
     current_rules = current.get("rules")
     desired_rules = desired_body.get("rules")
     if not isinstance(current_rules, list) or not isinstance(desired_rules, list):
@@ -4040,13 +4043,23 @@ def execute(request: GatewayRequest, token: str, *, client: GitHubClient | None 
                     existing_policies = client.paginate(repo + "/actions/policies?has_parents=true", api_version=ACTIONS_POLICIES_API_VERSION)
                     if not any(item.get("id") == current["id"] and item.get("source_type") == "Repository" for item in existing_policies):
                         raise TaskError("Actions policy inventory did not confirm the repository-owned policy; refusing update")
-                    _actions_policy_preflight(existing_policies, p["body"], current_policy_id=current["id"])
+                    preflight_body = dict(p["body"])
+                    if preflight_body.get("conditions") == {}:
+                        if not isinstance(current.get("conditions"), dict):
+                            raise TaskError("Actions policy current workflow scope is incomplete; refusing preserve-scope update")
+                        preflight_body["conditions"] = current["conditions"]
+                    _actions_policy_preflight(existing_policies, preflight_body, current_policy_id=current["id"])
                     _actions_policy_preserves_existing(current, p["body"])
                     response, _ = client.request("PUT", resource_path, p["body"], api_version=ACTIONS_POLICIES_API_VERSION)
                     readback = client.get(resource_path, api_version=ACTIONS_POLICIES_API_VERSION)
+                    expected_conditions = (
+                        current.get("conditions") if p["body"].get("conditions") == {}
+                        else p["body"].get("conditions")
+                    )
                     if (not isinstance(readback, dict) or readback.get("source_type") != "Repository"
-                            or any(readback.get(key) != p["body"][key] for key in ("name", "enforcement", "conditions", "rules"))):
-                        raise TaskError("Actions policy read-back did not match the requested repository-owned policy")
+                            or any(readback.get(key) != p["body"][key] for key in ("name", "enforcement", "rules"))
+                            or readback.get("conditions") != expected_conditions):
+                        raise TaskError("Actions policy read-back did not preserve the requested repository-owned policy")
                     verified_fields = ["name", "enforcement", "conditions", "rules"]
                     client.record_semantic_verification(resource_path, resource_path, verified_fields, readback)
                     return _result(op, "ok", {"method": method, "path": p["path"], "response": response,
