@@ -1274,7 +1274,7 @@ def restore_retry_admission_record(markers:list[tuple[dict[str,Any],dict[str,Any
     except RetryAdmissionNotAuthorized:
         raise
     except ValueError as exc:
-        raise RetryAdmissionNotAuthorized("existing queue admission cannot be safely retried") from exc
+        raise RetryAdmissionNotAuthorized(str(exc)) from exc
     updated=dict(merged)
     updated.update(status="queued",dispatch_authorized=True,retry_at=retry_at,
         retry_preview_run=retry_preview_run,retry_preview_gateway_sha=retry_gateway_sha)
