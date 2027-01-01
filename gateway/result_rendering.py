@@ -89,8 +89,6 @@ def render_result_summary(
     max_chars: int = MAX_RESULT_JSON_CHARS,
 ) -> str:
     """Render an allowlisted summary; non-object payloads require a verified complete artifact."""
-    if not isinstance(result, dict):
-        raise ValueError("oversized Gateway result is not a structured object")
     if artifact_url is not None:
         if not isinstance(artifact_url, str) or not artifact_url.startswith("https://"):
             raise ValueError("complete Gateway result artifact URL is malformed")
@@ -98,6 +96,25 @@ def render_result_summary(
             raise ValueError("complete Gateway result artifact digest is missing")
         if not isinstance(artifact_size_bytes, int) or artifact_size_bytes < 0:
             raise ValueError("complete Gateway result artifact size is missing")
+    if not isinstance(result, dict):
+        if artifact_url is None:
+            raise ValueError("oversized Gateway result is not a structured object and has no complete artifact")
+        summary = {
+            "data": {
+                "omitted": True,
+                "reason": "See the verified complete result artifact for the full operation output.",
+            },
+            "complete_result_artifact": {
+                "url": artifact_url,
+                "sha256": artifact_sha256,
+                "size_bytes": artifact_size_bytes,
+                "format": "gateway-result:v1 JSON",
+            },
+        }
+        rendered = json.dumps(summary, ensure_ascii=False, separators=(",", ":"))
+        if len(rendered) > max_chars:
+            raise ValueError(f"gateway result summary exceeds the {max_chars}-character comment budget")
+        return rendered
     data = result.get("data")
     if not isinstance(data, dict):
         if artifact_url is None:
