@@ -32,6 +32,10 @@ class GatewayPreviewWorkflowTests(unittest.TestCase):
         self.assertIn("if: steps.enqueue.outputs.queued == 'true'", reconcile)
         dispatch = content.split("Dispatch durable Apply queue scan directly from the admitted preview run", 1)[1]
         self.assertIn("if: steps.enqueue.outputs.queued == 'true'", dispatch)
+        rejection = content.split("Report rejected request without echoing its contents", 1)[1].split(
+            "Dispatch durable Apply queue scan directly from the admitted preview run", 1
+        )[0]
+        self.assertIn("steps.enqueue.outputs.retry_not_admitted != 'true'", rejection)
 
     def test_preview_and_apply_duplicate_validation_timing_uses_monotonic_clock(self):
         root = Path(__file__).resolve().parents[1]
