@@ -506,6 +506,7 @@ The format follows the categories in the [Gateway product release policy](docs/p
 
 ### Fixed
 - Add durable lifecycle reconciliation for trusted workflow results, bounded duplicate/idempotency validation, and GraphQL comment batching with complete REST-pagination fallback.
+- Allow GH-003 PUT updates to preserve legacy Actions workflow targeting with `conditions: {}` under an exact policy SHA precondition and full scope read-back; new wildcard policies and explicit scope changes remain rejected.
 - Improve queue telemetry to distinguish handled HTTP responses, unhandled API errors, transport errors, and rate-limit responses.
 - Filter GH-005 active workflow inventory server-side by active status with bounded 20-run pages, avoiding oversized full workflow-history responses.
 
