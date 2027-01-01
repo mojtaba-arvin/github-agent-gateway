@@ -468,7 +468,7 @@ def _validate_actions_policy_body(body: Any, *, allow_preserve_existing_scope: b
         if not isinstance(workflow_path, dict) or set(workflow_path) != {"include", "exclude"}:
             raise TaskError("workflow_path must contain include and exclude arrays")
         include, exclude = workflow_path.get("include"), workflow_path.get("exclude")
-        exact_path = re.compile(r"^\\.github/workflows/[A-Za-z0-9._-]+\\.ya?ml$")
+        exact_path = re.compile(r"^\.github/workflows/[A-Za-z0-9._-]+\.ya?ml$")
         if (not isinstance(include, list) or not include or len(include) > 20
                 or any(not isinstance(path, str) or not exact_path.fullmatch(path) for path in include)
                 or len(set(include)) != len(include)):
