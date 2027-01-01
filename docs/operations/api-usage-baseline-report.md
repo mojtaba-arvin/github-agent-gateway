@@ -817,3 +817,23 @@ The queue-discovery fix improved aggregate admission-to-terminal throughput from
 | cohort100j | `sha256:7647c332c75f3395e42109b940664b57961a51968c46021c9ea18d1ce3f7a268` | `sha256:8d8855869da8df8bec4723cbe01956cca05b3c685fc1fbd2608c116b20e50ee8` |
 | cohort100k | `sha256:3570f2a381f14c1059325efdda3fe0feb95e8368c55c06e22aa4ba55bab77b9d` | `sha256:21b148e4df8b85136a3db2cfe979449a18a5ec7eaaf9c93d9491845ac8ecc4c0` |
 | cohort100l | `sha256:9bb4626c72f5aa03218c6d0c174cad2a79ba5f4213515dabcfe7e6b05c579c63` | `sha256:11e16b4342b2e12a1a9ba7a68f3658b7551481fb348e894c1120dc653b624df2` |
+
+
+## 2027-01-01 fresh Gateway queue-discovery cohort
+
+Five consecutive live Gateway Issue Inbox Apply-queue runs completed successfully during the 2027-01-01 operating window. Each run executed the same serialized `discover` job in `.github/workflows/gateway-inbox-queue.yml`; all five used distinct GitHub-hosted runner IDs and reached terminal success. Job runner wait is measured from the job's `created_at` (queued) timestamp to `started_at`; execution duration is `completed_at - started_at`.
+
+| Queue workflow run | Job queued (UTC) | Job started (UTC) | Job completed (UTC) | Runner wait | Job duration | Runner ID | Result |
+|---|---|---|---|---:|---:|---:|---|
+| [#53176741762](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/53176741762) | 17:56:52 | 17:56:55 | 17:57:08 | 3 s | 13 s | 1000519229 | success |
+| [#53176767881](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/53176767881) | 17:57:09 | 17:57:11 | 17:57:24 | 2 s | 13 s | 1000519232 | success |
+| [#53176812385](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/53176812385) | 17:57:29 | 17:57:31 | 17:57:44 | 2 s | 13 s | 1000519237 | success |
+| [#53176836792](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/53176836792) | 17:57:45 | 17:57:47 | 17:57:57 | 2 s | 10 s | 1000519240 | success |
+| [#53176871785](https://github.com/mojtaba-arvin/github-agent-gateway/actions/runs/53176871785) | 17:58:01 | 17:58:15 | 17:58:38 | 14 s | 23 s | 1000519243 | success |
+
+| Measure | n | p50 | p95 | Range |
+|---|---:|---:|---:|---:|
+| Queue-discover runner wait | 5 | 2 s | 14 s | 2–14 s |
+| Queue-discover job duration | 5 | 13 s | 23 s | 10–23 s |
+
+This is a fresh, comparable sample for the Gateway queue-discovery job only. It is not an App-installation API quota sample, Apply target-execution sample, target-CI sample, or end-to-end logical-request throughput cohort. The five successful jobs show that runner admission was low during this short window; they do not invalidate the earlier 252-second and 279-second runner-wait outliers or establish sustained runner availability. Keep the samples as a separate time-window population and retain the prior outliers. No production admission, queue, concurrency, or retry defaults are changed by this observation.
