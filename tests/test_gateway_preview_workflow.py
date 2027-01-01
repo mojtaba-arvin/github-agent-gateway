@@ -14,6 +14,25 @@ class GatewayPreviewWorkflowTests(unittest.TestCase):
         self.assertIn("state=open", content)
         self.assertIn("Correct the request body", content)
 
+    def test_rejected_retry_preserves_existing_queue_lifecycle(self):
+        workflow = Path(__file__).resolve().parents[1] / ".github/workflows/gateway-inbox-preview.yml"
+        content = workflow.read_text(encoding="utf-8")
+        enqueue = content.split("Persist the validated request in the shared durable Apply queue", 1)[1].split(
+            "Redact a private or unverified request", 1
+        )[0]
+        self.assertIn("RetryAdmissionNotAuthorized", enqueue)
+        self.assertIn("except RetryAdmissionNotAuthorized:", enqueue)
+        self.assertIn("retry_not_admitted=true", enqueue)
+        self.assertIn("No queue marker, lease, Issue state, or labels were changed.", enqueue)
+        self.assertNotIn("state=closed", enqueue)
+        self.assertNotIn("gateway-result-unconfirmed", enqueue)
+        reconcile = content.split("Reconcile request labels to the canonical taxonomy", 1)[1].split(
+            "Redact a private or unverified request", 1
+        )[0]
+        self.assertIn("if: steps.enqueue.outputs.queued == 'true'", reconcile)
+        dispatch = content.split("Dispatch durable Apply queue scan directly from the admitted preview run", 1)[1]
+        self.assertIn("if: steps.enqueue.outputs.queued == 'true'", dispatch)
+
     def test_preview_and_apply_duplicate_validation_timing_uses_monotonic_clock(self):
         root = Path(__file__).resolve().parents[1]
         for workflow_name in ("gateway-inbox-preview.yml", "gateway-inbox-apply.yml"):
