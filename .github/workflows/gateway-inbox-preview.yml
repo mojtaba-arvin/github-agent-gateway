@@ -317,7 +317,9 @@ jobs:
                       now, inbox_records, os.environ["GITHUB_REPOSITORY"]
                   )
               except RetryAdmissionNotAuthorized:
-                  # A rejected retry must not quarantine or close an already-admitted source Issue.
+                  # Set the guard first: a failed comment write must never fall through to terminal quarantine.
+                  with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+                      output.write("retry_not_admitted=true\n")
                   # The original queue marker/lease and Apply attempt remain authoritative.
                   notice = (
                       "Gateway retry not admitted: an existing queue or terminal request state is not retryable. "
@@ -330,8 +332,6 @@ jobs:
                        "-f", f"body={notice}"],
                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                   )
-                  with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-                      output.write("retry_not_admitted=true\n")
                   raise SystemExit(0)
           else:
               record = {
@@ -395,7 +395,7 @@ jobs:
           echo "Rejected request redacted; Gateway run cleanup queued."
 
       - name: Report rejected request without echoing its contents
-        if: failure() && steps.target-visibility.outputs.private_target != 'true' && steps.enqueue.outputs.queued != 'true'
+        if: failure() && steps.target-visibility.outputs.private_target != 'true' && steps.enqueue.outputs.queued != 'true' && steps.enqueue.outputs.retry_not_admitted != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           ISSUE_NUMBER: ${{ steps.extract-request.outputs.issue_number }}
